@@ -1,11 +1,11 @@
 # SlashClient na iPhone'a (próba)
 
 Launcher Minecraft Java z modem SlashClient na iOS 17.4–27. **Gra jeszcze się nie uruchamia**: brakuje Javy na iOS i bibliotek natywnych gry.
-Na razie aplikacja loguje przez Microsoft, pobiera grę z modem i pokazuje, czy telefon ma włączony JIT i ile pamięci dostanie gra.
+Na razie aplikacja loguje przez Microsoft, pobiera grę z modem i pokazuje, czy telefon ma włączony JIT i ile pamięci dostanie gra. Przycisk „Sprawdź JIT” uruchamia przez StikDebug mały kawałek własnego kodu, tak jak robiłaby to Java.
 Bez kodu z innych launcherów.
 
 - `core/core.js` – logowanie Microsoft i lista plików gry; działa w silniku JavaScript, który jest w iOS, a testy w Node
-- `App/` – aplikacja w SwiftUI: `Core.swift` uruchamia `core.js`, `Install.swift` pobiera grę, `Phone.swift` to konto, JIT i pamięć
+- `App/` – aplikacja w SwiftUI: `Core.swift` uruchamia `core.js`, `Install.swift` pobiera grę, `Phone.swift` to konto, JIT i pamięć, `JIT.c` test JIT
 - `AppTests/` – testy w symulatorze iPhone'a
 - `project.yml` – z niego XcodeGen robi projekt Xcode
 

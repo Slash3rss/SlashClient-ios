@@ -13,6 +13,19 @@ final class AppTests: XCTestCase {
         } catch { XCTAssertTrue(error.localizedDescription.contains("1.8.9")) }
     }
 
+    /// Only a real phone can say whether iOS allows it; here: the code itself is right, and without StikDebug the app stays open.
+    func testRunsItsOwnCodeAndSurvivesWithoutStikDebug() {
+        var answered = true
+        XCTAssertNil(jit_prepare(1 << 20, &answered))
+        XCTAssertFalse(answered)
+        jit_detach()
+        let size = 1 << 20
+        let code = mmap(nil, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0)!
+        XCTAssertNotEqual(code, MAP_FAILED)
+        XCTAssertEqual(mprotect(code, size, PROT_READ | PROT_EXEC), 0)
+        XCTAssertEqual(jit_run(code, size), 0)
+    }
+
     func testInstallsTheGameWithOurMod() async throws {
         let install = Install(version: "26.3")
         var last = 0.0

@@ -18,6 +18,8 @@ struct Home: View {
     @State private var ready = false
     @State private var debugged = Phone.debugged
     @State private var memory = Phone.memory
+    @State private var testing = false
+    @AppStorage("jitResult") private var jitResult = ""
     @State private var problem: String?
 
     var body: some View {
@@ -31,6 +33,10 @@ struct Home: View {
             .alert(t("Nie udało się", "It did not work"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {} message: { Text(problem ?? "") }
         }
         .task {
+            if Phone.jitTestRunning {
+                Phone.jitTestRunning = false
+                jitResult = t("nie działa: iOS zamknął aplikację", "does not work: iOS closed the app")
+            }
             await attempt { versions = try await Core.shared.call("versions") }
             if !versions.isEmpty, !versions.contains(version) { version = versions[0] }
         }
@@ -96,12 +102,22 @@ struct Home: View {
         Section {
             LabeledContent("iOS", value: UIDevice.current.systemVersion)
             LabeledContent("JIT", value: debugged ? t("włączony", "on") : t("wyłączony", "off"))
+            if !jitResult.isEmpty { LabeledContent(t("Test JIT", "JIT test"), value: jitResult) }
+            Button(testing ? t("Czekam na StikDebug…", "Waiting for StikDebug…") : t("Sprawdź JIT", "Test JIT")) { Task { await testJIT() } }.disabled(testing)
             LabeledContent(t("Pamięć dla gry", "Memory for the game"), value: "\(memory) MB")
         } header: {
             Text(t("Ten telefon", "This phone"))
         } footer: {
             Text(t("Bez JIT Java jest dziesiątki razy za wolna. Włącza go przed każdą grą osobna aplikacja StikDebug.", "Without JIT Java is tens of times too slow. A separate app, StikDebug, turns it on before each game."))
         }
+    }
+
+    private func testJIT() async {
+        testing = true
+        jitResult = ""
+        await attempt { jitResult = try await Phone.testJIT() }
+        testing = false
+        debugged = Phone.debugged
     }
 
     private func install() async {
