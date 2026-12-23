@@ -1,0 +1,106 @@
+// node --test   (LIVE=1: also asks Mojang and Fabric, and downloads the plan's files to check their hashes)
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import vm from 'node:vm';
+
+const source = fs.readFileSync(new URL('../core/core.js', import.meta.url), 'utf8');
+
+/** The core in a bare engine, as on an iPhone: no fetch, URL or timers. `answer(request)` plays the internet. */
+function load(answer) {
+  const context = vm.createContext({
+    hostHttp: (request, done) => Promise.resolve(answer(JSON.parse(request))).then(({ status = 200, body = '' }) => done(status, typeof body === 'string' ? body : JSON.stringify(body))),
+  });
+  vm.runInContext(source, context);
+  return (name, ...args) => new Promise((ok, fail) => context.core.run(name, args, (r) => ok(JSON.parse(r)), (m) => fail(new Error(m))));
+}
+
+const SHA = 'a'.repeat(40);
+const internet = (change = {}) => ({ url }) => {
+  const pages = {
+    'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json': { versions: [{ id: '26.3', url: 'https://x/26.3.json' }] },
+    'https://x/26.3.json': {
+      downloads: { client: { url: 'https://x/client.jar', sha1: SHA, size: 1 } }, assetIndex: { id: '34', url: 'https://x/34.json', sha1: SHA, size: 2 },
+      libraries: [
+        ['org.lwjgl:lwjgl:3.4.3'], ['org.lwjgl:lwjgl:3.4.3:natives-macos-arm64', 'osx'], ['io.netty:kqueue:4:osx-aarch_64', 'osx'],
+        ['ca.weblite:java-objc-bridge:1.1', 'osx'], ['com.example:only-windows:1', 'windows'], ['org.ow2.asm:asm:1'],
+      ].map(([name, os]) => ({ name, rules: os && [{ action: 'allow', os: { name: os } }], downloads: { artifact: { path: `${name.replaceAll(':', '/')}.jar`, url: 'https://x/l.jar', sha1: SHA, size: 3 } } })),
+    },
+    'https://meta.fabricmc.net/v2/versions/loader/26.3/0.20.1/profile/json': {
+      libraries: [{ name: 'org.ow2.asm:asm:9.10.1', url: 'https://maven.fabricmc.net/', sha1: SHA, size: 4 }, { name: 'net.fabricmc:fabric-loader:0.20.1', url: 'https://maven.fabricmc.net/' }],
+    },
+    ...change,
+  };
+  return url.endsWith('.sha1') ? { body: `${'b'.repeat(40)}\n` } : pages[url] ? { body: pages[url] } : { status: 404 };
+};
+
+test('plan: libraries for macOS without native parts, one copy of each, every file with a hash', async () => {
+  const { index, files } = await load(internet())('plan', '26.3');
+  assert.equal(index, 'assets/indexes/34.json');
+  assert.deepEqual(files.map((f) => f.path), [
+    'versions/26.3/client.jar', 'assets/indexes/34.json', 'libraries/org.lwjgl/lwjgl/3.4.3.jar', 'libraries/ca.weblite/java-objc-bridge/1.1.jar',
+    'libraries/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar', 'libraries/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar', 'mods/fabric-api-0.170.0+26.3.jar',
+  ]);
+  assert.ok(files.every((f) => /^[ab]{40}$/.test(f.sha1)));
+});
+
+test('plan: a name that leads outside the game folder is refused', async () => {
+  const bad = { downloads: { client: { url: 'https://x/c', sha1: SHA, size: 1 } }, assetIndex: { id: '../../x', url: 'https://x/i', sha1: SHA, size: 1 }, libraries: [] };
+  await assert.rejects(load(internet({ 'https://x/26.3.json': bad }))('plan', '26.3'), /bad path/);
+});
+
+test('plan: an unknown version and no connection are said in words', async () => {
+  await assert.rejects(load(internet())('plan', '1.8.9'), /jeszcze nie działa na iPhonie/);
+  await assert.rejects(load(() => ({ status: 0 }))('plan', '26.3'), /Brak połączenia/);
+});
+
+test('objects: each sound once, under its hash', async () => {
+  const files = await load(internet())('objects', JSON.stringify({ objects: { a: { hash: SHA, size: 5 }, b: { hash: SHA, size: 5 } } }));
+  assert.deepEqual(files, [{ path: `assets/objects/aa/${SHA}`, url: `https://resources.download.minecraft.net/aa/${SHA}`, sha1: SHA, size: 5 }]);
+});
+
+const signIn = (change = {}) => ({ url }) => ({
+  'https://login.microsoftonline.com/consumers/oauth2/v2.0/token': { body: { access_token: 'ms', refresh_token: 'r' } },
+  'https://user.auth.xboxlive.com/user/authenticate': { body: { Token: 'xbl' } },
+  'https://xsts.auth.xboxlive.com/xsts/authorize': { body: { Token: 'xsts', DisplayClaims: { xui: [{ uhs: 'h' }] } } },
+  'https://api.minecraftservices.com/authentication/login_with_xbox': { body: { access_token: 'mc', expires_in: 86400 } },
+  'https://api.minecraftservices.com/minecraft/profile': { body: { name: 'Gracz', id: '00112233445566778899aabbccddeeff' } },
+  ...change,
+}[url]);
+const TOKEN = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/token';
+
+test('poll: the account, waiting, and the reasons it can fail', async () => {
+  const { account } = await load(signIn())('poll', 'code');
+  assert.equal(account.name, 'Gracz');
+  assert.equal(account.uuid, '00112233-4455-6677-8899-aabbccddeeff');
+  assert.equal(account.refresh, 'r');
+  assert.ok(account.expiresAt > Date.now() + 80_000_000);
+  assert.deepEqual(await load(signIn({ [TOKEN]: { status: 400, body: { error: 'authorization_pending' } } }))('poll', 'code'), { account: null });
+  assert.deepEqual(await load(() => ({ status: 0 }))('poll', 'code'), { account: null }); // the connection broke while the player was in the browser
+  await assert.rejects(load(signIn({ [TOKEN]: { status: 400, body: { error: 'expired_token' } } }))('poll', 'code'), /Kod wygasł/);
+  await assert.rejects(load(signIn({ 'https://xsts.auth.xboxlive.com/xsts/authorize': { status: 401, body: { XErr: 2148916233 } } }))('poll', 'code'), /nie ma profilu Xbox/);
+  await assert.rejects(load(signIn({ 'https://api.minecraftservices.com/minecraft/profile': { status: 404 } }))('poll', 'code'), /nie ma Minecraft/);
+});
+
+test('live: every file of every version is there and matches its hash', { skip: !process.env.LIVE }, async () => {
+  const run = load(async ({ url, method, headers, body }) => {
+    const r = await fetch(url, { method, headers, body });
+    return { status: r.status, body: await r.text() };
+  });
+  // shows a code that nobody confirms: Microsoft answers and accepts the app's id
+  const code = await run('startCode');
+  assert.match(code.page, /^https:\/\/(www\.)?microsoft\.com\//);
+  assert.deepEqual(await run('poll', code.device), { account: null });
+  await Promise.all((await run('versions')).map(async (version) => {
+    const { index, files } = await run('plan', version);
+    const sounds = await run('objects', await (await fetch(files.find((f) => f.path === index).url)).text());
+    // a handful of the thousands of sounds is enough: they all come from one place
+    await Promise.all([...files, ...sounds.slice(0, 5)].map(async (f) => {
+      const r = await fetch(f.url), data = Buffer.from(await r.arrayBuffer());
+      assert.equal(crypto.createHash('sha1').update(data).digest('hex'), f.sha1, `${r.status} ${f.url}`);
+      if (f.size) assert.equal(data.length, f.size, f.url);
+    }));
+    console.log(version, files.length, 'files,', sounds.length, 'sounds,', Math.round([...files, ...sounds].reduce((s, f) => s + (f.size ?? 0), 0) / 2 ** 20), 'MB');
+  }));
+});

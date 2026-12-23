@@ -1,0 +1,164 @@
+// What the launcher knows and decides: signing in and the list of files a game version needs. It runs in iOS's own JavaScript engine
+// (App/Core.swift) and, for tests, in Node. That engine has no fetch, URL or timers: the app gives `hostHttp`, and nothing else is used.
+var core = (() => {
+  'use strict';
+
+  // Only the versions with our mod that draw with Vulkan in an SDL window: both exist for iOS. Older ones want GLFW and OpenGL.
+  const VERSIONS = { '26.4.1': '0.170.0+26.4.1', '26.3': '0.170.0+26.3' }; // -> their Fabric API
+  const LOADER = '0.20.1';
+  // public, approved by Mojang for Minecraft sign-in; the same as in the launchers for PC and Android
+  const CLIENT_ID = '956312be-af3a-4279-bdbd-1e91128b7e73';
+  const MS = 'https://login.microsoftonline.com/consumers/oauth2/v2.0', SCOPE = 'XboxLive.signin offline_access';
+
+  let polish = true;
+  const t = (pl, en) => (polish ? pl : en);
+  /** A problem the player should read about, in words for them. */
+  class Problem extends Error {}
+
+  // ---- requests
+
+  const http = (request) => new Promise((done, fail) => hostHttp(JSON.stringify(request), (status, text) =>
+    status ? done({ status, text }) : fail(new Problem(t('Brak połączenia z internetem.', 'No internet connection.')))));
+
+  async function json(request) {
+    const { status, text } = await http({ ...request, headers: { Accept: 'application/json', ...request.headers } });
+    let body = {};
+    try { body = JSON.parse(text); } catch { /* an error page instead of an answer: the status says enough */ }
+    return { status, body };
+  }
+
+  async function get(url) {
+    const { status, body } = await json({ url });
+    if (status !== 200) throw new Error(`${status} ${url}`);
+    return body;
+  }
+
+  const form = (url, fields) => json({
+    url, method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: Object.entries(fields).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&'),
+  });
+  const post = (url, body) => json({ url, method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  // ---- Microsoft sign-in
+
+  async function startCode() {
+    const { body } = await form(`${MS}/devicecode`, { client_id: CLIENT_ID, scope: SCOPE });
+    if (!body.device_code) throw new Problem(t('Microsoft nie odpowiada, spróbuj za chwilę.', 'Microsoft does not answer, try again in a moment.'));
+    return { device: body.device_code, user: body.user_code, page: body.verification_uri, interval: body.interval ?? 5 };
+  }
+
+  /** The account once the player confirmed the code in the browser; null while they have not. */
+  async function poll(device) {
+    // iOS may cut the connection while the player is in the browser with the code: that is waiting too
+    const answer = await form(`${MS}/token`, { grant_type: 'urn:ietf:params:oauth:grant-type:device_code', client_id: CLIENT_ID, device_code: device }).catch(() => null);
+    if (!answer) return { account: null };
+    const { status, body } = answer;
+    if (status === 200) return { account: await minecraft(body) };
+    if (body.error === 'authorization_pending' || body.error === 'slow_down') return { account: null };
+    if (body.error === 'expired_token') throw new Problem(t('Kod wygasł. Spróbuj ponownie.', 'The code expired. Try again.'));
+    throw new Problem(t('Logowanie przerwane.', 'Sign-in was cancelled.'));
+  }
+
+  /** Microsoft's answer -> Xbox Live -> XSTS -> Minecraft. */
+  async function minecraft(ms) {
+    const xbl = await post('https://user.auth.xboxlive.com/user/authenticate', {
+      RelyingParty: 'http://auth.xboxlive.com', TokenType: 'JWT',
+      Properties: { AuthMethod: 'RPS', SiteName: 'user.auth.xboxlive.com', RpsTicket: `d=${ms.access_token}` },
+    });
+    if (xbl.status !== 200) throw new Error(`Xbox ${xbl.status}`);
+    const xsts = await post('https://xsts.auth.xboxlive.com/xsts/authorize', {
+      RelyingParty: 'rp://api.minecraftservices.com/', TokenType: 'JWT', Properties: { SandboxId: 'RETAIL', UserTokens: [xbl.body.Token] },
+    });
+    if (xsts.status !== 200) throw xstsProblem(xsts.body.XErr, xsts.status);
+    const mc = await post('https://api.minecraftservices.com/authentication/login_with_xbox', {
+      identityToken: `XBL3.0 x=${xsts.body.DisplayClaims.xui[0].uhs};${xsts.body.Token}`,
+    });
+    if (mc.status !== 200) throw new Error(`Minecraft ${mc.status}`);
+    const token = mc.body.access_token;
+    const profile = await json({ url: 'https://api.minecraftservices.com/minecraft/profile', headers: { Authorization: `Bearer ${token}` } });
+    if (profile.status === 404) throw new Problem(t('To konto nie ma Minecraft: Java Edition.', 'This account does not own Minecraft: Java Edition.'));
+    if (profile.status !== 200) throw new Error(`profile ${profile.status}`);
+    return {
+      name: profile.body.name, uuid: profile.body.id.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5'), token, refresh: ms.refresh_token,
+      // a few minutes early, so it never ends while the game starts
+      expiresAt: Date.now() + (mc.body.expires_in - 300) * 1000,
+    };
+  }
+
+  const xstsProblem = (code, status) => new Problem({
+    2148916233: t('To konto Microsoft nie ma profilu Xbox. Zaloguj się raz na minecraft.net, żeby go utworzyć.', 'This Microsoft account has no Xbox profile. Sign in once at minecraft.net to create it.'),
+    2148916235: t('Xbox Live jest niedostępny w Twoim kraju.', 'Xbox Live is not available in your country.'),
+    2148916236: t('Konto wymaga potwierdzenia wieku na xbox.com.', 'The account needs its age confirmed at xbox.com.'),
+    2148916237: t('Konto wymaga potwierdzenia wieku na xbox.com.', 'The account needs its age confirmed at xbox.com.'),
+    2148916238: t('Konto dziecka musi dodać do rodziny osoba dorosła.', "An adult has to add this child's account to a family."),
+  }[code] ?? t(`Xbox odmówił logowania (${code}, ${status}).`, `Xbox refused the sign-in (${code}, ${status}).`));
+
+  // ---- the game's files
+
+  // names from the internet become paths on the phone, so none may lead outside the game's folder
+  function file(path, url, sha1, size) {
+    if (!/^[\w.+-]+(\/[\w.+-]+)*$/.test(path) || path.split('/').includes('..')) throw new Error(`bad path ${path}`);
+    if (!url.startsWith('https://')) throw new Error(`bad address ${url}`);
+    if (!/^[0-9a-f]{40}$/.test(sha1)) throw new Error(`no hash ${path}`);
+    return { path, url, sha1, size: size ?? null };
+  }
+
+  function mavenPath(name) {
+    const [group, artifact, version] = name.split(':');
+    return `${group.replaceAll('.', '/')}/${artifact}/${version}/${artifact}-${version}.jar`;
+  }
+
+  async function sha1Of(url) {
+    const { status, text } = await http({ url: `${url}.sha1` });
+    if (status !== 200) throw new Error(`${status} ${url}.sha1`);
+    return text.trim().slice(0, 40);
+  }
+
+  /** Mojang's libraries that Java on an iPhone can use: those for macOS, without their native parts, which iOS does not load. */
+  const wanted = (l) => !/:(natives-|osx-|linux-)/.test(l.name) && (!l.rules || l.rules.some((r) => r.action === 'allow' && (!r.os || r.os.name === 'osx')));
+
+  /** Every file of a version except its sounds and languages, which are listed in the file at `index` (see `objects`). */
+  async function plan(version) {
+    const api = VERSIONS[version];
+    if (!api) throw new Problem(t(`Minecraft ${version} jeszcze nie działa na iPhonie.`, `Minecraft ${version} does not work on an iPhone yet.`));
+    const manifest = await get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
+    const [game, fabric] = await Promise.all([
+      get(manifest.versions.find((v) => v.id === version).url),
+      get(`https://meta.fabricmc.net/v2/versions/loader/${version}/${LOADER}/profile/json`),
+    ]);
+    const apiUrl = `https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/${api}/fabric-api-${api}.jar`;
+    const client = game.downloads.client, index = `assets/indexes/${game.assetIndex.id}.json`;
+    // Fabric does not start with two copies of a library, so of those that both list only its own stays
+    const base = (name) => name.split(':').slice(0, 2).join(':'), own = new Set(fabric.libraries.map((l) => base(l.name)));
+    const files = [
+      file(`versions/${version}/client.jar`, client.url, client.sha1, client.size),
+      file(index, game.assetIndex.url, game.assetIndex.sha1, game.assetIndex.size),
+      ...game.libraries.filter((l) => wanted(l) && !own.has(base(l.name))).map(({ downloads: { artifact: a } }) => file(`libraries/${a.path}`, a.url, a.sha1, a.size)),
+      ...await Promise.all(fabric.libraries.map(async (l) => {
+        const path = mavenPath(l.name), url = l.url + path;
+        return file(`libraries/${path}`, url, l.sha1 ?? await sha1Of(url), l.size);
+      })),
+      file(`mods/fabric-api-${api}.jar`, apiUrl, await sha1Of(apiUrl)),
+    ];
+    return { index, files };
+  }
+
+  /** The files in Mojang's index, which names each by its hash. */
+  function objects(index) {
+    const all = new Map(Object.values(JSON.parse(index).objects).map((o) => [o.hash, o.size]));
+    return [...all].map(([hash, size]) => {
+      const place = `${hash.slice(0, 2)}/${hash}`;
+      return file(`assets/objects/${place}`, `https://resources.download.minecraft.net/${place}`, hash, size);
+    });
+  }
+
+  const api = { versions: () => Object.keys(VERSIONS), startCode, poll, plan, objects };
+
+  return {
+    setPolish(yes) { polish = yes; },
+    /** Called by the app: `args` are texts, the answer goes to `ok` as JSON, or to `fail` as words for the player. */
+    run(name, args, ok, fail) {
+      Promise.resolve().then(() => api[name](...args)).then((r) => ok(JSON.stringify(r)), (e) => fail(e instanceof Problem ? e.message : `${t('Coś poszło nie tak', 'Something went wrong')}: ${e.message}`));
+    },
+  };
+})();
