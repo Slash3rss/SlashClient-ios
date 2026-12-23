@@ -1,0 +1,101 @@
+import CryptoKit
+import Foundation
+
+/// Downloads a version of the game. Interrupted, it goes on from the last whole file.
+struct Install {
+    let version: String
+
+    /// Libraries, sounds and the game itself, which can be downloaded again.
+    static let shared = URL.applicationSupportDirectory.appending(path: "game")
+    /// The player's own worlds, settings and mods, visible in the Files app.
+    var dir: URL { URL.documentsDirectory.appending(path: "Minecraft \(version)") }
+    private var marker: URL { Self.shared.appending(path: "versions/\(version)/ready") }
+
+    var ready: Bool { FileManager.default.fileExists(atPath: marker.path) }
+
+    private func place(_ file: GameFile) -> URL { (file.path.hasPrefix("mods/") ? dir : Self.shared).appending(path: file.path) }
+
+    /// A file gets its name only after its hash was checked, so its size is enough to know it is whole.
+    private func missing(_ files: [GameFile]) -> [GameFile] {
+        files.filter { file in
+            guard let size = try? FileManager.default.attributesOfItem(atPath: place(file).path)[.size] as? Int64 else { return true }
+            return file.size != nil && file.size != size
+        }
+    }
+
+    /// `report` gets the part that is done, from 0 to 1.
+    func run(report: @MainActor @escaping (Double) -> Void) async throws {
+        let plan: Plan = try await Core.shared.call("plan", version)
+        guard let index = plan.files.first(where: { $0.path == plan.index }) else { throw Problem("index") }
+        if !missing([index]).isEmpty { try await download(index) }
+        let sounds: [GameFile] = try await Core.shared.call("objects", String(contentsOf: place(index), encoding: .utf8))
+        let files = plan.files + sounds
+        let todo = missing(files)
+        let total = files.reduce(0) { $0 + ($1.size ?? 0) }, left = todo.reduce(0) { $0 + ($1.size ?? 0) }
+        let need = left + 300 << 20
+        let free = try Self.shared.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
+        guard left == 0 || free > need else {
+            throw Problem(t("Za mało miejsca: potrzeba \(need >> 20) MB, a wolne jest \(free >> 20) MB.", "Not enough space: \(need >> 20) MB needed, \(free >> 20) MB free."))
+        }
+        var done = total - left
+        try await withThrowingTaskGroup(of: Int64.self) { group in
+            var waiting = todo.makeIterator()
+            for _ in 0..<8 { if let file = waiting.next() { group.addTask { try await download(file) } } }
+            while let bytes = try await group.next() {
+                done += bytes
+                await report(Double(done) / Double(max(total, 1)))
+                if let file = waiting.next() { group.addTask { try await download(file) } }
+            }
+        }
+        try putMods(plan)
+        // everything here can be downloaded again, so it has no place in the player's iCloud backup
+        var shared = Self.shared, values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try shared.setResourceValues(values)
+        try Data().write(to: marker)
+    }
+
+    @discardableResult
+    private func download(_ file: GameFile) async throws -> Int64 {
+        var problem: Error = Problem(file.url)
+        for _ in 0..<3 {
+            do {
+                let (part, answer) = try await URLSession.shared.download(from: URL(string: file.url)!)
+                defer { try? FileManager.default.removeItem(at: part) }
+                guard (answer as? HTTPURLResponse)?.statusCode == 200, try Self.sha1(part) == file.sha1 else { throw Problem(t("Uszkodzony plik: ", "Damaged file: ") + file.path) }
+                let to = place(file)
+                try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try? FileManager.default.removeItem(at: to)
+                try FileManager.default.moveItem(at: part, to: to)
+                return file.size ?? 0
+            } catch {
+                try Task.checkCancellation()
+                problem = error
+            }
+        }
+        throw problem
+    }
+
+    private static func sha1(_ file: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var hash = Insecure.SHA1()
+        while let data = try handle.read(upToCount: 1 << 20), !data.isEmpty { hash.update(data: data) }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Our mod comes inside the app. An older Fabric API next to the new one would stop the game; the player's own mods stay.
+    private func putMods(_ plan: Plan) throws {
+        let mods = dir.appending(path: "mods"), files = FileManager.default
+        let ours = plan.files.filter { $0.path.hasPrefix("mods/") }.map { place($0).lastPathComponent }
+        for name in try files.contentsOfDirectory(atPath: mods.path) where name.hasPrefix("fabric-api-") && !ours.contains(name) {
+            try files.removeItem(at: mods.appending(path: name))
+        }
+        guard let hud = Bundle.main.url(forResource: "slashclient-hud-\(version)", withExtension: "jar") else {
+            throw Problem(t("W tej aplikacji brakuje moda SlashClient dla \(version).", "This app lacks the SlashClient mod for \(version)."))
+        }
+        let to = mods.appending(path: "slashclient-hud.jar")
+        try? files.removeItem(at: to)
+        try files.copyItem(at: hud, to: to)
+    }
+}

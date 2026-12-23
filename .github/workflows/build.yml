@@ -1,0 +1,83 @@
+name: Build
+
+# Tests the launcher, shows it in the iPhone simulator and makes an unsigned .ipa, which AltStore or SideStore signs
+# with the player's own Apple account. No Mac and no Apple account are needed here.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Logika launchera
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: node --test
+        env:
+          LIVE: '1'
+
+  mod:
+    name: Mod SlashClient
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Slash3rss/SlashClient
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: gradle
+      - name: Build it for the versions in core.js
+        working-directory: hud
+        run: |
+          ./gradlew build bundle -Pmc=26.3 --no-daemon
+          ./gradlew build bundle -Pmc=26.4 --no-daemon
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mods
+          path: hud/build/bundle/*.jar
+
+  app:
+    name: Aplikacja na iPhone'a
+    needs: [core, mod]
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: mods
+          path: mods
+      - run: brew install xcodegen && xcodegen
+      - name: Pick a simulator
+        run: |
+          xcrun simctl list devices available
+          echo "SIM=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][-1].udid')" >> "$GITHUB_ENV"
+      - name: Tests in the simulator
+        run: xcodebuild test -project SlashClient.xcodeproj -scheme SlashClient -destination "id=$SIM" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
+      - name: Screenshot
+        run: |
+          xcrun simctl boot "$SIM" || true
+          xcrun simctl bootstatus "$SIM"
+          xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
+          xcrun simctl launch "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)'
+          sleep 8
+          xcrun simctl io "$SIM" screenshot build/ekran.png
+      - name: Unsigned .ipa
+        run: |
+          xcodebuild build -project SlashClient.xcodeproj -scheme SlashClient -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
+          mkdir -p build/ipa/Payload
+          cp -R build/dd/Build/Products/Release-iphoneos/SlashClient.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../SlashClient-niepodpisany.ipa Payload)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: SlashClient-ios
+          path: |
+            build/SlashClient-niepodpisany.ipa
+            build/ekran.png
