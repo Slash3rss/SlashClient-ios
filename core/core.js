@@ -238,7 +238,7 @@ var core = (() => {
     const swapped = new Set(second ? ['lwjgl', 'lwjgl-glfw', 'lwjgl-opengl', 'lwjgl-openal'] : []), out = [];
     for (const l of all) {
       const [group, name] = l.name.split(':'), a = l.downloads.artifact;
-      if (group === 'org.lwjgl.lwjgl' || group === 'net.java.dev.jna' && (old || below(named('net.java.dev.jna:jna') || '0', JNA))) continue;
+      if (group === 'org.lwjgl.lwjgl' && name !== 'lwjgl_util' || group === 'net.java.dev.jna' && (old || below(named('net.java.dev.jna:jna') || '0', JNA))) continue;
       // the Java side of 3.3.3 has all that those before it had
       if (group === 'org.lwjgl' && below(lwjgl, OLD_LWJGL)) swapped.add(name);
       // some have only native parts

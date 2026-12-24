@@ -12,7 +12,7 @@ for one in "$@"; do
   rm -f "$app/java.log"
   echo "===== $name"
   begin=$SECONDS good=
-  perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -calm YES -profile "$folder" -play YES ${more:+-quicktest YES}
+  perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -calm YES -summary NO -profile "$folder" -play YES ${more:+-quicktest YES}
   # the quick test says its result itself and closes the game
   seen='Created: .*(blocks|gui)|Sound engine started|SoundSystem'
   [ -n "$more" ] && seen='quick test ends'
@@ -22,6 +22,8 @@ for one in "$@"; do
     grep -qsE "$seen" "$app/java.log" "$app/$folder/logs/latest.log" && { good=1; [ -n "$more" ] || sleep 25; break; }
     [ $((SECONDS - begin)) -gt 40 ] && ! xcrun simctl spawn "$SIM" launchctl list | grep -q pl.slashclient.launcher && { echo "The app is closed"; break; }
   done
+  # one that closes right after it has loaded has not started
+  [ -z "$more" ] && ! xcrun simctl spawn "$SIM" launchctl list | grep -q pl.slashclient.launcher && { echo "The app is closed"; good=; }
   perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl io "$SIM" screenshot "build/$name.png"
   xcrun simctl terminate "$SIM" pl.slashclient.launcher
   cat "$app/java.log" "$app/$folder"/crash-reports/* > "build/$name.log" 2> /dev/null

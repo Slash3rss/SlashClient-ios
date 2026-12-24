@@ -449,6 +449,8 @@ test('live: every file of every version is there and matches its hash', { skip: 
   const some = [...all.slice(0, 6), '26.3', '26.2', '26.1.2', '1.21.11', '1.21.1', '1.20.6', '1.20.1', '1.18.2', '1.16.5', '25w14craftmine', '20w14infinite', '1.14.4', '1.13.2', '1.12.2', '1.8.9', '1.7.10', '1.6.4', '1.5.2', '1.2.5', '1.0'];
   await Promise.all([...new Set(some)].map(async (version) => {
     const { index, files } = await run('plan', version);
+    // games from before 1.13 draw with it
+    if (['1.0', '1.5.2', '1.7.10', '1.12.2'].includes(version)) assert.ok(files.some((f) => f.path.includes('/lwjgl_util/')), version);
     // the files of the newest game and the oldest finished one; of the rest only the list
     if (version !== all[0] && version !== '26.3') return;
     const sounds = await run('objects', await (await fetch(files.find((f) => f.path === index).url)).text());

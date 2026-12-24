@@ -173,6 +173,7 @@ jobs:
         run: bash jit/build.sh
       - name: Our Java classes
         run: |
+          mkdir -p build/java/lib/fonts && cp App/Fonts/Outfit-Medium.ttf build/java/lib/fonts/ && cp lwjgl2/fontconfig.properties build/java/lib/
           "$JAVA_HOME_25_arm64/bin/javac" --release 25 -d build/boot $(find boot -name '*.java')
           "$JAVA_HOME_25_arm64/bin/jar" --create --file build/natives/boot.jar -C build/boot .
       # Java and the libraries exist only for phones; the simulator runs the same code once it is marked as its own
