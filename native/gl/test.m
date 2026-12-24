@@ -71,13 +71,13 @@ static int old(CAMetalLayer* window) {
     static void (*AlphaFunc)(GLenum, float), (*Fogf)(GLenum, float), (*Fogi)(GLenum, GLint), (*EnableClientState)(GLenum), (*DisableClientState)(GLenum);
     static void (*VertexPointer)(GLint, GLenum, GLsizei, const void*), (*TexCoordPointer)(GLint, GLenum, GLsizei, const void*), (*ColorPointer)(GLint, GLenum, GLsizei, const void*);
     static GLuint (*GenLists)(GLsizei);
-    static void (*NewList)(GLuint, GLenum), (*EndList)(void), (*CallList)(GLuint), (*ShadeModel)(GLenum);
+    static void (*NewList)(GLuint, GLenum), (*EndList)(void), (*CallList)(GLuint), (*ShadeModel)(GLenum), (*TexEnvi)(GLenum, GLenum, GLint);
     void* c = slashgl_create(window, 2, 1, 0, NULL);
     CHECK(c && slashgl_make_current(c), "an old context %s", c ? "" : slashgl_error());
     if (!c) return 0;
     CALLS(LOAD)
     LOAD(Begin) LOAD(End) LOAD(Vertex3f) LOAD(TexCoord2f) LOAD(Color4f) LOAD(MatrixMode) LOAD(LoadIdentity) LOAD(Ortho) LOAD(Translatef) LOAD(AlphaFunc) LOAD(Fogf) LOAD(Fogi)
-    LOAD(EnableClientState) LOAD(DisableClientState) LOAD(VertexPointer) LOAD(TexCoordPointer) LOAD(ColorPointer) LOAD(GenLists) LOAD(NewList) LOAD(EndList) LOAD(CallList) LOAD(ShadeModel)
+    LOAD(EnableClientState) LOAD(DisableClientState) LOAD(VertexPointer) LOAD(TexCoordPointer) LOAD(ColorPointer) LOAD(GenLists) LOAD(NewList) LOAD(EndList) LOAD(CallList) LOAD(ShadeModel) LOAD(TexEnvi)
     printf("GL_VERSION  %s\n", GetString(GL_VERSION));
     unsigned char a[4], b[4], picture[16 * 16 * 4];
     memset(picture, 255, sizeof picture);
@@ -86,23 +86,35 @@ static int old(CAMetalLayer* window) {
     TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture);
     TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     if (only) {  // one small piece at a time, to see which one the graphics chip gives up on
-        static const char* names[] = {"", "clear", "triangles", "triangles, color array", "triangles, one color", "squares, one color", "textured triangles", "textured squares", "textured squares, alpha test", "squares, color array"};
+        static const char* names[] = {"", "clear", "triangles", "triangles, color array", "triangles, one color", "squares, one color", "textured triangles", "textured squares", "textured squares, alpha test", "squares, color array",
+            "textured triangles, color array", "textured with a shader", "textured with a shader, divided", "textured into a texture", "textured, the picture sent before", "textured, one pixel", "textured, color of the picture alone", "textured, no array, one place"};
         float at[] = {0, 360, 320, 360, 320, 0, 0, 360, 320, 0, 0, 0}, four[] = {0, 360, 320, 360, 320, 0, 0, 0};
         float uv[] = {0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0}, uv4[] = {0, 1, 1, 1, 1, 0, 0, 0};
         unsigned char color[24];
         for (int i = 0; i < 24; i++) color[i] = i % 4 == 1 ? 128 : i % 4 == 2 ? 0 : 255;
-        int quads = only == 5 || only >= 7, textured = only >= 6 && only <= 8;
+        int quads = only == 5 || only >= 7 && only <= 9, textured = only >= 6 && only != 9;
+        if (only == 13) {
+            BindTexture(GL_TEXTURE_2D, tex[1]); TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 640, 360, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            GenFramebuffers(1, &fbo); BindFramebuffer(GL_FRAMEBUFFER, fbo); FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[1], 0); BindTexture(GL_TEXTURE_2D, tex[0]);
+        }
+        if (only == 15) TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture);
         Viewport(0, 0, 640, 360); Disable(GL_DEPTH_TEST);
         ClearColor(0, 0, 1, 1); Clear(GL_COLOR_BUFFER_BIT);
+        if (only == 14) { pixel(1, 1, a); Finish(); }
+        if (only == 11 || only == 12) UseProgram(program("#version 120\nvarying vec4 uv; void main() { gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex; uv = gl_MultiTexCoord0; }",
+            only == 11 ? "#version 120\nuniform sampler2D t; varying vec4 uv; void main() { gl_FragColor = texture2D(t, uv.xy) * vec4(1.0, 0.5, 0.0, 1.0); }"
+                       : "#version 120\nuniform sampler2D t; varying vec4 uv; void main() { gl_FragColor = texture2DProj(t, uv) * vec4(1.0, 0.5, 0.0, 1.0); }"));
         MatrixMode(0x1701); LoadIdentity(); Ortho(0, 640, 360, 0, -1, 1); MatrixMode(0x1700); LoadIdentity();
-        if (only >= 4 && only != 9) Color4f(1, .5f, 0, 1);
-        if (textured) { Enable(GL_TEXTURE_2D); TexCoordPointer(2, GL_FLOAT, 0, quads ? uv4 : uv); EnableClientState(0x8078); }
+        if (only >= 4 && only != 9 && only != 10) Color4f(1, .5f, 0, 1);
+        if (only == 16) TexEnvi(0x2300, 0x2200, 0x1E01 /* REPLACE */);
+        if (textured) Enable(GL_TEXTURE_2D);
+        if (textured && only != 17) { TexCoordPointer(2, GL_FLOAT, 0, quads ? uv4 : uv); EnableClientState(0x8078); }
         if (only == 8) { Enable(0x0BC0); AlphaFunc(GL_GREATER, .1f); }
-        if (only == 3 || only == 9) { ColorPointer(4, GL_UNSIGNED_BYTE, 0, color); EnableClientState(0x8076); }
+        if (only == 3 || only == 9 || only == 10) { ColorPointer(4, GL_UNSIGNED_BYTE, 0, color); EnableClientState(0x8076); }
         VertexPointer(2, GL_FLOAT, 0, quads ? four : at); EnableClientState(0x8074);
         if (only > 1) DrawArrays(quads ? 7 : GL_TRIANGLES, 0, quads ? 4 : 6);
         pixel(100, 100, a); pixel(500, 100, b);
-        CHECK(SAME(b, 0, 0, 255) && (only == 1 ? SAME(a, 0, 0, 255) : only == 2 ? SAME(a, 255, 255, 255) : SAME(a, 255, 128, 0)), "only %s: %d %d %d, %d %d %d", names[only], a[0], a[1], a[2], b[0], b[1], b[2]);
+        CHECK(SAME(b, 0, 0, 255) && (only == 1 ? SAME(a, 0, 0, 255) : only == 2 || only == 16 ? SAME(a, 255, 255, 255) : SAME(a, 255, 128, 0)), "only %s: %d %d %d, %d %d %d", names[only], a[0], a[1], a[2], b[0], b[1], b[2]);
         fflush(stdout); _exit(bad);
     }
     // 0: to the window, as before 1.3; 1: to a picture of the game's own
