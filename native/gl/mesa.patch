@@ -43,6 +43,22 @@ index e2a49ee..94d585e 100644
     size_t pos = b->debug_names.num_words;
     spirv_buffer_prepare(&b->debug_names, b->mem_ctx, 2);
     spirv_buffer_emit_word(&b->debug_names, SpvOpName);
+diff --git a/src/gallium/drivers/zink/zink_compiler.c b/src/gallium/drivers/zink/zink_compiler.c
+index 1d751d5..707680a 100644
+--- a/src/gallium/drivers/zink/zink_compiler.c
++++ b/src/gallium/drivers/zink/zink_compiler.c
+@@ -5234,6 +5234,11 @@ update_io_var_state(nir_intrinsic_instr *intr, struct rework_io_state *ris)
+    unsigned frac = nir_intrinsic_component(intr);
+    /* the mask of components for the instruction */
+    uint32_t cmask = is_load ? BITFIELD_RANGE(frac, intr->num_components) : (nir_intrinsic_write_mask(intr) << frac);
++   /* A shader made for old games (fixed function) is not linked with the one before it, which writes whole
++    * vec4s. Metal matches by name, so a part read on its own (the w of a texture coordinate) was never written.
++    */
++   if (is_load && ris->mode == nir_var_shader_in && ris->stage == MESA_SHADER_FRAGMENT && ris->nir->info.separate_shader)
++      cmask = BITFIELD_MASK(util_last_bit(cmask));
+ 
+    /* always check for existing variables first */
+    struct rework_io_state test = {
 diff --git a/src/gallium/drivers/zink/zink_device_info.py b/src/gallium/drivers/zink/zink_device_info.py
 index 0af02cc..1594957 100644
 --- a/src/gallium/drivers/zink/zink_device_info.py
@@ -257,20 +273,6 @@ index e1d18ae..a5e00c3 100644
  };
  
  struct kopper_displaytarget
-diff --git a/src/gallium/drivers/zink/zink_program_state.hpp b/src/gallium/drivers/zink/zink_program_state.hpp
-index 17770d0..cba270e 100644
---- a/src/gallium/drivers/zink/zink_program_state.hpp
-+++ b/src/gallium/drivers/zink/zink_program_state.hpp
-@@ -88,7 +88,8 @@ check_vertex_strides(struct zink_context *ctx)
-    for (unsigned i = 0; i < ves->hw_state.num_bindings; i++) {
-       const struct pipe_vertex_buffer *vb = ctx->vertex_buffers + ves->hw_state.binding_map[i];
-       unsigned stride = vb->buffer.resource ? ves->hw_state.b.strides[i] : 0;
--      if (stride && stride < ves->min_stride[i])
-+      /* 0 too, one value for the whole draw (glColor): Metal hangs on it, and MoltenVK only helps when it knows the stride beforehand */
-+      if (stride < ves->min_stride[i])
-          return false;
-    }
-    return true;
 diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
 index 01ead5c..d17d6cc 100644
 --- a/src/gallium/drivers/zink/zink_resource.c

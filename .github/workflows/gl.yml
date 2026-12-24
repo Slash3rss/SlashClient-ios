@@ -41,6 +41,7 @@ jobs:
           cp ../native/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib .
           codesign -f -s - libslashgl.dylib libMoltenVK.dylib
           xcrun -sdk macosx clang -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
+          ZINK_DEBUG=nir perl -e 'alarm shift; exec @ARGV' 20 ./test 0 12 2>&1 | grep -E 'decl_var shader_(in|out)|only' || true
           # after the graphics chip gives up the test would wait forever; then once more, with what Metal has to say about it
           perl -e 'alarm shift; exec @ARGV' 90 ./test 10 || {
             first=
