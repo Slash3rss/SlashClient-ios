@@ -18,7 +18,13 @@ jobs:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - uses: actions/checkout@v7
-      - run: bash native/gl/build.sh
+      - id: made
+        run: bash native/gl/build.sh
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: gl-log
+          path: build/native/gl.log
       - uses: actions/upload-artifact@v7
         with:
           name: gl
@@ -33,7 +39,8 @@ jobs:
           xcrun -sdk macosx clang -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
           ZINK_DEBUG=validation ./test 10
       - name: Draw with it in the simulator
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.made.outcome == 'success' }}
+        timeout-minutes: 8
         run: |
           SIM=$(xcrun simctl list devices available -j | jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"][] | select(.name == "iPhone 17") | .udid')
           xcrun simctl boot "$SIM" && xcrun simctl bootstatus "$SIM" > /dev/null
