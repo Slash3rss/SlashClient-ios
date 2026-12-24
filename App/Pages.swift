@@ -4,12 +4,13 @@ import UniformTypeIdentifiers
 struct AccountsPage: View {
     @Environment(Launcher.self) private var app
     @Environment(\.openURL) private var openURL
-    @State private var leaving = false
+    @State private var leaving: Account?
 
     var body: some View {
         Page(title: t("Konta", "Accounts")) {
-            if let account = app.account {
-                Card(edge: app.look.accent.opacity(0.5)) {
+            ForEach(app.accounts.all, id: \.uuid) { account in
+                let on = account.uuid == app.account?.uuid
+                Card(edge: on ? app.look.accent.opacity(0.5) : .glassEdge) {
                     HStack(spacing: 12) {
                         Head(account: account, size: 40)
                         VStack(alignment: .leading, spacing: 2) {
@@ -19,9 +20,9 @@ struct AccountsPage: View {
                         Spacer(minLength: 0)
                     }
                     HStack {
-                        Text(t("✓ W użyciu", "✓ In use")).font(.outfit(14, bold: true)).foregroundStyle(Color.good)
+                        if on { Text(t("✓ W użyciu", "✓ In use")).font(.outfit(14, bold: true)).foregroundStyle(Color.good) } else { Small(t("Użyj", "Use")) { app.choose(account) } }
                         Spacer()
-                        Small(t("Usuń", "Remove"), .bad) { leaving = true }
+                        Small(t("Usuń", "Remove"), .bad) { leaving = account }
                     }
                 }
             }
@@ -39,15 +40,15 @@ struct AccountsPage: View {
             } else {
                 Card {
                     Heading(sign: Sign.user, title: t("Konto Microsoft", "Microsoft account"))
-                    Note(app.account == nil ? t("Oficjalne logowanie. Potrzebne jest konto, na którym masz Minecrafta.", "The official sign-in. You need the account that owns Minecraft.") : t("Zalogowanie innym kontem zastąpi obecne.", "Signing in with another account replaces the current one."))
+                    Note(app.account == nil ? t("Oficjalne logowanie. Potrzebne jest konto, na którym masz Minecrafta.", "The official sign-in. You need the account that owns Minecraft.") : t("Możesz mieć kilka kont i przełączać się między nimi.", "You can have a few accounts and switch between them."))
                     Primary(t("Zaloguj przez Microsoft", "Sign in with Microsoft")) { app.signIn() }
                 }
             }
         }
-        .alert(t("Usunąć konto z telefonu?", "Remove the account from the phone?"), isPresented: $leaving) {
-            Button(t("Usuń z telefonu", "Remove"), role: .destructive) { app.signOut() }
+        .alert(t("Usunąć konto z telefonu?", "Remove the account from the phone?"), isPresented: Binding($leaving), presenting: leaving) { a in
+            Button(t("Usuń z telefonu", "Remove"), role: .destructive) { app.signOut(a) }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
-        } message: { Text(t("Światy i ustawienia zostają. Żeby znów grać, trzeba się będzie zalogować.", "Worlds and settings stay. To play again you will have to sign in.")) }
+        } message: { _ in Text(t("Światy i ustawienia zostają. Żeby znów grać na tym koncie, trzeba się będzie zalogować.", "Worlds and settings stay. To play on this account again you will have to sign in.")) }
     }
 }
 
@@ -82,6 +83,7 @@ struct SettingsPage: View {
                 Switch(title: t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), on: $app.seasonal)
                 Switch(title: t("Ogranicz animacje", "Fewer animations"), on: $app.calm)
             }
+            Item(sign: Sign.licences, title: t("Licencje", "Licences"), note: t("Programy innych autorów w tej aplikacji", "Other authors' programs in this app")) { app.screen = .licences }
         }
     }
 

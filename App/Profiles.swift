@@ -10,6 +10,8 @@ struct Profile: Identifiable, Equatable {
     /// Its folder never changes, the name can.
     var key: String { dir.path.replacingOccurrences(of: Profiles.root.path + "/", with: "") }
     var id: String { key }
+    /// The player's own picture for it, if there is one; in the place the launcher for Android has it.
+    var icon: URL { dir.appending(path: ".slashclient/icon.png") }
 }
 
 /// There is no list that could break: the folders are the list.
@@ -74,6 +76,24 @@ enum Profiles {
         let made = try save(Profile(dir: stage, version: version, name: named(name, version))), dir = next()
         try FileManager.default.moveItem(at: stage, to: dir)
         return Profile(dir: dir, version: version, name: made.name)
+    }
+
+    /// nil takes the picture away.
+    static func setIcon(_ p: Profile, _ picture: Data?) throws {
+        guard let picture else { return try FileManager.default.removeItem(at: p.icon) }
+        guard let png = Gallery.small(picture, 256)?.pngData() else { throw Problem(t("To nie jest obrazek.", "This is not a picture.")) }
+        try FileManager.default.createDirectory(at: p.icon.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try png.write(to: p.icon, options: .atomic)
+    }
+
+    /// A new profile with the same mods and settings, and the worlds when asked. iOS shares the files' space until one of them changes.
+    static func duplicate(_ p: Profile, worlds: Bool) throws -> Profile {
+        let files = FileManager.default, left = ["profile.json", "backups", "logs", "crash-reports", "screenshots", "clips"] + (worlds ? [] : ["saves"])
+        try? files.removeItem(at: stage)
+        defer { try? files.removeItem(at: stage) }
+        try files.createDirectory(at: stage, withIntermediateDirectories: true)
+        for name in try files.contentsOfDirectory(atPath: p.dir.path) where !left.contains(name) { try files.copyItem(at: p.dir.appending(path: name), to: stage.appending(path: name)) }
+        return try adopt(p.name + t(" (kopia)", " (copy)"), p.version)
     }
 
     static func rename(_ p: Profile, _ name: String) throws {

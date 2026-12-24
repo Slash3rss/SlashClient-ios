@@ -4,10 +4,13 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, accounts, settings, phone, console }
+    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, skin, accounts, settings, phone, console, licences }
 
     var screen = Screen.home
-    private(set) var account = Keychain.load()
+    private(set) var accounts = Keychain.load()
+    var account: Account? { accounts.chosen }
+    /// Grows when a skin changes, so the heads on the screen are drawn again.
+    var skinChanges = 0
     private(set) var code: DeviceCode?
     private(set) var versions: [String] = []
     var profile = Profiles.current() { didSet { ready = Install(profile: profile).ready } }
@@ -26,6 +29,7 @@ final class Launcher {
     var jitProblem: String?
     var asksDownload = false
     private var again: (() async -> Void)?
+    private var quick: [String] = []
     private var signingIn: Task<Void, Never>?
 
     var seasonal = UserDefaults.standard.object(forKey: "seasonal") == nil || UserDefaults.standard.bool(forKey: "seasonal") { didSet { UserDefaults.standard.set(seasonal, forKey: "seasonal") } }
@@ -55,7 +59,7 @@ final class Launcher {
         #if targetEnvironment(simulator)
         // the build on GitHub has no fingers and no account: `simctl launch … -play YES -screen mods -nick Notch`
         let trial = UserDefaults.standard
-        if let nick = trial.string(forKey: "nick") { account = Account(name: nick, uuid: "069a79f444e94726a5befca90e38aaf5", token: "0", refresh: "", expiresAt: 4e12) }
+        if let nick = trial.string(forKey: "nick") { accounts = Accounts([Account(name: nick, uuid: "069a79f444e94726a5befca90e38aaf5", token: "0", refresh: "", expiresAt: 4e12)]) }
         if let page = trial.string(forKey: "screen").flatMap(Screen.init) { screen = page }
         if trial.bool(forKey: "play") { await start() }
         #endif
@@ -85,8 +89,7 @@ final class Launcher {
                     let answer: Poll = try await Core.shared.call("poll", asked.device)
                     try Task.checkCancellation()
                     if let found = answer.account {
-                        try Keychain.save(found)
-                        account = found
+                        try change { $0.put(found); $0.uuid = found.uuid }
                         break
                     }
                 }
@@ -101,15 +104,32 @@ final class Launcher {
         code = nil
     }
 
-    func signOut() {
-        Keychain.remove()
-        account = nil
+    func choose(_ a: Account) { do { try change { $0.uuid = a.uuid } } catch { message = error.localizedDescription } }
+
+    func signOut(_ a: Account) { do { try change { $0.all.removeAll { $0.uuid == a.uuid } } } catch { message = error.localizedDescription } }
+
+    private func change(_ how: (inout Accounts) -> Void) throws {
+        var new = accounts
+        how(&new)
+        guard new != accounts else { return }
+        try Keychain.save(new)
+        accounts = new
+    }
+
+    /// The same account with a session that still works.
+    func fresh(_ a: Account) async throws -> Account {
+        let new: Account = try await Core.shared.call("refresh", String(decoding: JSONEncoder().encode(a), as: UTF8.self))
+        // not one the player removed in the meantime
+        if new != a, accounts.all.contains(where: { $0.uuid == new.uuid }) { try change { $0.put(new) } }
+        return new
     }
 
     // ---- the game
 
-    func play() {
+    /// `quick`: the game's own arguments that lead straight to a server or a world.
+    func play(_ quick: [String] = []) {
         guard !starting, progress == nil else { return }
+        self.quick = quick
         if account == nil { signIn() } else if !ready { asksDownload = true } else { Task { await start() } }
     }
 
@@ -126,7 +146,7 @@ final class Launcher {
     }
 
     /// A modpack becomes a new profile, which is then the chosen one.
-    func unpack(_ get: @escaping () async throws -> URL) async {
+    func unpack(icon: String = "", _ get: @escaping () async throws -> URL) async {
         guard progress == nil, !starting else { return }
         progress = 0
         UIApplication.shared.isIdleTimerDisabled = true
@@ -134,6 +154,8 @@ final class Launcher {
             let file = try await get()
             defer { try? FileManager.default.removeItem(at: file) }
             let made = try await Modpacks.install(file) { self.progress = $0 }
+            // the pack works without its picture
+            if let url = URL(string: icon), let (picture, _) = try? await URLSession.shared.data(from: url) { try? Profiles.setIcon(made, picture) }
             Profiles.choose(made)
             profile = made
             screen = .home
@@ -147,12 +169,9 @@ final class Launcher {
         starting = true
         again = { await self.start() }
         await attempt {
-            if let saved = account {
-                let fresh: Account = try await Core.shared.call("refresh", String(decoding: JSONEncoder().encode(saved), as: UTF8.self))
-                try Keychain.save(fresh)
-                account = fresh
-            }
-            try await Game.play(Install(profile: profile), account)
+            var who = account
+            if let saved = who { who = try await fresh(saved) }
+            try await Game.play(Install(profile: profile), who, quick)
         }
         starting = false
     }

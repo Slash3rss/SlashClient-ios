@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import SlashClient
 
@@ -114,6 +115,89 @@ final class AppTests: XCTestCase {
     }
 
     /// The real Modrinth: a mod with one it needs, for the version we play.
+    func testAccounts() throws {
+        let one = Account(name: "A", uuid: "1", token: "t", refresh: "r", expiresAt: 5), two = Account(name: "B", uuid: "2", token: "t", refresh: "r", expiresAt: 5)
+        // what the app saved before it could hold a few
+        var all = Accounts(saved: try JSONEncoder().encode(one))
+        XCTAssertEqual(all.chosen, one)
+        all.put(two)
+        XCTAssertEqual(all.chosen, one)
+        all.uuid = "2"
+        all.put(Account(name: "B", uuid: "2", token: "new", refresh: "r", expiresAt: 6))
+        XCTAssertEqual(Accounts(saved: try JSONEncoder().encode(all)), all)
+        XCTAssertEqual(all.chosen?.token, "new")
+        XCTAssertEqual(all.all.count, 2)
+        all.all.removeAll { $0.uuid == "2" }
+        XCTAssertEqual(all.chosen, one)
+        XCTAssertEqual(Accounts(saved: Data("?".utf8)), Accounts())
+    }
+
+    @MainActor func testSkins() async throws {
+        func drawn(_ size: CGSize, _ parts: [(UIColor, CGRect)]) -> Data {
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            return UIGraphicsImageRenderer(size: size, format: format).pngData { c in for (color, box) in parts { color.setFill(); c.fill(box) } }
+        }
+        func dot(_ image: CGImage, _ x: Int, _ y: Int) -> [UInt8] {
+            let c = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.draw(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1))!, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return Array(UnsafeBufferPointer(start: c.data!.bindMemory(to: UInt8.self, capacity: 4), count: 4))
+        }
+        let red: [UInt8] = [255, 0, 0, 255], blue: [UInt8] = [0, 0, 255, 255]
+        // old: all black with a red front of the leg's left edge; the other leg has it on its right
+        let old = try Skin(drawn(CGSize(width: 64, height: 32), [(.black, CGRect(x: 0, y: 0, width: 64, height: 32)), (.red, CGRect(x: 4, y: 20, width: 1, height: 12)), (.blue, CGRect(x: 8, y: 8, width: 8, height: 8))]))
+        XCTAssertEqual([old.picture.width, old.picture.height], [64, 64])
+        XCTAssertEqual(dot(old.picture, 4, 20), red)
+        XCTAssertEqual(dot(old.picture, 16 + 7, 52), red)
+        XCTAssertEqual(dot(old.picture, 40, 8)[3], 0, "a solid hat is no hat")
+        XCTAssertEqual(dot(try XCTUnwrap(old.head.cgImage), 3, 3), blue)
+        XCTAssertFalse(old.slim)
+        XCTAssertTrue(try Skin(drawn(CGSize(width: 64, height: 64), [(.red, CGRect(x: 8, y: 8, width: 8, height: 8))])).slim)
+        XCTAssertThrowsError(try Skin(drawn(CGSize(width: 32, height: 32), [])))
+        XCTAssertThrowsError(try Skin(Data("no".utf8)))
+
+        let usual = Skins.folder
+        Skins.folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: Skins.folder); Skins.folder = usual }
+        try Skins.keep(old, "Mine")
+        try Skins.keep(old, "Other")
+        XCTAssertEqual(Skins.kept().map(\.name), ["Mine"])
+        try Skins.rename(Skins.kept()[0].id, " New ")
+        XCTAssertEqual(Skins.kept().map(\.name), ["New"])
+        try Skins.forget(Skins.kept()[0])
+        XCTAssertTrue(Skins.kept().isEmpty)
+
+        // from Mojang, seen from both sides
+        let notch = try await Skins.current("069a79f4-44e9-4726-a5be-fca90e38aaf5")
+        let skin = try XCTUnwrap(notch), cape = drawn(CGSize(width: 64, height: 32), [(.purple, CGRect(x: 0, y: 0, width: 64, height: 32))])
+        let view = HStack { SkinView(skin: skin); SkinView(skin: skin, cape: UIImage(data: cape)?.cgImage, back: true) }.frame(width: 400, height: 320).background(Color.back)
+        try XCTUnwrap(ImageRenderer(content: view).uiImage?.pngData()).write(to: URL.documentsDirectory.appending(path: "skin.png"))
+    }
+
+    func testProfileCopyAndPicture() throws {
+        let usual = Profiles.root, files = FileManager.default
+        Profiles.root = files.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: Profiles.root); Profiles.root = usual }
+        let p = Profiles.first("26.3")
+        for (path, text) in [("mods/a.jar", "a"), ("saves/W/level.dat", "w"), ("options.txt", "o"), ("backups/x.zip", "b")] {
+            let file = p.dir.appending(path: path)
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+        }
+        XCTAssertThrowsError(try Profiles.setIcon(p, Data("no".utf8)))
+        try Profiles.setIcon(p, UIGraphicsImageRenderer(size: CGSize(width: 900, height: 600)).pngData { $0.fill(CGRect(x: 0, y: 0, width: 900, height: 600)) })
+        XCTAssertEqual(UIImage(contentsOfFile: p.icon.path)?.size.width, 256)
+        let bare = try Profiles.duplicate(p, worlds: false), whole = try Profiles.duplicate(p, worlds: true)
+        func has(_ p: Profile, _ path: String) -> Bool { files.fileExists(atPath: p.dir.appending(path: path).path) }
+        XCTAssertEqual(["mods/a.jar", "saves/W/level.dat", "options.txt", "backups/x.zip", ".slashclient/icon.png"].map { has(bare, $0) }, [true, false, true, false, true])
+        XCTAssertTrue(has(whole, "saves/W/level.dat"))
+        XCTAssertTrue(has(p, "saves/W/level.dat"))
+        XCTAssertEqual(Set([p.name, bare.name, whole.name]).count, 3)
+        XCTAssertEqual(whole.version, "26.3")
+        try Profiles.setIcon(p, nil)
+        XCTAssertFalse(has(p, ".slashclient/icon.png"))
+    }
+
     func testMods() async throws {
         let p = Profile(dir: .temporaryDirectory.appending(path: UUID().uuidString), version: "26.3", name: "Test")
         defer { try? FileManager.default.removeItem(at: p.dir) }

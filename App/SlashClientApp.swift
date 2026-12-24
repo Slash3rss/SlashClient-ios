@@ -66,6 +66,9 @@ struct Main: View {
         case .mods: ModsPage()
         case .worlds: WorldsPage()
         case .gallery: GalleryPage()
+        case .servers: ServersPage()
+        case .skin: SkinPage()
+        case .licences: LicencesPage()
         case .accounts: AccountsPage()
         case .settings: SettingsPage()
         case .phone: PhonePage()
@@ -82,8 +85,10 @@ struct Tiles: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: inRow), spacing: 8) {
             tile(.profiles, Sign.profiles, t("Profile", "Profiles"), also: .stats)
             tile(.mods, Sign.mods, t("Mody", "Mods"))
+            tile(.servers, Sign.servers, t("Serwery", "Servers"))
             tile(.worlds, Sign.worlds, t("Światy", "Worlds"))
             tile(.gallery, Sign.gallery, t("Galeria", "Gallery"))
+            tile(.skin, Sign.skin, "Skin")
             tile(.accounts, Sign.user, t("Konta", "Accounts"))
             Tile(sign: Sign.controls, title: t("Sterowanie", "Controls"), on: false) { ButtonEditor.open() }
             tile(.settings, Sign.settings, t("Ustawienia", "Settings"))
@@ -113,7 +118,7 @@ struct Home: View {
                         .frame(maxWidth: .infinity).padding(.top, 26)
                     }
                     HStack(spacing: 14) {
-                        Image("grass").resizable().frame(width: 50, height: 50).accessibilityHidden(true)
+                        ProfilePicture(profile: app.profile, size: 50)
                         VStack(alignment: .leading, spacing: 2) {
                             Title(text: app.profile.name)
                             if app.profile.name != "Minecraft \(app.profile.version)" { Text("Minecraft \(app.profile.version)").font(.outfit(14, bold: true)).foregroundStyle(Color.muted) }
@@ -136,7 +141,7 @@ struct Home: View {
         let form = wide ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 12)) : AnyLayout(VStackLayout(spacing: 14))
         return form {
             HStack(spacing: 12) {
-                Pick(label: t("Profil", "Profile"), value: app.profile.name) { Image("grass").resizable().frame(width: 24, height: 24) } options: {
+                Pick(label: t("Profil", "Profile"), value: app.profile.name) { ProfilePicture(profile: app.profile, size: 24) } options: {
                     ForEach(Profiles.visible()) { p in
                         Button(p.name) {
                             Profiles.choose(p)
@@ -146,7 +151,8 @@ struct Home: View {
                     Button(t("Nowy profil…", "New profile…")) { app.screen = .profiles }
                 }
                 Pick(label: t("Konto", "Account"), value: app.account?.name ?? t("Brak konta", "No account")) { Head(account: app.account, size: 24) } options: {
-                    Button(app.account == nil ? t("Dodaj konto…", "Add an account…") : t("Zmień…", "Change…")) { app.screen = .accounts }
+                    ForEach(app.accounts.all, id: \.uuid) { a in Button(a.name) { app.choose(a) } }
+                    Button(t("Dodaj konto…", "Add an account…")) { app.screen = .accounts }
                 }
             }
             .disabled(app.progress != nil || app.starting)

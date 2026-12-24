@@ -136,7 +136,7 @@ jobs:
           touch "$game/saves/Testowy/level.dat" "$game/backups/2026-12-24_12-00-00_Testowy.zip"
           cp App/Assets.xcassets/logo.imageset/logo.png "$game/screenshots/2026-12-24_12.00.00.png"
           picture ekran -AppleLanguages '(pl)'
-          for page in home profiles stats mods worlds gallery accounts settings phone console; do
+          for page in home profiles stats mods worlds gallery servers skin accounts settings phone console licences; do
             picture "strona-$page" -AppleLanguages '(pl)' -nick Notch -screen $page
           done
           # the look of an ordinary day

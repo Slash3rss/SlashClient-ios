@@ -12,7 +12,22 @@ struct Problem: LocalizedError {
     init(_ text: String) { errorDescription = text }
 }
 
-struct Account: Codable, Sendable { let name, uuid, token, refresh: String; let expiresAt: Double }
+struct Account: Codable, Sendable, Equatable { let name, uuid, token, refresh: String; let expiresAt: Double }
+/// Everyone signed in on this phone, and who plays.
+struct Accounts: Codable, Equatable {
+    var all: [Account] = []
+    var uuid = ""
+    var chosen: Account? { all.first { $0.uuid == uuid } ?? all.first }
+
+    /// A new one, or the same with a new token.
+    mutating func put(_ a: Account) { if let i = all.firstIndex(where: { $0.uuid == a.uuid }) { all[i] = a } else { all.append(a) } }
+
+    /// Before there could be a few, only the account itself was saved.
+    init(saved data: Data) {
+        if let list = try? JSONDecoder().decode(Accounts.self, from: data) { self = list } else if let one = try? JSONDecoder().decode(Account.self, from: data) { self.init([one]) } else { self.init() }
+    }
+    init(_ all: [Account] = []) { self.all = all }
+}
 struct DeviceCode: Decodable { let device, user, page: String; let interval: Double }
 struct Poll: Decodable { let account: Account? }
 struct GameFile: Decodable, Sendable { let path, url, sha1: String; let size: Int64? }

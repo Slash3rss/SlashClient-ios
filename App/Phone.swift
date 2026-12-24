@@ -7,22 +7,21 @@ import UIKit
 enum Keychain {
     private static let item: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "account"]
 
-    static func load() -> Account? {
+    static func load() -> Accounts {
         var found: CFTypeRef?
         let query = item.merging([kSecReturnData: true]) { $1 }
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return nil }
-        return try? JSONDecoder().decode(Account.self, from: data)
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return Accounts() }
+        return Accounts(saved: data)
     }
 
-    static func save(_ account: Account) throws {
-        SecItemDelete(item as CFDictionary)
+    static func save(_ accounts: Accounts) throws {
+        guard !accounts.all.isEmpty else { SecItemDelete(item as CFDictionary); return }
         // only on this phone: not in a backup and not on the player's other devices
-        let new = item.merging([kSecValueData: try JSONEncoder().encode(account), kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 }
-        let status = SecItemAdd(new as CFDictionary, nil)
+        let new: [CFString: Any] = [kSecValueData: try JSONEncoder().encode(accounts), kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        var status = SecItemUpdate(item as CFDictionary, new as CFDictionary)
+        if status == errSecItemNotFound { status = SecItemAdd(item.merging(new) { $1 } as CFDictionary, nil) }
         guard status == errSecSuccess else { throw Problem(t("iPhone nie zapisał konta (\(status)).", "The iPhone did not save the account (\(status)).")) }
     }
-
-    static func remove() { SecItemDelete(item as CFDictionary) }
 }
 
 // not in Apple's public headers, but in every iOS: what the system thinks of a process's signature

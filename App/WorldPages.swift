@@ -36,6 +36,10 @@ struct WorldsPage: View {
                         HStack(spacing: 4) {
                             Text(name).font(.outfit(15, bold: true)).lineLimit(2)
                             Spacer(minLength: 0)
+                            Tool(sign: Sign.play, name: t("Graj w tym świecie: \(name)", "Play this world: \(name)"), color: app.look.light) {
+                                app.screen = .home // it shows the download and the start
+                                app.play(["--quickPlaySingleplayer", name])
+                            }
                             Tool(sign: Sign.backup, name: t("Zrób kopię w telefonie: \(name)", "Make a copy on the phone: \(name)"), color: app.look.light) {
                                 work {
                                     try Worlds.backup(p, w)
@@ -61,7 +65,7 @@ struct WorldsPage: View {
                 }
             }
         }
-        .disabled(busy || app.starting)
+        .disabled(busy || app.starting || app.progress != nil)
         .onAppear { reload() }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip]) { result in
             work {

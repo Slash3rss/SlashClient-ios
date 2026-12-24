@@ -11,6 +11,9 @@ struct ProfilesPage: View {
     @State private var renamed: Profile?
     @State private var erased: Profile?
     @State private var problem: String?
+    @State private var copied: Profile?
+    @State private var pictured: Profile?
+    @State private var picking = false
 
     var body: some View {
         Page(title: t("Profile", "Profiles")) {
@@ -40,7 +43,7 @@ struct ProfilesPage: View {
                     HStack(spacing: 4) {
                         Button { attempt { Profiles.choose(p) } } label: {
                             HStack(spacing: 12) {
-                                Image("grass").resizable().frame(width: 40, height: 40).accessibilityHidden(true)
+                                ProfilePicture(profile: p, size: 40)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(p.name).font(.outfit(16, bold: true)).foregroundStyle(on ? app.look.light : Color.ink)
                                     Text("Minecraft \(p.version)" + (on ? t(" · wybrany", " · chosen") : "")).font(.outfit(13)).foregroundStyle(Color.muted)
@@ -50,8 +53,14 @@ struct ProfilesPage: View {
                             .contentShape(.rect)
                         }
                         .buttonStyle(Pressed())
-                        Tool(sign: Sign.edit, name: t("Zmień nazwę: \(p.name)", "Rename: \(p.name)")) { name = p.name; renamed = p }
-                        Tool(sign: Sign.delete, name: t("Usuń: \(p.name)", "Remove: \(p.name)")) { attempt { try Profiles.delete(p) } }
+                        Menu {
+                            Button(t("Zmień nazwę", "Rename")) { name = p.name; renamed = p }
+                            Button(t("Zmień obrazek", "Change the picture")) { pictured = p; picking = true }
+                            if FileManager.default.fileExists(atPath: p.icon.path) { Button(t("Usuń obrazek", "Remove the picture")) { attempt { try Profiles.setIcon(p, nil) } } }
+                            Button(t("Zrób kopię profilu", "Make a copy of the profile")) { copied = p }
+                            Button(t("Usuń", "Remove"), role: .destructive) { attempt { try Profiles.delete(p) } }
+                        } label: { Icon(sign: Sign.more, color: .muted).frame(width: 44, height: 44).contentShape(.rect) }
+                        .accessibilityLabel(t("Opcje: \(p.name)", "Options: \(p.name)"))
                     }
                 }
             }
@@ -71,6 +80,19 @@ struct ProfilesPage: View {
                 }
             }
         }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.image]) { result in
+            guard let p = pictured else { return }
+            attempt {
+                let file = try result.get(), open = file.startAccessingSecurityScopedResource()
+                defer { if open { file.stopAccessingSecurityScopedResource() } }
+                try Profiles.setIcon(p, Data(contentsOf: file))
+            }
+        }
+        .alert(t("Zrób kopię profilu", "Make a copy of the profile"), isPresented: Binding($copied), presenting: copied) { p in
+            Button(t("Ze światami", "With worlds")) { attempt { _ = try Profiles.duplicate(p, worlds: true) } }
+            Button(t("Bez światów", "Without worlds")) { attempt { _ = try Profiles.duplicate(p, worlds: false) } }
+            Button(t("Anuluj", "Cancel"), role: .cancel) {}
+        } message: { _ in Text(t("Nowy profil z tymi samymi modami i ustawieniami.", "A new profile with the same mods and settings.")) }
         // not under a download or a game that is starting
         .disabled(app.progress != nil || app.starting)
         .alert(t("Zmień nazwę", "Rename"), isPresented: Binding($renamed), presenting: renamed) { p in
@@ -259,7 +281,7 @@ struct ModsPage: View {
     private func add(_ f: Found, _ chosen: String = "") {
         if kind == .modpacks {
             Task {
-                await app.unpack {
+                await app.unpack(icon: f.icon) {
                     let files: [Extra] = try await Core.shared.call("pick", f.project, Kind.modpacks.rawValue, "", "[]", chosen)
                     guard let pack = files.first else { throw Problem(f.title) }
                     return try await Install.fetch(pack.url, pack.sha1)

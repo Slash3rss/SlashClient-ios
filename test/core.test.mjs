@@ -185,6 +185,18 @@ test('pack: what to download, and why a pack cannot be used', async () => {
   await assert.rejects(core('pack', index({ dependencies: { minecraft: '26.3', neoforge: '1' } })), /tylko paczki dla Fabrica/);
 });
 
+test('servers: only real addresses, and a page with averages', async () => {
+  const now = Date.now(), at = (h) => new Date(now - h * 36e5).toISOString();
+  const core = load(({ url }) => ({ status: url.endsWith('/reviews') ? 500 : 200, body: JSON.stringify(
+    url.endsWith('/servers') ? [{ id: 'a', ip: 'play.x.pl:25566', customName: 'X', online: true, playersOnline: 3, website: 'javascript:1', hasIcon: true }, { id: 'b', ip: '--evil x' }, { id: 'a', ip: 'x.pl' }, { ip: 'y.pl' }]
+      : url.endsWith('/history') ? [{ timestamp: at(0.1), playersOnline: 10 }, { timestamp: at(0.2), playersOnline: 20 }, { timestamp: at(900), playersOnline: 99 }] : { views: 7, createdAt: '2026-01-02T00:00:00Z' }) }));
+  const all = await core('servers');
+  assert.deepEqual(all.map((s) => [s.name, s.ip, s.players, s.website, s.icon]), [['X', 'play.x.pl:25566', 3, '', 'https://api.slash3rss.dev/servers/a/icon']]);
+  const more = await core('server', 'a');
+  assert.deepEqual([more.views, more.since, more.reviews, more.bars[1].at(-1), Math.max(...more.bars[30])], [7, '2026-01-02', [], 15, 15]);
+  await assert.rejects(core('server', '../x'), /bad server/);
+});
+
 test('live: every file of every version is there and matches its hash', { skip: !process.env.LIVE }, async () => {
   const run = load(async ({ url, method, headers, body }) => {
     const r = await fetch(url, { method, headers, body });

@@ -345,7 +345,51 @@ var core = (() => {
     return { version, name: String(index.name ?? '').trim().slice(0, 40), files };
   }
 
-  const api = { search, versionsOf, pick, pack, updates, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  // ---- servers, from the owner's list (api.slash3rss.dev)
+
+  const LIST = 'https://api.slash3rss.dev';
+  const text = (v) => (typeof v === 'string' ? v.trim() : ''), number = (v) => (Number.isFinite(v) ? Math.max(0, Math.round(v)) : 0), words = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+  const web = (v) => (/^https:\/\/[^\s"<>\\]+$/.test(text(v)) ? text(v) : '');
+
+  function server(j) {
+    const id = text(j.id) || text(j._id), ip = text(j.ip);
+    // its address goes to the game as it is, so it must be one
+    if (!/^[\w.:-]{1,100}$/.test(id) || !/^[\p{L}\p{N}][\p{L}\p{N}._-]{0,252}(:\d{1,5})?$/u.test(ip)) return null;
+    return {
+      id, ip, name: text(j.customName) || text(j.name) || ip, description: text(j.customDescription) || text(j.description), motd: words(j.motdClean).map((l) => l.trim()).filter(Boolean).join('\n'),
+      modes: words(j.modes), versions: words(j.versions), votes: number(j.votes), players: number(j.playersOnline), most: number(j.playersMax), online: j.online === true, promoted: j.promoted === true,
+      icon: j.hasIcon ? `${LIST}/servers/${id}/icon` : '', banner: j.hasBanner ? `${LIST}/servers/${id}/banner` : '', website: web(j.website), discord: web(j.discord),
+    };
+  }
+
+  async function servers() {
+    const seen = new Set();
+    return (await get(`${LIST}/servers`)).map(server).filter((s) => s && !seen.has(s.id) && seen.add(s.id));
+  }
+
+  /** What only a server's own page says; `bars` are players on average in equal parts of the last days, 0 where the list knows nothing. */
+  async function serverMore(id) {
+    if (!/^[\w.:-]{1,100}$/.test(id)) throw new Error(`bad server ${id}`);
+    const at = `${LIST}/servers/${id}`, [page, history, reviews] = await Promise.all([get(at), get(`${at}/history`).catch(() => []), get(`${at}/reviews`).catch(() => [])]);
+    const now = Date.now(), bars = {};
+    for (const [days, parts] of [[1, 24], [7, 42], [30, 30]]) {
+      const span = days * 864e5, sums = Array.from({ length: parts }, () => [0, 0]);
+      for (const h of history) {
+        const i = Math.floor(((Date.parse(h.timestamp) - now + span) * parts) / span);
+        if (i >= 0 && i < parts) { sums[i][0] += number(h.playersOnline); sums[i][1]++; }
+      }
+      bars[days] = sums.map(([sum, n]) => (n ? sum / n : 0));
+    }
+    return {
+      views: number(page.views), record: number(page.peakPlayersRecord), since: text(page.createdAt).slice(0, 10), bars,
+      reviews: reviews.slice(0, 50).map((r) => {
+        const who = r.user ?? r, face = /^\d{5,25}$/.test(who.discordId) && /^(a_)?[0-9a-f]{32}$/.test(who.avatar);
+        return { user: (text(who.username) || '?').slice(0, 40), picture: face ? `https://cdn.discordapp.com/avatars/${who.discordId}/${who.avatar}.png?size=64` : '', rating: Math.min(5, number(r.rating)), text: text(r.content).slice(0, 2000), date: text(r.createdAt).slice(0, 10) };
+      }),
+    };
+  }
+
+  const api = { servers, server: serverMore, search, versionsOf, pick, pack, updates, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

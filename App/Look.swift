@@ -24,6 +24,7 @@ enum Sign {
     static let mods = "\u{f12e}", delete = "\u{f1f8}", add = "\u{f067}", search = "\u{f002}", undo = "\u{f2ea}", edit = "\u{f304}", done = "\u{f00c}"
     static let update = "\u{f021}", stats = "\u{f080}", console = "\u{f120}", key = "\u{f084}", phone = "\u{f3cf}"
     static let worlds = "\u{f7a2}", gallery = "\u{f302}", backup = "\u{f187}", export = "\u{f56e}", play = "\u{f04b}", datapack = "\u{f1b3}", modpack = "\u{f466}", list = "\u{f03a}"
+    static let servers = "\u{f233}", skin = "\u{f553}", cape = "\u{f6fa}", copy = "\u{f0c5}", web = "\u{f0ac}", chat = "\u{f086}", vote = "\u{f164}", star = "\u{f005}", link = "\u{f0c1}", licences = "\u{f24e}", picture = "\u{f03e}", more = "\u{f142}"
 }
 
 struct Icon: View {
@@ -369,11 +370,13 @@ struct Pick<Picture: View, Options: View>: View {
 struct Page<Content: View>: View {
     @Environment(Launcher.self) private var app
     let title: String
+    /// Where back leads when it is not the menu.
+    var back: (() -> Void)?
     @ViewBuilder let content: Content
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Button { app.back() } label: {
+                Button { if let back { back() } else { app.back() } } label: {
                     HStack(spacing: 14) {
                         Icon(sign: Sign.back, color: .muted, size: 17)
                         Title(text: title)
@@ -396,6 +399,7 @@ struct Page<Content: View>: View {
 
 /// The player's head from their skin; a plain sign of a player until it is here.
 struct Head: View {
+    @Environment(Launcher.self) private var app
     let account: Account?
     let size: Double
     @State private var picture: UIImage?
@@ -405,30 +409,21 @@ struct Head: View {
             if let picture { Image(uiImage: picture).interpolation(.none).resizable().clipShape(.rect(cornerRadius: 4)) } else { Icon(sign: Sign.user, size: size * 0.6) }
         }
         .frame(width: size, height: size).accessibilityHidden(true)
-        // without a connection the sign stays
-        .task(id: account?.uuid) {
-            picture = nil
-            if let account { picture = try? await Self.load(account.uuid) }
+        .task(id: "\(account?.uuid ?? "")\(app.skinChanges)") {
+            picture = account.flatMap { Skins.savedHead($0.uuid) }
+            // without a connection the last one stays
+            if let account, let new = try? await Skins.head(account.uuid) { picture = new }
         }
     }
+}
 
-    private struct Profile: Decodable { struct Property: Decodable { let value: String }; let properties: [Property] }
-    private struct Textures: Decodable { struct All: Decodable { let SKIN: One? }; struct One: Decodable { let url: String }; let textures: All }
-
-    private static func load(_ uuid: String) async throws -> UIImage? {
-        guard let page = URL(string: "https://sessionserver.mojang.com/session/minecraft/profile/" + uuid.replacingOccurrences(of: "-", with: "")) else { return nil }
-        // Mojang refuses the same question asked too often
-        let about = try await URLSession.shared.data(for: URLRequest(url: page, cachePolicy: .returnCacheDataElseLoad)).0
-        guard let text = try JSONDecoder().decode(Profile.self, from: about).properties.first?.value, let data = Data(base64Encoded: text),
-              let address = try JSONDecoder().decode(Textures.self, from: data).textures.SKIN?.url, let url = URL(string: address.replacingOccurrences(of: "http://", with: "https://")),
-              let skin = UIImage(data: try await URLSession.shared.data(from: url).0)?.cgImage, skin.width >= 64 else { return nil }
-        let one = skin.width / 64, all = CGRect(x: 0, y: 0, width: 8 * one, height: 8 * one)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        return UIGraphicsImageRenderer(size: all.size, format: format).image { _ in
-            // the face, and the hat over it; an old skin without a hat has black in its place, which the game does not show either
-            for x in skin.height * 2 == skin.width ? [8] : [8, 40] { if let part = skin.cropping(to: CGRect(x: x * one, y: 8 * one, width: 8 * one, height: 8 * one)) { UIImage(cgImage: part).draw(in: all) } }
-        }
+/// The profile's own picture, or grass.
+struct ProfilePicture: View {
+    let profile: Profile
+    let size: Double
+    var body: some View {
+        Group { if let own = UIImage(contentsOfFile: profile.icon.path) { Image(uiImage: own).resizable().scaledToFill() } else { Image("grass").resizable() } }
+            .frame(width: size, height: size).clipShape(.rect(cornerRadius: size / 8)).accessibilityHidden(true)
     }
 }
 
