@@ -24,7 +24,10 @@ enum PlayTime {
                 let passed = Date.now.timeIntervalSince(last)
                 last = .now
                 // iOS stops the clock of an app in the background, so the first count after coming back would be too long
-                if UIApplication.shared.applicationState == .active, passed < 45 { add(p.key, Int(passed * 1000), start: false, name: p.name) }
+                if UIApplication.shared.applicationState == .active, passed < 45 {
+                    add(p.key, Int(passed * 1000), start: false, name: p.name)
+                    Sessions.tick(Int(passed * 1000))
+                }
             }
         }, forMode: .common)
     }

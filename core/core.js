@@ -578,6 +578,442 @@ var core = (() => {
     if (!needs['fabric-loader']) throw new Problem(t('Na iPhonie działają na razie tylko paczki dla Fabrica.', 'Only packs for Fabric work on an iPhone for now.'));
   }
 
+  // ---- the player's own options for Java
+
+  const SIZE = /^-X(mx|ms|mn|ss)(\d+)([kmg]?)$/i;
+  // those Java takes when it is started from an app and not from a command line
+  const JAVA_KNOWN = /^(-D[^=\s]+(=.*)?|-XX:.+|-X(int|comp|mixed)|-X(log|share)(:.*)?|-(ea|da|esa|dsa)(:.*)?|-verbose(:.*)?|--(add-opens|add-exports|add-reads|add-modules|enable-native-access)=.+|--enable-preview)$/;
+  // what the launcher itself says to Java; the size of the place for JIT is what iOS was asked for
+  const JAVA_OURS = /^(-Djava\.(class\.path|ext\.dirs|home|library\.path|io\.tmpdir)|-Dslash|-Dorg\.lwjgl|-Djna|-Duser\.home|-XX:(Flags|VMOptionsFile|ReservedCodeCacheSize|InitialCodeCacheSize|StackShadowPages)=|-XX:[+-]SegmentedCodeCache)/;
+
+  /** `args` for a start, without what would stop the game, which is in `wrong`. `memory`: what the launcher gives the game, in MB; the player's own -Xmx wins over it. */
+  function javaArgs(text, memory) {
+    const words = [];
+    for (const [w] of text.matchAll(/(?:[^\s"]+|"[^"]*")+/g)) {
+      const word = w.replace(/"/g, ''), last = words.at(-1);
+      // `--add-opens a=b` is two on a command line and one here
+      if (last && !word.startsWith('-') && last.startsWith('--') && !last.includes('=') && last !== '--enable-preview') words[words.length - 1] += `=${word}`; else words.push(word);
+    }
+    const size = (w) => { const m = SIZE.exec(w); return Number(m[2]) * { k: 1 / 1024, m: 1, g: 1024 }[m[3].toLowerCase()] || Number(m[2]) / 1048576; };
+    const own = words.filter((w) => SIZE.test(w) && w.startsWith('-Xmx')).at(-1), most = own ? size(own) : Number(memory);
+    // Java takes one of its garbage collectors, never two
+    const collectors = [...new Set(words.filter((w) => /^-XX:\+Use\w+GC$/.test(w)))].slice(1);
+    const wrong = words.filter((w) => {
+      const m = SIZE.exec(w);
+      if (!m) return !JAVA_KNOWN.test(w) || JAVA_OURS.test(w) || collectors.includes(w);
+      return m[1] === 'mx' ? size(w) < 512 : m[1] === 'ss' ? size(w) < 0.5 || size(w) > 64 : size(w) > most || size(w) < 1;
+    });
+    const args = words.filter((w) => !wrong.includes(w));
+    // one this Java does not know is skipped, not a reason to stop
+    return { args: args.length ? ['-XX:+IgnoreUnrecognizedVMOptions', ...args] : [], wrong };
+  }
+
+  // ---- two actions on one key (keybinds.ts of the launcher for a PC)
+
+  const ACTIONS = {
+    attack: ['Atak / niszczenie', 'Attack/Destroy'], use: ['Użycie przedmiotu / stawianie bloku', 'Use Item/Place Block'], forward: ['Do przodu', 'Walk Forwards'], left: ['W lewo', 'Strafe Left'],
+    back: ['Do tyłu', 'Walk Backwards'], right: ['W prawo', 'Strafe Right'], jump: ['Skok', 'Jump'], sneak: ['Skradanie', 'Sneak'], sprint: ['Sprint', 'Sprint'],
+    drop: ['Upuszczenie przedmiotu', 'Drop Selected Item'], inventory: ['Ekwipunek', 'Open/Close Inventory'], chat: ['Czat', 'Open Chat'], playerlist: ['Lista graczy', 'List Players'],
+    pickItem: ['Wybór bloku', 'Pick Block'], command: ['Polecenie', 'Open Command'], socialInteractions: ['Interakcje społeczne', 'Social Interactions Screen'], screenshot: ['Zrzut ekranu', 'Screenshot'],
+    togglePerspective: ['Zmiana perspektywy', 'Toggle Perspective'], smoothCamera: ['Kamera filmowa', 'Toggle Cinematic Camera'], fullscreen: ['Pełny ekran', 'Full screen'],
+    spectatorOutlines: ['Podświetlanie graczy (obserwator)', 'Highlight Players (Spectators)'], spectatorHotbar: ['Pasek obserwatora', 'Spectator Hotbar'],
+    swapOffhand: ['Zamiana przedmiotu z drugą ręką', 'Swap Item With Offhand'], saveToolbarActivator: ['Zapis paska narzędzi', 'Save Hotbar Activator'],
+    loadToolbarActivator: ['Wczytanie paska narzędzi', 'Load Hotbar Activator'], advancements: ['Postępy', 'Advancements'], quickActions: ['Szybkie akcje', 'Quick Actions'],
+    toggleGui: ['Ukrycie interfejsu', 'Hide GUI'], toggleSpectatorShaderEffects: ['Efekty obserwatora', 'Spectator Shader Effects'], friends: ['Znajomi', 'Friends'],
+    'debug.overlay': ['Ekran debugowania (F3)', 'Debug Screen (F3)'], 'debug.modifier': ['Klawisz kombinacji debugowania', 'Debug Modifier'],
+  };
+  const KEYS = {
+    'left.shift': ['Lewy Shift', 'Left Shift'], 'right.shift': ['Prawy Shift', 'Right Shift'], 'left.control': ['Lewy Ctrl', 'Left Ctrl'], 'right.control': ['Prawy Ctrl', 'Right Ctrl'],
+    'left.alt': ['Lewy Alt', 'Left Alt'], 'right.alt': ['Prawy Alt', 'Right Alt'], 'left.win': ['Lewy Win', 'Left Win'], 'right.win': ['Prawy Win', 'Right Win'], space: ['Spacja', 'Space'], tab: 'Tab',
+    enter: 'Enter', escape: 'Esc', backspace: 'Backspace', 'caps.lock': 'Caps Lock', slash: '/', backslash: '\\', comma: ',', period: '.', semicolon: ';', apostrophe: '\'', minus: '-', equal: '=',
+    'left.bracket': '[', 'right.bracket': ']', 'grave.accent': '`', insert: 'Insert', delete: 'Delete', home: 'Home', end: 'End', 'page.up': 'Page Up', 'page.down': 'Page Down',
+    up: ['Strzałka w górę', 'Up arrow'], down: ['Strzałka w dół', 'Down arrow'], left: ['Strzałka w lewo', 'Left arrow'], right: ['Strzałka w prawo', 'Right arrow'], menu: 'Menu',
+  };
+  const actionOf = (action) => action.startsWith('key.') ? ACTIONS[action.slice(4)] ?? (/^key\.hotbar\.\d$/.test(action) ? [`Pasek szybkiego dostępu ${action.at(-1)}`, `Hotbar Slot ${action.at(-1)}`] : null) : null;
+  const isGames = (action) => !!actionOf(action) || action.startsWith('key.debug.');
+  // only matter while watching, and Mojang itself put them on the keys of others
+  const WATCHING = ['key.spectatorHotbar', 'key.spectatorOutlines', 'key.toggleSpectatorShaderEffects'];
+  // pressed together with F3, so they are in nobody's way; F3 itself is
+  const withF3 = (action) => action.startsWith('key.debug.') && action !== 'key.debug.overlay';
+  const FREE = [...'kjhuiyzvbnmrgoxcplf', ...[6, 7, 8, 9, 10, 12].map((n) => `f${n}`), ...Array.from({ length: 10 }, (_, i) => `keypad.${i}`),
+    'left.bracket', 'right.bracket', 'semicolon', 'apostrophe', 'comma', 'period', 'minus', 'equal', 'grave.accent', 'insert', 'home', 'page.up', 'page.down', 'end'].map((k) => `key.keyboard.${k}`);
+
+  function keyName(key, modifier = '') {
+    const k = key.replace(/^key\.(keyboard|mouse)\./, ''), pad = k.startsWith('keypad.') ? k.slice(7) : '', named = (n) => (Array.isArray(KEYS[n]) ? t(...KEYS[n]) : KEYS[n]);
+    const mouse = { left: ['Lewy przycisk myszy', 'Left mouse button'], right: ['Prawy przycisk myszy', 'Right mouse button'], middle: ['Środkowy przycisk myszy', 'Middle mouse button'] }[k] ?? [`Przycisk myszy ${k}`, `Mouse button ${k}`];
+    const name = key.startsWith('key.mouse.') ? t(...mouse) : pad ? `Num ${named(pad) ?? pad.toUpperCase()}` : named(k) ?? (k.length <= 3 ? k.toUpperCase() : k.replace(/\./g, ' '));
+    return (modifier ? `${{ SHIFT: 'Shift', CONTROL: 'Ctrl', ALT: 'Alt' }[modifier] ?? modifier} + ` : '') + name;
+  }
+
+  /** The actions of options.txt that share a key. The first of each stays, `to` is a free key for the others; `fixes` are for all at once. `mod` ones may have a better name in their mod's file. */
+  function keys(text) {
+    const all = [...text.matchAll(/^key_([^:\r\n]+):([^:\s]+)(:\w*)?[ \t]*\r?$/gm)].map((m) => ({ action: m[1], key: m[2], modifier: m[3] && m[3] !== ':NONE' ? m[3].slice(1) : '' })), groups = new Map();
+    for (const b of all) if (b.key !== 'key.keyboard.unknown' && !withF3(b.action)) groups.set(`${b.key}|${b.modifier}`, [...groups.get(`${b.key}|${b.modifier}`) ?? [], b]);
+    const used = new Set(all.filter((b) => !withF3(b.action)).map((b) => b.key)), free = FREE.filter((k) => !used.has(k)), clashes = [], fixes = {};
+    let next = 0;
+    // the buttons on the screen press the usual keys of the game and of our mod, so those two stay where they are
+    const rank = (a) => (isGames(a) ? 0 : a.startsWith('key.slashclient-hud.') ? 1 : 2);
+    for (const list of groups.values()) {
+      let actions = list.map((b) => b.action);
+      if (actions.every(isGames)) actions = actions.filter((a) => !WATCHING.includes(a));
+      if (actions.length < 2) continue;
+      actions.sort((a, b) => rank(a) - rank(b));
+      for (const a of actions.slice(1)) if (next < free.length) fixes[a] = free[next++];
+      clashes.push({ key: keyName(list[0].key, list[0].modifier), actions: actions.map((a, i) => {
+        const parts = a.replace(/^key\./, '').split('.'), to = i && free[i - 1] || '';
+        return { action: a, name: actionOf(a) ? t(...actionOf(a)) : parts.length < 2 ? parts[0] : `${parts[0]}: ${parts.slice(1).join(' ').replace(/[_-]/g, ' ')}`, mod: !isGames(a), to, toName: to && keyName(to) };
+      }) });
+    }
+    return { count: all.length, clashes, fixes };
+  }
+
+  /** options.txt with these actions (JSON: action -> key) on new keys; every other line stays to the letter. */
+  function moveKeys(text, to) {
+    const keys = JSON.parse(to);
+    return text.replace(/^key_([^:\r\n]+):([^:\s]+)(:\w*)?[ \t]*$/gm, (line, action, _, modifier) => (Object.hasOwn(keys, action) ? `key_${action}:${keys[action]}${modifier === undefined ? '' : ':NONE'}` : line));
+  }
+
+  /** Servers joined, from the game's log, with the time in each: until the next one, or the end of the log. */
+  function joined(log) {
+    const clock = (line) => { const m = /^\[(\d\d):(\d\d):(\d\d)\]/.exec(line); return m ? m[1] * 3600 + m[2] * 60 + Number(m[3]) : null; };
+    const lines = log.split('\n'), joins = [], sum = new Map();
+    let last = null;
+    for (const line of lines) {
+      const at = clock(line), m = /^\[[\d:]{8}\] \[[^\]]*\]: Connecting to ([^,\s]+), (\d+)\r?$/.exec(line);
+      if (at !== null) last = at;
+      if (m && at !== null) joins.push([m[1] + (m[2] === '25565' ? '' : `:${m[2]}`), at]);
+    }
+    joins.forEach(([name, at], i) => sum.set(name, (sum.get(name) ?? 0) + (((joins[i + 1]?.[1] ?? last) - at + 86400) % 86400) * 1000));
+    return [...sum].map(([name, ms]) => ({ name, ms }));
+  }
+
+  // ---- whether a file of settings can be read (configFormats.ts of the launcher for a PC)
+
+  function position(text, index) {
+    const before = text.slice(0, index);
+    const line = before.split("\n").length;
+    return { line, column: index - before.lastIndexOf("\n") };
+  }
+  class ParseError extends Error {
+    constructor(message, index) {
+      super(message);
+      this.index = index;
+    }
+    index;
+  }
+  function checkJson(text, json5) {
+    let i = text.charCodeAt(0) === 65279 ? 1 : 0;
+    const fail = (message, at = i) => {
+      throw new ParseError(message, at);
+    };
+    const space = () => {
+      for (; ; ) {
+        const c = text[i];
+        if (c === " " || c === "	" || c === "\n" || c === "\r" || json5 && (c === "\v" || c === "\f" || c === " " || c === "\uFEFF")) i++;
+        else if (c === "/" && text[i + 1] === "/") {
+          while (i < text.length && text[i] !== "\n") i++;
+        } else if (c === "/" && text[i + 1] === "*") {
+          const end = text.indexOf("*/", i + 2);
+          if (end < 0) fail(t("Niezamknięty komentarz", "Unclosed comment"));
+          i = end + 2;
+        } else return;
+      }
+    };
+    const string = () => {
+      const quote = text[i];
+      const start = i++;
+      while (i < text.length && text[i] !== quote) {
+        const c = text[i];
+        if (c === "\n" || !json5 && c === "\r") fail(t("Niezamknięty tekst", "Unclosed string"), start);
+        if (c === "\\") {
+          i++;
+          if (json5 && (text[i] === "\n" || text[i] === "\r")) {
+            i += text[i] === "\r" && text[i + 1] === "\n" ? 2 : 1;
+            continue;
+          }
+          if (!json5 && !/["\\/bfnrtu]/.test(text[i] ?? "")) fail(t("Nieprawidłowy znak po \\", "Invalid character after \\"));
+          if (text[i] === "u" && !/^[\da-fA-F]{4}$/.test(text.slice(i + 1, i + 5))) fail(t("Nieprawidłowy znak po \\", "Invalid character after \\"));
+        }
+        i++;
+      }
+      if (i >= text.length) fail(t("Niezamknięty tekst", "Unclosed string"), start);
+      i++;
+    };
+    const number = () => {
+      const re = json5 ? /[+-]?(?:Infinity|NaN|0[xX][\da-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/y : /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+      re.lastIndex = i;
+      const m = re.exec(text);
+      if (!m) fail(t(`Nieoczekiwany znak „${text[i]}”`, `Unexpected character “${text[i]}”`));
+      i += m[0].length;
+      if (/[\w.]/.test(text[i] ?? "")) fail(t(`Nieoczekiwany znak „${text[i]}”`, `Unexpected character “${text[i]}”`));
+    };
+    const word = (w) => {
+      if (text.startsWith(w, i) && !/[\w$]/.test(text[i + w.length] ?? "")) {
+        i += w.length;
+        return true;
+      }
+      return false;
+    };
+    const key = () => {
+      if (text[i] === '"' || json5 && text[i] === "'") return string();
+      if (json5) {
+        const m = /[A-Za-z_$][\w$]*/y;
+        m.lastIndex = i;
+        const found = m.exec(text);
+        if (found) {
+          i += found[0].length;
+          return;
+        }
+      }
+      fail(json5 ? t("Oczekiwano nazwy klucza", "Expected a key name") : t("Oczekiwano nazwy klucza w cudzysłowie", "Expected a key name in double quotes"));
+    };
+    const list = (close, item) => {
+      i++;
+      space();
+      if (text[i] === close) {
+        i++;
+        return;
+      }
+      for (; ; ) {
+        item();
+        space();
+        if (text[i] === ",") {
+          i++;
+          space();
+          if (text[i] === close) {
+            if (!json5) fail(t(`Zbędny przecinek przed „${close}”`, `Trailing comma before “${close}”`));
+            i++;
+            return;
+          }
+          continue;
+        }
+        if (text[i] === close) {
+          i++;
+          return;
+        }
+        if (i >= text.length) fail(t(`Plik kończy się przed „${close}”`, `The file ends before “${close}”`));
+        fail(t(`Oczekiwano „,” albo „${close}”`, `Expected “,” or “${close}”`));
+      }
+    };
+    const value = () => {
+      space();
+      const c = text[i];
+      if (c === void 0) fail(t("Nieoczekiwany koniec pliku", "Unexpected end of file"));
+      if (c === "{") {
+        return list("}", () => {
+          key();
+          space();
+          if (text[i] !== ":") fail(t("Oczekiwano „:”", "Expected “:”"));
+          i++;
+          value();
+        });
+      }
+      if (c === "[") return list("]", value);
+      if (c === '"' || json5 && c === "'") return string();
+      if (word("true") || word("false") || word("null")) return;
+      if (/[\d.+-]/.test(c) || json5 && (text.startsWith("Infinity", i) || text.startsWith("NaN", i))) return number();
+      fail(t(`Nieoczekiwany znak „${c}”`, `Unexpected character “${c}”`));
+    };
+    try {
+      space();
+      if (i >= text.length) return void 0;
+      value();
+      space();
+      if (i < text.length) fail(t(`Nieoczekiwany znak „${text[i]}” po końcu danych`, `Unexpected character “${text[i]}” after the end of the data`));
+      return void 0;
+    } catch (err) {
+      if (!(err instanceof ParseError)) throw err;
+      return { ...position(text, Math.min(err.index, text.length)), message: err.message };
+    }
+  }
+  function checkToml(text) {
+    let i = 0;
+    const fail = (message, at = i) => {
+      throw new ParseError(message, at);
+    };
+    const BARE = /[A-Za-z0-9_-]+/y;
+    const hspace = () => {
+      while (text[i] === " " || text[i] === "	") i++;
+    };
+    const comment = () => {
+      if (text[i] === "#") while (i < text.length && text[i] !== "\n") i++;
+    };
+    const anySpace = () => {
+      for (; ; ) {
+        hspace();
+        comment();
+        if (text[i] === "\n" || text[i] === "\r") i++;
+        else return;
+      }
+    };
+    const endOfLine = () => {
+      hspace();
+      comment();
+      if (text[i] === "\r") i++;
+      if (i < text.length && text[i] !== "\n") fail(t("Oczekiwano końca linii", "Expected the end of the line"));
+      i++;
+    };
+    const stringAt = () => {
+      const start = i;
+      for (const q2 of ['"""', "'''"]) {
+        if (text.startsWith(q2, i)) {
+          const end = text.indexOf(q2, i + 3);
+          if (end < 0) fail(t("Niezamknięty tekst", "Unclosed string"), start);
+          i = end + 3;
+          while (text[i] === q2[0]) i++;
+          return text.slice(start + 3, end);
+        }
+      }
+      const q = text[i++];
+      while (i < text.length && text[i] !== q) {
+        if (text[i] === "\n") fail(t("Niezamknięty tekst", "Unclosed string"), start);
+        if (q === '"' && text[i] === "\\") {
+          i++;
+          if (!/[btnfr"\\uUe]/.test(text[i] ?? "")) fail(t("Nieprawidłowy znak po \\", "Invalid character after \\"));
+        }
+        i++;
+      }
+      if (i >= text.length) fail(t("Niezamknięty tekst", "Unclosed string"), start);
+      i++;
+      return text.slice(start + 1, i - 1);
+    };
+    const keyPart = () => {
+      if (text[i] === '"' || text[i] === "'") {
+        if (text.startsWith('"""', i) || text.startsWith("'''", i)) fail(t("Oczekiwano nazwy klucza", "Expected a key name"));
+        return stringAt();
+      }
+      BARE.lastIndex = i;
+      const m = BARE.exec(text);
+      if (!m) fail(t("Oczekiwano nazwy klucza", "Expected a key name"));
+      i += m[0].length;
+      return m[0];
+    };
+    const dottedKey = () => {
+      const parts = [keyPart()];
+      for (; ; ) {
+        hspace();
+        if (text[i] !== ".") return parts;
+        i++;
+        hspace();
+        parts.push(keyPart());
+      }
+    };
+    const value = () => {
+      const c = text[i];
+      if (c === '"' || c === "'") {
+        stringAt();
+        return;
+      }
+      if (c === "[") {
+        i++;
+        anySpace();
+        while (text[i] !== "]") {
+          if (i >= text.length) fail(t(`Plik kończy się przed „${"]"}”`, `The file ends before “${"]"}”`));
+          value();
+          anySpace();
+          if (text[i] === ",") {
+            i++;
+            anySpace();
+          } else if (text[i] !== "]") fail(t(`Oczekiwano „,” albo „${"]"}”`, `Expected “,” or “${"]"}”`));
+        }
+        i++;
+        return;
+      }
+      if (c === "{") {
+        i++;
+        hspace();
+        const seen = /* @__PURE__ */ new Set();
+        if (text[i] === "}") {
+          i++;
+          return;
+        }
+        for (; ; ) {
+          const at = i;
+          const k = dottedKey().join(".");
+          if (seen.has(k)) fail(t(`Klucz „${k}” jest już zdefiniowany`, `The key “${k}” is already defined`), at);
+          seen.add(k);
+          hspace();
+          if (text[i] !== "=") fail(t("Oczekiwano „=”", "Expected “=”"));
+          i++;
+          hspace();
+          value();
+          hspace();
+          if (text[i] === ",") {
+            i++;
+            hspace();
+            continue;
+          }
+          if (text[i] === "}") {
+            i++;
+            return;
+          }
+          fail(t(`Oczekiwano „,” albo „${"}"}”`, `Expected “,” or “${"}"}”`));
+        }
+      }
+      const m = /[^\s,\]}#]+(?: \d{2}:\d{2}[^\s,\]}#]*)?/y;
+      m.lastIndex = i;
+      const found = m.exec(text)?.[0];
+      if (!found) fail(t("Oczekiwano wartości", "Expected a value"));
+      const ok = /^(?:true|false|[+-]?(?:inf|nan)|[+-]?(?:0x[\da-fA-F](?:_?[\da-fA-F])*|0o[0-7](?:_?[0-7])*|0b[01](?:_?[01])*|(?:0|[1-9](?:_?\d)*)(?:\.\d(?:_?\d)*)?(?:[eE][+-]?\d(?:_?\d)*)?)|\d{4}-\d{2}-\d{2}(?:[Tt ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:[Zz]|[+-]\d{2}:\d{2})?)?|\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)$/.test(found);
+      if (!ok) fail(t(`Nieprawidłowa wartość „${found}” (tekst musi być w cudzysłowie)`, `Invalid value “${found}” (text must be in quotes)`));
+      i += found.length;
+    };
+    const tables = /* @__PURE__ */ new Set();
+    const keys = /* @__PURE__ */ new Set();
+    let table = "";
+    try {
+      if (text.charCodeAt(0) === 65279) i = 1;
+      while (i < text.length) {
+        hspace();
+        if (text[i] === "#" || text[i] === "\n" || text[i] === "\r") {
+          endOfLine();
+          continue;
+        }
+        if (i >= text.length) break;
+        const at = i;
+        if (text[i] === "[") {
+          const array = text[i + 1] === "[";
+          i += array ? 2 : 1;
+          hspace();
+          const name2 = dottedKey().join(".");
+          hspace();
+          if (!text.startsWith(array ? "]]" : "]", i)) fail(t(`Oczekiwano „${array ? "]]" : "]"}”`, `Expected “${array ? "]]" : "]"}”`));
+          i += array ? 2 : 1;
+          if (!array) {
+            if (tables.has(name2) || keys.has(name2)) fail(t(`Tabela „${name2}” jest już zdefiniowana`, `The table “${name2}” is already defined`), at);
+            tables.add(name2);
+          }
+          if (array) {
+            for (const k of [...keys]) if (k.startsWith(`${name2}.`)) keys.delete(k);
+          }
+          table = name2;
+          endOfLine();
+          continue;
+        }
+        const name = [table, ...dottedKey()].filter(Boolean).join(".");
+        if (keys.has(name) || tables.has(name)) fail(t(`Klucz „${name}” jest już zdefiniowany`, `The key “${name}” is already defined`), at);
+        keys.add(name);
+        hspace();
+        if (text[i] !== "=") fail(t("Oczekiwano „=”", "Expected “=”"));
+        i++;
+        hspace();
+        value();
+        endOfLine();
+      }
+      return void 0;
+    } catch (err) {
+      if (!(err instanceof ParseError)) throw err;
+      return { ...position(text, Math.min(err.index, text.length)), message: err.message };
+    }
+  }
+
+  /** Where a file of this name does not parse, in words for the player; empty when it does, or when nobody can tell (`checked` is false then). */
+  function configProblem(path, text) {
+    const end = path.toLowerCase().split('.').at(-1), json = { json: false, mcmeta: false, json5: true, jsonc: true }[end];
+    const p = json !== undefined ? checkJson(text, json) : end === 'toml' ? checkToml(text) : undefined;
+    return { checked: json !== undefined || end === 'toml', problem: p ? t(`Linia ${p.line}, kolumna ${p.column}: `, `Line ${p.line}, column ${p.column}: `) + p.message : '' };
+  }
+
   /** What a modpack (its modrinth.index.json) wants: the version of the game and the files to download. */
   async function pack(text) {
     const notOne = () => new Problem(t('To nie jest paczka modów z Modrinth (.mrpack) ani z CurseForge (.zip).', 'This is not a modpack from Modrinth (.mrpack) or CurseForge (.zip).'));
@@ -663,7 +1099,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, keys, moveKeys, joined, configProblem, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

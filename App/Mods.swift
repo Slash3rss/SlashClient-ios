@@ -273,6 +273,22 @@ enum Mods {
         return left
     }
 
+    /// What the profile's mods call these actions, from their files of names.
+    static func keyNames(_ p: Profile, _ actions: Set<String>) -> [String: String] {
+        var found: [String: String] = [:]
+        guard !actions.isEmpty else { return found }
+        for m in list(p, .mods) where m.on && found.count < actions.count {
+            guard let zip = Zip(m.file) else { continue }
+            for lang in [t("pl_pl", "en_us"), "en_us"] {
+                for name in zip.names where name.hasPrefix("assets/") && name.hasSuffix("/lang/\(lang).json") {
+                    let words = zip.read(name).map(Json.of) ?? [:]
+                    for a in actions where found[a] == nil { found[a] = words[a] as? String }
+                }
+            }
+        }
+        return found
+    }
+
     /// The mods that make the game faster, as on a PC: Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast; and Mod Menu.
     private static let faster = ["AANobbMI", "gvQqBUqZ", "uXXizFIs", "NNAgCjsB", "5ZwdcRci", "mOgUt4GM"]
     static func missingFaster(_ p: Profile) -> [String] { let here = projects(p); return faster.filter { !here.contains($0) } }

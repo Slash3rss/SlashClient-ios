@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard, benchmark }
+    enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard, benchmark, keys, configs }
 
     var screen = Screen.home
     private(set) var accounts = Keychain.load()
@@ -35,6 +35,8 @@ final class Launcher {
     private(set) var paired = Pairing.saved != nil
     var message: String?
     var ended: String?
+    /// How a game went, until the player closes it.
+    var summary: Session?
     var jitProblem: String?
     var asksDownload = false
     private var again: (() async -> Void)?
@@ -67,6 +69,7 @@ final class Launcher {
         }
         Social.shared.start()
         ended = await Game.lastEnd()
+        if let last = await Sessions.finish(), Sessions.shown, ended == nil { summary = last }
         await attempt { versions = try await Core.shared.call("versions") }
         if accounts.all.isEmpty, !UserDefaults.standard.bool(forKey: "wizardDone") { screen = .wizard }
         if UserDefaults.standard.bool(forKey: "benchmarked") {
@@ -98,7 +101,7 @@ final class Launcher {
         paired = Pairing.saved != nil
     }
 
-    func back() { screen = screen == .profile ? .profiles : screen == .community ? .communities : [.chat, .social, .clan, .communities].contains(screen) ? .friends : .home }
+    func back() { screen = [.keys, .configs].contains(screen) ? .profile : screen == .profile ? .profiles : screen == .community ? .communities : [.chat, .social, .clan, .communities].contains(screen) ? .friends : .home }
 
     // ---- the account
 

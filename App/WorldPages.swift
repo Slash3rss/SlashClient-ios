@@ -145,7 +145,7 @@ struct GalleryPage: View {
             }
         }
         .onAppear { shots = Gallery.list(app.profile) }
-        .fullScreenCover(item: $open, onDismiss: { shots = Gallery.list(app.profile) }) { ShotPage(shot: $0) }
+        .fullScreenCover(item: $open, onDismiss: { shots = Gallery.list(app.profile) }) { ShotPage(shot: $0).id($0.id) }
     }
 
     private struct Thumb: View {
@@ -171,6 +171,7 @@ private struct ShotPage: View {
     @State private var picture: UIImage?
     @State private var broken = false
     @State private var deletes = false
+    @State private var cuts = false
     @State private var problem: String?
 
     var body: some View {
@@ -181,6 +182,7 @@ private struct ShotPage: View {
                 Spacer(minLength: 0)
                 // shortcut: a clip goes out as the .avi the mod wrote, which iPhones do not play; turn it into .mp4 when players ask
                 ShareLink(item: shot.file) { Icon(sign: Sign.share, color: .ink).frame(width: 44, height: 44) }.accessibilityLabel(t("Udostępnij", "Share"))
+                if shot.clip { Tool(sign: "\u{f0c4}", name: t("Przytnij", "Trim"), color: .ink) { cuts = true } }
                 Tool(sign: Sign.delete, name: t("Usuń", "Delete"), color: .ink) { deletes = true }
             }
             ZStack {
@@ -191,6 +193,7 @@ private struct ShotPage: View {
         }
         .padding(.horizontal, 8).background(.black).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(.dark)
         .task { await show() }
+        .fullScreenCover(isPresented: $cuts) { TrimClip(shot: shot) { dismiss() } }
         .alert(t("Usunąć na zawsze?", "Delete for good?"), isPresented: $deletes) {
             Button(t("Usuń", "Delete"), role: .destructive) { do { try FileManager.default.removeItem(at: shot.file); dismiss() } catch { problem = error.localizedDescription } }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}

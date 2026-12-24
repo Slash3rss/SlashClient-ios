@@ -268,6 +268,44 @@ test('CurseForge: files as Modrinth has them, those to get by hand, a pack, and 
   await assert.rejects(load(() => ({ status: 503 }))('search', '', 'mods', '26.3', '0', 'curse'), /CurseForge jest teraz niedostępny/);
 });
 
+test('java: words that would stop the game are left out', async () => {
+  const run = load(() => ({}));
+  const good = await run('javaArgs', '-XX:+UseZGC  --add-opens java.base/x=ALL "-Da=b c" -Xmx3g -Xms2g', '2048');
+  assert.deepEqual(good, { args: ['-XX:+IgnoreUnrecognizedVMOptions', '-XX:+UseZGC', '--add-opens=java.base/x=ALL', '-Da=b c', '-Xmx3g', '-Xms2g'], wrong: [] });
+  assert.deepEqual((await run('javaArgs', '-Xmx100m -jar x -Dslash.main=a -XX:+UseG1GC -XX:+UseZGC -XX:ReservedCodeCacheSize=1g -Xss100m', '2048')), { args: ['-XX:+IgnoreUnrecognizedVMOptions', '-XX:+UseG1GC'], wrong: ['-Xmx100m', '-jar', 'x', '-Dslash.main=a', '-XX:+UseZGC', '-XX:ReservedCodeCacheSize=1g', '-Xss100m'] });
+  assert.deepEqual((await run('javaArgs', '-Xms3g', '2048')).wrong, ['-Xms3g']);
+  assert.deepEqual(await run('javaArgs', ' ', '2048'), { args: [], wrong: [] });
+});
+
+test('keys: clashes, names and free keys; other lines stay to the letter', async () => {
+  const run = load(() => ({}));
+  const text = 'fov:0.5\r\nkey_key.modx.map:key.keyboard.k\r\nkey_key.slashclient-hud.zoom:key.keyboard.k\r\nkey_key.jump:key.keyboard.k:NONE\r\nkey_key.sneak:key.keyboard.left.shift\r\nkey_key.debug.x:key.keyboard.j\r\nkey_a:key.keyboard.unknown\r\nkey_b:key.keyboard.unknown\r\n';
+  const k = await run('keys', text);
+  assert.equal(k.count, 7);
+  assert.deepEqual(k.clashes.map((c) => [c.key, c.actions.map((a) => [a.name, a.mod, a.toName])]), [['K', [['Skok', false, ''], ['slashclient-hud: zoom', true, 'J'], ['modx: map', true, 'H']]]]);
+  assert.deepEqual(k.fixes, { 'key.slashclient-hud.zoom': 'key.keyboard.j', 'key.modx.map': 'key.keyboard.h' });
+  const moved = await run('moveKeys', text, JSON.stringify(k.fixes));
+  assert.equal(moved, text.replace('modx.map:key.keyboard.k', 'modx.map:key.keyboard.h').replace('zoom:key.keyboard.k', 'zoom:key.keyboard.j'));
+  assert.deepEqual((await run('keys', moved)).clashes, []);
+  assert.equal(await run('moveKeys', 'key_a:key.keyboard.k:SHIFT', '{"a":"key.keyboard.j"}'), 'key_a:key.keyboard.j:NONE');
+});
+
+test('files of settings: where they do not parse', async () => {
+  const run = load(() => ({})), say = async (path, text) => (await run('configProblem', path, text)).problem;
+  assert.equal(await say('a.json', '{"a": [1, 2.5e3, true, null, "\\u00e9"]} // x'), '');
+  assert.match(await say('a.json', '{\n  "a": 1,\n}'), /^Linia 2, kolumna \d+|^Linia 3, kolumna 1: Zbędny przecinek/);
+  assert.equal(await say('a.json5', "{a: 'x', b: [1,],}"), '');
+  assert.equal(await say('x/a.toml', '# x\n[a]\nb = 1\nc = ["x", 2]\n[[d]]\ne = { f = "g" }\n[[d]]\ne = 1\n'), '');
+  assert.match(await say('a.toml', 'a = 1\na = 2\n'), /^Linia 2, kolumna 1: Klucz „a” jest już/);
+  assert.deepEqual(await run('configProblem', 'a.cfg', '{{{'), { checked: false, problem: '' });
+});
+
+test('joined: servers from the log, with the time in each', async () => {
+  const log = ['[23:59:50] [Render thread/INFO]: Connecting to skyup.pl, 25565', '[00:00:10] [Render thread/INFO]: [CHAT] Connecting to zly.pl, 1', '[00:00:20] [Render thread/INFO]: Connecting to b.pl, 25570', '[00:01:20] [Render thread/INFO]: Connecting to skyup.pl, 25565', 'at x', '[00:01:25] [x]: Stopping!'];
+  assert.deepEqual(await load(() => ({}))('joined', log.join('\n')), [{ name: 'skyup.pl', ms: 35000 }, { name: 'b.pl:25570', ms: 60000 }]);
+  assert.deepEqual(await load(() => ({}))('joined', ''), []);
+});
+
 test('servers: only real addresses, and a page with averages', async () => {
   const now = Date.now(), at = (h) => new Date(now - h * 36e5).toISOString();
   const core = load(({ url }) => ({ status: url.endsWith('/reviews') ? 500 : 200, body: JSON.stringify(

@@ -203,6 +203,7 @@ struct StatsPage: View {
                 }
                 .frame(height: 135, alignment: .bottom)
             }
+            LastSessions()
         }
     }
 }

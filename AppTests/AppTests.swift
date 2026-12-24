@@ -435,6 +435,86 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(Mods.projects(now).contains("cf:7"))
     }
 
+    /// Files of settings, the code of the HUD and keys.
+    func testProfileTools() async throws {
+        let files = FileManager.default, dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        let p = try Profiles.save(Profile(dir: dir, version: "26.3", name: "Test", java: "-XX:+UseZGC"))
+        defer { try? files.removeItem(at: dir) }
+        try files.createDirectory(at: dir.appending(path: "config/a"), withIntermediateDirectories: true)
+        let file = dir.appending(path: "config/a/b.json")
+        try (Data([0xEF, 0xBB, 0xBF]) + Data("{\r\n}".utf8)).write(to: file)
+        XCTAssertEqual(ConfigFiles.list(p).map(\.path), ["a/b.json"])
+        let read = try ConfigFiles.read(p, "a/b.json")
+        XCTAssertEqual(read.text, "{\n}")
+        let saved = try ConfigFiles.write(p, read, "{\n1}")
+        XCTAssertEqual(try Data(contentsOf: file), Data([0xEF, 0xBB, 0xBF]) + Data("{\r\n1}".utf8))
+        XCTAssertThrowsError(try ConfigFiles.write(p, read, "x")) { XCTAssertTrue($0 is ConfigFiles.Changed) }
+        try ConfigFiles.back(p, saved.path)
+        XCTAssertEqual(try ConfigFiles.read(p, "a/b.json").text, "{\n}")
+        try ConfigFiles.defaults(p, "a/b.json")
+        XCTAssertEqual(ConfigFiles.list(p).map(\.path), ["a/b.json.bak"])
+        for path in ["../profile.json", "", "a/../../profile.json"] { XCTAssertThrowsError(try ConfigFiles.read(p, path)) }
+
+        XCTAssertThrowsError(try HudCode.copy(p))
+        let hud = dir.appending(path: "config/slashclient-hud.json")
+        try Data("{\"modules\": {}, \"autoTool\": false, \"a\": 1}".utf8).write(to: hud)
+        // what the launcher for a PC writes for {"modules":{"fps":{}},"autoTool":true}
+        try HudCode.paste(p, "SCHUD1:q1bKzU8pzUktVrKqVkorAFG1tTpKiaUl-SH5-TlKViVFpam1AA")
+        let now = Json.of(try Data(contentsOf: hud))
+        XCTAssertNotNil(now.object("modules")?["fps"])
+        XCTAssertEqual(now["autoTool"] as? Bool, false)
+        XCTAssertNotNil(try HudCode.decode(HudCode.copy(p))["modules"])
+        XCTAssertThrowsError(try HudCode.paste(p, "SCHUD1:abc"))
+        let java = try await JavaArgs.of(p.java + " -jar", p)
+        XCTAssertEqual([java.args.last, java.wrong.first], ["-XX:+UseZGC", "-jar"])
+    }
+
+    /// The summary of a game, and a part cut out of a clip.
+    func testSessionsAndTrimming() async throws {
+        let files = FileManager.default, kept = Profiles.root, folder = Sessions.folder
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        Sessions.folder = Profiles.root
+        defer { try? files.removeItem(at: Profiles.root); Profiles.root = kept; Sessions.folder = folder }
+        let p = try Profiles.create("Gra", "26.3")
+        Sessions.begin(p)
+        Sessions.tick(20_000)
+        let short = await Sessions.finish()
+        XCTAssertNil(short)
+        Sessions.begin(p)
+        Sessions.tick(90_000, .now.addingTimeInterval(90))
+        try files.createDirectory(at: p.dir.appending(path: "config"), withIntermediateDirectories: true)
+        let mod: Json = ["v": 1, "startedAt": Int(Date.now.timeIntervalSince1970 * 1000), "deaths": 2, "blocks": ["mined": 5], "distance": ["walk": 1200.5, "fly": 300], "places": [["name": "skyup.pl", "ms": 60000]] as [Json]]
+        try mod.data.write(to: p.dir.appending(path: "config/slashclient-session.json"))
+        let made = await Sessions.finish(), s = try XCTUnwrap(made)
+        XCTAssertEqual(s.places, [Session.Place(name: "skyup.pl", ms: 60000)])
+        XCTAssertEqual([s.stats["deaths"], s.stats["mined"], s.stats["distance"]], [2, 5, 1500.5])
+        XCTAssertEqual(s.lines.count, 3)
+        XCTAssertEqual(Sessions.all(), [s])
+        let again = await Sessions.finish()
+        XCTAssertNil(again)
+
+        let clip = p.dir.appending(path: "clips/a.avi")
+        try files.createDirectory(at: clip.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // frames of different, also odd, sizes
+        func part(_ name: String, _ data: Data) -> Data { Data(name.utf8) + withUnsafeBytes(of: UInt32(data.count).littleEndian) { Data($0) } + data + Data(count: data.count & 1) }
+        var head = Data(count: 56)
+        head.replaceSubrange(0..<4, with: withUnsafeBytes(of: UInt32(50_000).littleEndian) { Data($0) })
+        head[32] = 8; head[36] = 6
+        var frames = Data("movi".utf8)
+        for i in 0..<6 { frames.append(part("00dc", Data([0xFF, 0xD8]) + Data(repeating: UInt8(i), count: 3 + i))) }
+        var about = Data("hdrl".utf8), all = Data("AVI ".utf8)
+        about.append(part("avih", head))
+        all.append(part("LIST", about))
+        all.append(part("LIST", frames))
+        try part("RIFF", all).write(to: clip)
+        let whole = try XCTUnwrap(Clip(clip)), cut = try whole.trimmed(clip, 2...4), new = try XCTUnwrap(Clip(cut))
+        XCTAssertEqual(cut.lastPathComponent, "a-trim.avi")
+        XCTAssertEqual(new.frames.indices.map(new.frame), [2, 3, 4].map(whole.frame))
+        XCTAssertEqual([new.width, new.height], [8, 6])
+        XCTAssertEqual(new.time, 0.05, accuracy: 0.0001)
+        XCTAssertThrowsError(try whole.trimmed(clip, 1...1))
+    }
+
     func testProfileToAFile() async throws {
         let kept = Profiles.root, files = FileManager.default
         Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)

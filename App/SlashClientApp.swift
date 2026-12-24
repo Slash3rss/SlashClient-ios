@@ -53,6 +53,7 @@ struct Main: View {
         }
         .alert("SlashClient", isPresented: Binding($app.message)) {} message: { Text(app.message ?? "") }
         .alert(t("Dlaczego gra się zamknęła", "Why the game closed"), isPresented: Binding($app.ended)) {} message: { Text(app.ended ?? "") }
+        .alert(app.summary?.name ?? "", isPresented: Binding($app.summary)) {} message: { Text(app.summary?.text ?? "") }
         .alert(t("JIT się nie włączył", "JIT did not turn on"), isPresented: Binding($app.jitProblem)) {
             Button(t("Użyj StikDebug", "Use StikDebug")) { app.useStikDebug() }
             Button("OK", role: .cancel) {}
@@ -82,6 +83,8 @@ struct Main: View {
         case .news: NewsPage()
         case .wizard: Wizard()
         case .benchmark: BenchmarkPage()
+        case .keys: KeysPage()
+        case .configs: ConfigsPage()
         case .communities: CommunitiesPage()
         case .community: CommunityPage()
         case .chat: ChatPage().id(app.chat?.id)

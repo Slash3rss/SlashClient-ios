@@ -11,8 +11,9 @@ enum Game {
         try await Weak.giveBack(install)
         try await Sync.before(install.profile)
         try await Weak.apply(install)
-        if !java.isEmpty { try await Weak.lend(install) }
-        UserDefaults.standard.set(!java.isEmpty, forKey: "benchmarked")
+        let benchmark = !java.isEmpty
+        if benchmark { try await Weak.lend(install) }
+        UserDefaults.standard.set(benchmark, forKey: "benchmarked")
         try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? ""))
         let screen = UIScreen.main.bounds.size
         try await prepareHud(install, screen)
@@ -23,7 +24,8 @@ enum Game {
         try await Phone.readyForJava()
         #endif
         UIApplication.shared.isIdleTimerDisabled = true
-        let java = options(install, launch) + java + (await Bridge.start(install, account)), game = arguments(install, launch, account, screen) + quick
+        let own = try await JavaArgs.of(install.profile.java, install.profile).args
+        let java = options(install, launch, own) + java + (await Bridge.start(install, account)), game = arguments(install, launch, account, screen) + quick
         Launcher.shared.playing = true
         // A timer and not a task: the game stays inside this call until it ends, and iOS would keep everything else that waits
         // for the main thread waiting with it if this were one of those things.
@@ -40,6 +42,7 @@ enum Game {
             Phone.testRunning = false
             TouchControls.start(install)
             PlayTime.count(install.profile)
+            Sessions.begin(benchmark ? nil : install.profile)
             running = true
             var list = game.map { strdup($0) }
             java_game(natives, "pl/slashclient/boot/Main", &list, Int32(list.count))
@@ -84,20 +87,20 @@ enum Game {
         try Data().write(to: done)
     }
 
-    private static func options(_ install: Install, _ launch: Launch) -> [String] {
+    private static func options(_ install: Install, _ launch: Launch, _ own: [String]) -> [String] {
         let classes = ["\(natives)/boot.jar"] + launch.classpath.map { Install.shared.appending(path: $0).path }
         #if targetEnvironment(simulator)
         let check = ["-Dslash.check=skyup.pl"]
         #else
         let check: [String] = []
         #endif
-        return check + [
+        // here, so the player's own -Xmx wins over the launcher's and what the launcher needs wins over theirs, as on a PC
+        return check + ["-Xmx\(Weak.memory(install.profile, Settings.memory))m"] + own + [
             // boot/pl/slashclient/boot/Main.java runs first and then this
             "-Dslash.main=" + launch.main,
             // our mod: there is no mouse wheel here
             "-Dslashclient.touch=true",
             "-Djava.class.path=" + classes.joined(separator: ":"),
-            "-Xmx\(Weak.memory(install.profile, Settings.memory))m",
             "-XX:StackShadowPages=32",
             "--enable-native-access=ALL-UNNAMED",
             "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",

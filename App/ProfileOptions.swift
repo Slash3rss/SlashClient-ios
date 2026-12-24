@@ -213,6 +213,9 @@ struct ProfileOptions: View {
                 }
                 Small(t("Zrób kopię modów", "Make a copy of the mods")) { work { try Snapshots.make(p, t("Ręcznie", "By hand")) } }
             }
+            GameFiles(p: p)
+            IconShelf(profile: p)
+            JavaOptions(p: $p)
         }
         .disabled(busy || app.progress != nil || app.starting)
         .onAppear(perform: look)
