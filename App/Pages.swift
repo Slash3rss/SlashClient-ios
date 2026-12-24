@@ -87,12 +87,31 @@ struct SettingsPage: View {
     @AppStorage("vibration") private var vibration = true
     @AppStorage("heat") private var heat = true
     @AppStorage("textSize") private var text = ""
+    @AppStorage("resolution") private var resolution = 1.0
+    @State private var fps = 60
 
     var body: some View {
         @Bindable var app = app
         Page(title: t("Ustawienia", "Settings")) {
             Item(sign: Sign.controls, title: t("Sterowanie", "Controls"), note: t("Położenie, wygląd i działanie przycisków w grze", "Where the buttons in the game are, how they look and what they do")) { ButtonEditor.open() }
             Note(t("Zmiany działają od następnego uruchomienia gry.", "Changes work from the next start of the game."))
+            Card {
+                Heading(sign: Sign.fps, title: t("Limit FPS", "FPS limit"))
+                Note(t("Niższy limit to chłodniejszy telefon i dłuższa bateria.", "A lower limit keeps the phone cooler and the battery longer."))
+                Chips(options: limits, chosen: fps) { n in
+                    app.talk {
+                        try Settings.setFps(n, Install(profile: app.profile).options)
+                        fps = n
+                    }
+                }
+            }
+            if Settings.resolutions.count > 1 {
+                Card {
+                    Heading(sign: "\u{f390}", title: t("Rozdzielczość gry", "Game resolution"))
+                    Note(t("Mniejsza daje więcej FPS na słabszym telefonie.", "A lower one gives more FPS on a slower phone."))
+                    Chips(options: Settings.resolutions.map { ($0, "\(Int(($0 * 100).rounded()))%") }, chosen: resolution) { resolution = $0 }
+                }
+            }
             Card {
                 Heading(sign: Sign.fps, title: t("Nagrzanie telefonu", "Phone heat"))
                 Switch(title: t("Pokazuj w rogu gry", "Show in the game's corner"), on: $heat)
@@ -123,8 +142,14 @@ struct SettingsPage: View {
             Item(sign: Sign.undo, title: t("Kreator pierwszego uruchomienia", "First start guide"), note: t("Przejdź go jeszcze raz", "Go through it again")) { app.screen = .wizard }
             Item(sign: Sign.licences, title: t("Licencje", "Licences"), note: t("Programy innych autorów w tej aplikacji", "Other authors' programs in this app")) { app.screen = .licences }
         }
+        .onAppear { fps = Settings.fps(Install(profile: app.profile).options) }
         // before the session starts nobody asked the server for this yet
         .task { try? await Social.shared.loadFeatures() }
+    }
+
+    private var limits: [(Int, String)] {
+        let screen = UIScreen.main.maximumFramesPerSecond
+        return [30, 60, 90, 120].filter { $0 <= max(60, screen) }.map { ($0, "\($0)") } + [(260, t("Bez limitu", "No limit"))]
     }
 
     // more than half of what iOS allows would leave too little for the picture and for Java itself

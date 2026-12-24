@@ -33,6 +33,11 @@ if ! grep -q slash_wanted "$keyboard"; then
   events=$work/sdl/src/video/uikit/SDL_uikitevents.m
   perl -0pi -e 's/(void UIKit_PumpEvents\(.*?)(    \/\/ Make sure UIScrollView)/extern void slash_wait(void);\n$1    slash_wait();\n\n$2/s' "$events"
   [ "$(grep -c slash_wait "$events")" = 2 ]
+  # the player may want a smaller picture than the screen: everything that asks how many dots a point has gets the same answer
+  for f in metalview window modes; do
+    perl -0pi -e 's/^/extern float slash_scale(void);\n/; s/screen\.nativeScale;/screen.nativeScale * slash_scale();/g' "$work/sdl/src/video/uikit/SDL_uikit$f.m"
+  done
+  [ "$(cat "$work"/sdl/src/video/uikit/SDL_uikit{metalview,window,modes}.m | grep -c 'nativeScale \* slash_scale();')" = 4 ]
   cat native/input.c >> "$work/sdl/src/events/SDL_mouse.c"
 fi
 make sdl SDL3-shared libSDL3.dylib libSDL3.dylib -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF & sdl=$!

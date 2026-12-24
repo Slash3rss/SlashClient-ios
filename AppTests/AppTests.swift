@@ -120,6 +120,24 @@ final class AppTests: XCTestCase {
         XCTAssertThrowsError(try ServerFile.adding("x", "x.pl", to: two.dropLast(9)))
     }
 
+    @MainActor func testFpsAndResolution() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString)/options.txt")
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        XCTAssertEqual(Settings.fps(file), 60)
+        try Settings.setFps(120, file)
+        XCTAssertEqual(Settings.fps(file), 120)
+        try Data("lang:pl_pl\nmaxFps:120\nfov:0.5\n".utf8).write(to: file)
+        try Settings.setFps(30, file)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "lang:pl_pl\nfov:0.5\nmaxFps:30\n")
+        XCTAssertEqual(Settings.resolutions.first, 1)
+        let screen = UIScreen.main
+        for r in Settings.resolutions {
+            let width = screen.bounds.width * screen.scale * r
+            XCTAssertEqual(width, width.rounded(), accuracy: 0.001)
+            XCTAssertGreaterThanOrEqual(r, 0.5)
+        }
+    }
+
     /// The second process runs, has its library and says in words what is missing. Only a phone can say yes.
     func testHelperSaysWhatIsMissing() async {
         let (answer, problem): ([String: Any]?, String?) = await withCheckedContinuation { done in

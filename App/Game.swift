@@ -32,6 +32,7 @@ enum Game {
         Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in
             chdir(install.dir.path)
             setenv("HOME", install.dir.path, 1)
+            setenv("SLASH_SCALE", String(Settings.resolution), 1)
             setenv("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight", 1)
             // leaving the game takes two swipes, so a finger near the edge does not end the play
             setenv("SDL_IOS_HIDE_HOME_INDICATOR", "2", 1)
@@ -79,7 +80,7 @@ enum Game {
         guard !FileManager.default.fileExists(atPath: done.path) else { return }
         // the camera is at the top now and on the side in the game
         let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first
-        let camera = window.map { max($0.safeAreaInsets.top, $0.safeAreaInsets.left) } ?? 0, dots = UIScreen.main.scale
+        let camera = window.map { max($0.safeAreaInsets.top, $0.safeAreaInsets.left) } ?? 0, dots = UIScreen.main.scale * Settings.resolution
         let one = TouchControls.guiScale(max(screen.width, screen.height) * dots, min(screen.width, screen.height) * dots, wanted: 0) / dots
         let text: String = try await Core.shared.call("hud", (try? String(contentsOf: file, encoding: .utf8)) ?? "", String(Int((camera / one).rounded(.up))))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

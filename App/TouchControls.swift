@@ -35,6 +35,28 @@ enum Settings {
     static var look: Double { number("look", 100) }
     /// Memory for the game, in MB.
     static var memory: Int { Int(number("memory", 2048)) }
+    /// How much of the screen's resolution the game draws in.
+    static var resolution: Double { number("resolution", 1) }
+    /// Only sizes with whole dots on this screen: with a part of a dot the game and iOS would not agree on the picture's size.
+    @MainActor static var resolutions: [Double] {
+        let screen = UIScreen.main, size = screen.bounds.size
+        func whole(_ x: CGFloat) -> Bool { x == x.rounded() }
+        let dots = stride(from: screen.scale, through: screen.scale / 2, by: -0.25).filter { $0 == screen.scale || whole(size.width * $0) && whole(size.height * $0) }
+        return dots.map { Double($0 / screen.scale) }
+    }
+
+    /// The game's own limit in a profile's options.txt, so a change made in the game stays.
+    static func fps(_ options: URL) -> Int {
+        let line = (try? String(contentsOf: options, encoding: .utf8))?.split(whereSeparator: \.isNewline).first { $0.hasPrefix("maxFps:") }
+        return line.flatMap { Int($0.dropFirst(7)) } ?? 60
+    }
+    static func setFps(_ fps: Int, _ options: URL) throws {
+        // a file that is there and cannot be read is not written over
+        let old = FileManager.default.fileExists(atPath: options.path) ? try String(contentsOf: options, encoding: .utf8) : ""
+        let lines = old.split(whereSeparator: \.isNewline).filter { !$0.hasPrefix("maxFps:") } + ["maxFps:\(fps)"]
+        try FileManager.default.createDirectory(at: options.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try (lines.joined(separator: "\n") + "\n").write(to: options, atomically: true, encoding: .utf8)
+    }
     static var vibration: Bool { UserDefaults.standard.object(forKey: "vibration") as? Bool ?? true }
     static var heat: Bool { UserDefaults.standard.object(forKey: "heat") as? Bool ?? true }
 }
@@ -251,7 +273,7 @@ final class TouchControls: UIView {
     }
 
     private func measureHotbar() {
-        let dots = window?.screen.scale ?? 3
+        let dots = (window?.screen.scale ?? 3) * Settings.resolution
         let one = Self.guiScale((bounds.width * dots).rounded(), (bounds.height * dots).rounded(), wanted: guiScale()) / dots
         hotbar = CGRect(x: bounds.midX - 91 * one, y: bounds.height - 23 * one, width: 182 * one, height: 23 * one)
     }

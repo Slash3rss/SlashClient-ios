@@ -3,10 +3,19 @@
 // through SDL's own functions, not SDL_PushEvent, because the game also asks SDL which keys are held.
 #include "SDL_keyboard_c.h"
 #include <CoreFoundation/CoreFoundation.h>
+#include <stdlib.h>
 
 extern bool UIKit_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID props);
 extern bool UIKit_StopTextInput(SDL_VideoDevice *_this, SDL_Window *window);
 bool slash_wanted; // read by UIKit_StartTextInput
+
+/// How much of the screen's own resolution the game draws in, as the launcher's settings say; 1 is all of it.
+float slash_scale(void)
+{
+    const char *wanted = getenv("SLASH_SCALE");
+    float scale = wanted ? (float)SDL_atof(wanted) : 1.0f;
+    return scale >= 0.25f && scale < 1.0f ? scale : 1.0f;
+}
 
 static bool slash_gone;
 
