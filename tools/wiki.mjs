@@ -25,14 +25,18 @@ async function slashArticle(server, slug, lang) {
   return { title: a.title, url: a.url, blocks };
 }
 
+/** Without drawings that iOS cannot read (SVG), as on Android. */
+const seen = (o) => Array.isArray(o) ? o.filter((x) => !(x?.img && /\\.svg(\\/revision\\/latest)?(\\?|$)/i.test(pictureOf(x.img.id)))).map(seen)
+  : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, seen(v)])) : o;
+
 core.more({
   mcSearch: (lang, q) => mcWikiSearch(mcWikiLang(lang), q),
-  mcArticle: (lang, title) => mcWikiArticle(mcWikiLang(lang), title),
+  mcArticle: async (lang, title) => seen(await mcWikiArticle(mcWikiLang(lang), title)),
   mcLookup: (lang, id, name) => mcWikiLookup(mcWikiLang(lang), id, name),
-  skyupIndex, skyupSearch, skyupArticle: skyupGameArticle,
+  skyupIndex, skyupSearch, skyupArticle: async (slug) => seen(await skyupGameArticle(slug)),
   slashIndex: async (server, lang) => (await slashWikiIndex(server, lang))?.sections ?? [],
   slashSearch: async (server, lang, q) => { const index = await slashWikiIndex(server, lang); return index ? searchSlashWiki(index, q) : []; },
-  slashArticle,
+  slashArticle: async (...a) => seen(await slashArticle(...a)),
   wikiPicture: async (id) => pictureOf(id),
 });`;
 

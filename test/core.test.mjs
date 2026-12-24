@@ -410,4 +410,8 @@ test('wiki: the internet', { skip: !process.env.LIVE }, async () => {
   const ours = await run('slashIndex', 'https://slashclient.pl', 'pl');
   assert.ok((await run('slashArticle', 'https://slashclient.pl', ours[0].pages[0].slug, 'pl')).blocks.length > 0);
   assert.ok((await run('mcArticle', 'en', 'Creeper')).blocks.length > 10);
+  // its note at the top has a drawing that iOS cannot read
+  const ids = [...JSON.stringify(await run('mcArticle', 'en', 'Oak Planks')).matchAll(/"id":"([0-9a-f]{20})"/g)], pictures = await Promise.all(ids.map((m) => run('wikiPicture', m[1])));
+  assert.ok(pictures.length > 3);
+  assert.deepEqual(pictures.filter((p) => !p || p.includes('.svg')), []);
 });

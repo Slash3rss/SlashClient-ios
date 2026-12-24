@@ -862,7 +862,7 @@
     const end = page.indexOf("</div>", start);
     const toc = page.slice(start, end < 0 ? void 0 : end);
     const out = [];
-    const seen = /* @__PURE__ */ new Set();
+    const seen2 = /* @__PURE__ */ new Set();
     for (const m of toc.matchAll(/<i>([\s\S]*?)<\/i>|<a\s[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)) {
       if (m[1] !== void 0) {
         out.push({ name: snippetText(m[1]), articles: [] });
@@ -870,8 +870,8 @@
       }
       const target = skyupPage(decodeEntities(m[2]));
       const title = snippetText(m[3]);
-      if (!target || !title || seen.has(target.page)) continue;
-      seen.add(target.page);
+      if (!target || !title || seen2.has(target.page)) continue;
+      seen2.add(target.page);
       if (!out.length) out.push({ name: "", articles: [] });
       out[out.length - 1].articles.push({ slug: target.page, title });
     }
@@ -1151,19 +1151,20 @@
     rememberGamePictures(pictures2);
     return { title: a.title, url: a.url, blocks };
   }
+  var seen = (o) => Array.isArray(o) ? o.filter((x) => !(x?.img && /\.svg(\/revision\/latest)?(\?|$)/i.test(pictureOf(x.img.id)))).map(seen) : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, seen(v)])) : o;
   core.more({
     mcSearch: (lang, q) => mcWikiSearch(mcWikiLang(lang), q),
-    mcArticle: (lang, title) => mcWikiArticle(mcWikiLang(lang), title),
+    mcArticle: async (lang, title) => seen(await mcWikiArticle(mcWikiLang(lang), title)),
     mcLookup: (lang, id, name) => mcWikiLookup(mcWikiLang(lang), id, name),
     skyupIndex,
     skyupSearch,
-    skyupArticle: skyupGameArticle,
+    skyupArticle: async (slug) => seen(await skyupGameArticle(slug)),
     slashIndex: async (server, lang) => (await slashWikiIndex(server, lang))?.sections ?? [],
     slashSearch: async (server, lang, q) => {
       const index = await slashWikiIndex(server, lang);
       return index ? searchSlashWiki(index, q) : [];
     },
-    slashArticle,
+    slashArticle: async (...a) => seen(await slashArticle(...a)),
     wikiPicture: async (id) => pictureOf(id)
   });
 })();
