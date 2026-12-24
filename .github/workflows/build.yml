@@ -127,7 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [testy, strony, ipa]
+        part: [testy, strony, gry-loadery, gry-starsze, ipa]
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -213,7 +213,7 @@ jobs:
           # a machine that has just started its simulator can be very slow
           curl -fsS --retry 150 --retry-delay 1 --retry-all-errors http://localhost:8811/v1/health || { cat "$RUNNER_TEMP/server.log"; exit 1; }
       - name: The app for the pictures
-        if: matrix.part == 'strony'
+        if: matrix.part != 'testy' && matrix.part != 'ipa'
         run: xcodebuild build -project SlashClient.xcodeproj -scheme SlashClient -destination "id=$SIM" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
       - name: Tests in the simulator
         if: matrix.part == 'testy'
@@ -282,6 +282,13 @@ jobs:
           picture strona-fiolet -AppleLanguages '(pl)' -nick Notch -theme violet -seasonal NO
           picture strona-halloween -AppleLanguages '(pl)' -nick Notch -season halloween
           rm -r "$game/saves/Testowy"
+      - name: Other games and loaders
+        if: startsWith(matrix.part, 'gry-')
+        timeout-minutes: 45
+        run: |
+          xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
+          if [ ${{ matrix.part }} = gry-loadery ]; then bash tools/games.sh "26.3 neoforge" "26.3 forge" "26.2" "1.21.4 neoforge" "1.20.1 forge"
+          else bash tools/games.sh "1.21.4" "1.16.5" "1.12.2" "1.7.10" "1.5.2" "1.0"; fi
       # the tests have downloaded the game
       - name: The game in the simulator
         if: ${{ !cancelled() && matrix.part == 'testy' }}

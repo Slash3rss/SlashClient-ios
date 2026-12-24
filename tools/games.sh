@@ -1,0 +1,26 @@
+#!/bin/bash
+# Starts games in the simulator, one after another, to see how far each gets: tools/games.sh "26.3 neoforge" "1.21.4" ...
+# A picture and a log of each land in build/. The app has to be installed; it downloads a game that it lacks.
+app=$(xcrun simctl get_app_container "$SIM" pl.slashclient.launcher data)/Documents
+mkdir -p "$app"
+for one in "$@"; do
+  read -r version loader <<< "$one"
+  name="gra-$version-${loader:-fabric}" folder="Minecraft proba-$version-$loader"
+  mkdir -p "$app/$folder"
+  echo "{\"name\":\"Proba\",\"version\":\"$version\",\"loader\":\"$loader\"}" > "$app/$folder/profile.json"
+  rm -f "$app/java.log"
+  echo "===== $name"
+  begin=$SECONDS good=
+  perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -calm YES -profile "$folder" -play YES
+  while [ $((SECONDS - begin)) -lt "${LIMIT:-420}" ]; do
+    sleep 10
+    # the game has made its window and read its pictures and sounds
+    grep -qsE 'Created: .*(blocks|gui)|Sound engine started|SoundSystem' "$app/java.log" "$app/$folder/logs/latest.log" && { good=1; sleep 25; break; }
+    [ $((SECONDS - begin)) -gt 40 ] && ! xcrun simctl spawn "$SIM" launchctl list | grep -q pl.slashclient.launcher && { echo "The app is closed"; break; }
+  done
+  perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl io "$SIM" screenshot "build/$name.png"
+  xcrun simctl terminate "$SIM" pl.slashclient.launcher
+  cat "$app/java.log" "$app/$folder"/crash-reports/* > "build/$name.log" 2> /dev/null
+  grep -vE '^\s*(VK_|at )|mvk-' "build/$name.log" | cut -c1-300 | tail -60
+  echo "RESULT $name $([ -n "$good" ] && echo started || echo NO) after $((SECONDS - begin)) s"
+done
