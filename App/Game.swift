@@ -153,10 +153,12 @@ enum Game {
             + ((launch.log ?? "").isEmpty ? [] : ["-Dlog4j.configurationFile=" + Install.shared.appending(path: launch.log!).path, "-Dlog4j2.formatMsgNoLookups=true"])
     }
 
-    private static func arguments(_ install: Install, _ launch: Launch, _ account: Account?, _ screen: CGSize) -> [String] {
-        [
+    @MainActor private static func arguments(_ install: Install, _ launch: Launch, _ account: Account?, _ screen: CGSize) -> [String] {
+        // the games before 1.13 count in pixels and believe what they are told, the newer ones ask for themselves
+        let dots = launch.lwjgl2 == true ? UIScreen.main.scale * Settings.resolution : 1
+        return [
             // the game is always played with the phone on its side
-            "--width", "\(Int(max(screen.width, screen.height)))", "--height", "\(Int(min(screen.width, screen.height)))",
+            "--width", "\(Int(max(screen.width, screen.height) * dots))", "--height", "\(Int(min(screen.width, screen.height) * dots))",
             "--username", account?.name ?? "Proba", "--uuid", (account?.uuid ?? "00000000-0000-4000-8000-000000000000").replacingOccurrences(of: "-", with: ""),
             "--accessToken", account?.token ?? "0",
             "--version", install.version, "--gameDir", install.dir.path,

@@ -12,7 +12,7 @@ public final class Display {
     private static long window;
     private static DisplayMode mode = new DisplayMode(854, 480);
     private static int width, height, windowWidth, windowHeight;
-    private static boolean resized, active = true;
+    private static boolean resized, unasked, active = true;
     private static long next;
     private static java.awt.Canvas parent;
 
@@ -43,6 +43,8 @@ public final class Display {
         GLFW.glfwGetFramebufferSize(window, w, h);
         width = Math.max(1, w[0]);
         height = Math.max(1, h[0]);
+        // 1.6 to 1.12 go by the size they asked for until they hear of another
+        unasked = width != mode.getWidth() || height != mode.getHeight();
         GLFW.glfwSetWindowSizeCallback(window, (id, x, y) -> {
             if (x <= 0 || y <= 0) return;
             windowWidth = x;
@@ -87,7 +89,8 @@ public final class Display {
     }
 
     public static void update() {
-        resized = false;
+        resized = unasked;
+        unasked = false;
         swapBuffers();
         GLFW.glfwPollEvents();
     }
