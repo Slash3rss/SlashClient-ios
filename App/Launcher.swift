@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard, benchmark, keys, configs }
+    enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard, benchmark, keys, configs, bugs }
 
     var screen = Screen.home { didSet { if screen != .rewards { friend = nil } } }
     /// Whose achievements and profile are shown; nil for the player's own.
@@ -107,7 +107,16 @@ final class Launcher {
         paired = Pairing.saved != nil
     }
 
-    func back() { screen = [.keys, .configs].contains(screen) ? .profile : screen == .profile ? .profiles : screen == .community ? .communities : [.chat, .social, .clan, .communities].contains(screen) ? .friends : .home }
+    func back() {
+        switch screen {
+        case .keys, .configs: screen = .profile
+        case .profile: screen = .profiles
+        case .community: screen = .communities
+        case .bugs: screen = .settings
+        case .chat, .social, .clan, .communities: screen = .friends
+        default: screen = .home
+        }
+    }
 
     // ---- the account
 

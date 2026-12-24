@@ -107,6 +107,10 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(RewardsPage.inviteCode("https://slashclient.pl/z/abc_12?x=1"), "ABC_12")
         XCTAssertEqual(RewardsPage.inviteCode(" ab-c1 "), "ABC1")
         XCTAssertTrue(Suggestions.met(["minutes": 90, "mutual": 2, "server": "skyup.pl"]).contains("skyup.pl · 2 h · "))
+        XCTAssertEqual(VoteItem.wait(0, 1_800_000_000_000), 0)
+        XCTAssertEqual(VoteItem.wait(1_800_000_000_000, 1_800_000_000_000 + 86_340_000), 1)
+        XCTAssertTrue(BugsPage.takesAnswers(["status": "closed"]))
+        XCTAssertFalse(BugsPage.takesAnswers(["status": "closed", "private": true]))
         var friend = Friend(["id": "1", "name": "Ola", "stream": ["url": "https://www.twitch.tv/ola"] as Json])
         XCTAssertNotNil(friend.watch)
         friend.stream = ["url": "https://www.twitch.tv.zly.pl/ola"]

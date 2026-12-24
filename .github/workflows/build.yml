@@ -163,7 +163,7 @@ jobs:
           touch "$game/saves/Testowy/level.dat" "$game/backups/2026-12-24_12-00-00_Testowy.zip"
           cp App/Assets.xcassets/logo.imageset/logo.png "$game/screenshots/2026-12-24_12.00.00.png"
           picture ekran -AppleLanguages '(pl)'
-          for page in home profiles profile keys configs stats mods worlds gallery servers friends clan codes communities news wizard social cosmetics rewards skin accounts settings phone benchmark console licences storage; do
+          for page in home profiles profile keys configs stats mods worlds gallery servers friends clan codes communities news wizard social cosmetics rewards skin accounts settings phone benchmark console licences storage bugs; do
             picture "strona-$page" -AppleLanguages '(pl)' -nick Notch -screen $page -server http://localhost:8811
           done
           picture strona-chat -AppleLanguages '(pl)' -nick Notch -chat Ola -server http://localhost:8811

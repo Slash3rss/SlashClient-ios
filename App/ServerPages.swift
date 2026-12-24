@@ -154,7 +154,7 @@ private struct ServerPage: View {
                 }
                 .disabled(app.starting || app.progress != nil)
             }
-            Item(sign: Sign.vote, title: t("Zagłosuj na stronie listy", "Vote on the list's website"), note: t("Głosy: \(s.votes)", "Votes: \(s.votes)")) { go(site) }
+            VoteItem(server: s) { go(site) }
             if !s.website.isEmpty { Item(sign: Sign.web, title: t("Strona serwera", "The server's website"), note: s.website) { go(s.website) } }
             if !s.discord.isEmpty { Item(sign: Sign.chat, title: "Discord", note: s.discord) { go(s.discord) } }
             about

@@ -79,6 +79,7 @@ struct Main: View {
         case .storage: StoragePage()
         case .cosmetics: CosmeticsPage()
         case .rewards: RewardsPage()
+        case .bugs: BugsPage()
         case .clan: ClanPage()
         case .codes: SharePage()
         case .news: NewsPage()

@@ -224,6 +224,7 @@ struct FriendsPage: View {
             }
         }
         if social.keys.revoked { Revoked() }
+        LegalNotices()
         if !social.incoming.isEmpty {
             Card {
                 Heading(sign: Sign.invite, title: t("Zaproszenia", "Invitations"))

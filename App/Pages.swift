@@ -116,10 +116,12 @@ struct SettingsPage: View {
                 Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("pl", "Polski"), ("en", "English")], chosen: app.language) { app.language = $0 }
             }
             Item(sign: Sign.storage, title: t("Pamięć telefonu", "Phone storage"), note: t("Ile miejsca zajmuje gra i co można usunąć", "How much space the game takes and what can go")) { app.screen = .storage }
-            BugReport()
+            if Social.shared.bugs == "site" { Item(sign: Sign.bug, title: t("Zgłoś błąd", "Report a bug"), note: t("Opisz, co nie działa, i zobacz odpowiedzi", "Say what does not work and see the answers")) { app.screen = .bugs } } else { BugReport() }
             Item(sign: Sign.undo, title: t("Kreator pierwszego uruchomienia", "First start guide"), note: t("Przejdź go jeszcze raz", "Go through it again")) { app.screen = .wizard }
             Item(sign: Sign.licences, title: t("Licencje", "Licences"), note: t("Programy innych autorów w tej aplikacji", "Other authors' programs in this app")) { app.screen = .licences }
         }
+        // before the session starts nobody asked the server for this yet
+        .task { try? await Social.shared.loadFeatures() }
     }
 
     // more than half of what iOS allows would leave too little for the picture and for Java itself

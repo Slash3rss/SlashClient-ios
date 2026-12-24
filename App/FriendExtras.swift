@@ -367,3 +367,48 @@ struct MediaCard: View {
         }
     }
 }
+
+// ---- the documents changed
+
+/// Says what changed in the terms or the privacy policy until the player says OK.
+struct LegalNotices: View {
+    @Environment(Launcher.self) private var app
+    @State private var list: [Json] = []
+    var body: some View {
+        VStack(spacing: 12) {
+            ForEach(Array(list.enumerated()), id: \.offset) { _, n in
+                let what = Self.title(n.text("doc")), note = n.text("note")
+                Card {
+                    Text(note.isEmpty ? what + "." : what + ": " + note)
+                    HStack(spacing: 8) {
+                        if let url = URL(string: Social.shared.server + Self.page(n.text("doc"))) { Link(destination: url) { Text(t("Zobacz zmiany", "See the changes")).font(.outfit(14, bold: true)).foregroundStyle(app.look.light).frame(minHeight: 44) } }
+                        Small("OK", .muted) {
+                            app.talk {
+                                _ = try await Social.shared.call("POST", "/v1/me/legal-notices/ack", ["doc": n.text("doc"), "version": n.int("version")])
+                                list.removeAll { $0.text("doc") == n.text("doc") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // an older server has none
+        .task(id: Social.shared.connected) { if Social.shared.connected { list = (try? await Social.shared.call("GET", "/v1/me/legal-notices").list("notices")) ?? [] } }
+    }
+
+    private static func title(_ doc: String) -> String {
+        switch doc {
+        case "privacy": t("Zaktualizowaliśmy politykę prywatności", "We updated the privacy policy")
+        case "support-terms": t("Zaktualizowaliśmy regulamin wsparcia", "We updated the support terms")
+        default: t("Zaktualizowaliśmy regulamin", "We updated the terms")
+        }
+    }
+
+    private static func page(_ doc: String) -> String {
+        switch doc {
+        case "privacy": t("/polityka-prywatnosci", "/privacy")
+        case "support-terms": t("/wsparcie/regulamin", "/support/terms")
+        default: t("/regulamin", "/terms")
+        }
+    }
+}

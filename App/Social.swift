@@ -193,6 +193,8 @@ final class Social {
     private(set) var mediaLinks = true
     /// Players have pages of their own.
     private(set) var profiles = true
+    /// Where bugs are reported: "site", "discord", or "" for nowhere.
+    private(set) var bugs = ""
     private(set) var newGroups = true
     var status: String { kept.status }
     var unread: Int { friends.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) } + groups.reduce(0) { $0 + $1.unread } + incoming.count + communities.news }
@@ -618,11 +620,12 @@ final class Social {
     private(set) var gifs: String?
 
     /// What the server lets players do now, and how big pictures may be.
-    private func loadFeatures() async throws {
+    func loadFeatures() async throws {
         let j = try await call("GET", "/v1/features", auth: false), f = j.object("features") ?? [:]
         if let p = j.object("pictures") { look = (min(3840, max(640, p.int("maxSide"))), min(100, max(50, p.int("quality")))) }
         pictures = !f.has("chatImages") || f.yes("chatImages")
         mediaLinks = !f.has("media") || f.yes("media")
+        bugs = j.text("bugs")
         profiles = !f.has("profiles") || f.yes("profiles")
         newGroups = !f.has("groups") || f.yes("groups")
         let g = try? await call("GET", "/v1/gifs", auth: false)
