@@ -143,7 +143,7 @@ enum Mods {
     /// Puts a checked file in the profile, in place of any older one of the same mod and of `old`. Returns its Mod.id.
     @discardableResult
     private static func put(_ p: Profile, _ kind: Kind, _ part: URL, _ mod: Mod, _ name: String, old: String? = nil) throws -> String {
-        if kind == .mods, p.loader.isEmpty, Zip(part)?.names.contains("fabric.mod.json") == false { throw notOne(kind) }
+        if kind == .mods, p.loader != "quilt", Zip(part)?.names.contains("fabric.mod.json") == false { throw notOne(kind) }
         let files = FileManager.default, folder = p.dir.appending(path: kind.folder)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         let here = list(p, kind), before = here.filter { $0.id == old || kind == .mods && $0.mod == mod.mod }, others = here.filter { !before.contains($0) }.map(\.id)

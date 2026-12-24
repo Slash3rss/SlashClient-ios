@@ -190,7 +190,8 @@ jobs:
           for of in "rewards profile" "rewards invites"; do
             picture "strona-${of/ /-}" -AppleLanguages '(pl)' -nick Notch -screen "${of% *}" -part "${of#* }" -server http://localhost:8811
           done
-          picture strona-wizard-jit -AppleLanguages '(pl)' -nick Notch -screen wizard -step 2
+          for step in 1 2 3 4; do picture strona-wizard-$step -AppleLanguages '(pl)' -nick Notch -screen wizard -step $step; done
+          for step in 0 1 2; do picture strona-nowy-profil-$step -AppleLanguages '(pl)' -nick Notch -screen profiles -part new -step $step; done
           # the look of an ordinary day
           picture strona-zwykla -AppleLanguages '(en)' -nick Notch -seasonal NO
           rm -r "$game/saves/Testowy"
@@ -223,6 +224,18 @@ jobs:
           done
           cp "$folder/logs/latest.log" build/quilt.log || cp "$app/java.log" build/quilt.log
           head -80 build/quilt.log
+          # and the plain game, without any of this
+          echo '{"name":"Minecraft 26.3","version":"26.3","loader":"plain"}' > "$folder/profile.json"
+          xcrun simctl terminate "$SIM" pl.slashclient.launcher || true
+          mv "$folder/logs/latest.log" "$folder/logs/quilt.log"
+          xcrun simctl launch "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -play YES
+          for i in $(seq 1 15); do
+            sleep 10
+            grep -q 'Render thread' "$folder/logs/latest.log" 2>/dev/null && break
+          done
+          cp "$folder/logs/latest.log" build/plain.log || cp "$app/java.log" build/plain.log
+          head -60 build/plain.log
+          grep -q 'Render thread' build/plain.log && ! grep -qi 'fabric' build/plain.log
           grep -q 'Quilt Loader' build/quilt.log && grep -q slashclient build/quilt.log && grep -q 'Render thread' build/quilt.log
       - uses: actions/upload-artifact@v7
         if: always() && matrix.part != 'ipa'

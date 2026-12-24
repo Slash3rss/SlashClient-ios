@@ -3,8 +3,13 @@
 var core = (() => {
   'use strict';
 
-  // Only the versions with our mod that draw with Vulkan in an SDL window: both exist for iOS. Older ones want GLFW and OpenGL.
-  const VERSIONS = { '26.4.1': '0.170.0+26.4.1', '26.3': '0.170.0+26.3' }; // -> their Fabric API
+  // The first version whose window (SDL), graphics (Vulkan) and libraries are the ones the app has for iOS. Older ones want GLFW and OpenGL.
+  const OLDEST = '26.3-snapshot-10', LWJGL = '3.4.3', JAVA = 25;
+  const APIS = { '26.4.1': '0.170.0+26.4.1', '26.3': '0.170.0+26.3' }; // the Fabric API our mod was tested with; for others the newest
+  const MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
+  /** Every version that runs here, from the newest, snapshots too; before Mojang's list comes, those known when the app was made. */
+  let known = ['26.4.1', '26.4', '26.3'];
+  const releases = () => known.filter((v) => /^[\d.]+$/.test(v));
   const LOADER = '0.20.1';
   // public, approved by Mojang for Minecraft sign-in; the same as in the launchers for PC and Android
   const CLIENT_ID = '956312be-af3a-4279-bdbd-1e91128b7e73';
@@ -155,16 +160,44 @@ var core = (() => {
     }
   }
 
+  function runnable(manifest) {
+    const last = manifest.versions.findIndex((v) => v.id === OLDEST), all = last < 0 ? manifest.versions : manifest.versions.slice(0, last + 1);
+    // they become names of folders
+    return all.map((v) => v.id).filter((id) => /^[\w.+-]+$/.test(id));
+  }
+
+  /** What runs here now. `saved` is the answer from the last time (JSON), for a phone without a connection. */
+  async function versions(saved = '') {
+    try { known = runnable(await get(MANIFEST)); } catch { if (saved) known = JSON.parse(saved); }
+    return known;
+  }
+
+  /** The Fabric API for a version, or nothing: a few snapshots have none, and the game starts without it. */
+  async function fabricApi(version) {
+    const api = APIS[version];
+    if (api) {
+      const url = `https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/${api}/fabric-api-${api}.jar`;
+      return [file(`mods/fabric-api-${api}.jar`, url, await sha1Of(url))];
+    }
+    const [v] = await builds(FABRIC_API, 'mods', version);
+    if (!v) return [];
+    const f = v.files.find((one) => one.primary) ?? v.files[0];
+    return [file(`mods/fabric-api-${v.version_number}.jar`, f.url, f.hashes.sha1, f.size)];
+  }
+
   /** Every file of a version except its sounds and languages, which are listed in the file at `index` (see `objects`). */
   async function plan(version, loader = '') {
-    const api = VERSIONS[version];
-    if (!api) throw new Problem(t(`Minecraft ${version} jeszcze nie działa na iPhonie.`, `Minecraft ${version} does not work on an iPhone yet.`));
-    const manifest = await get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
-    const [game, fabric] = await Promise.all([
+    const manifest = await get(MANIFEST);
+    if (!runnable(manifest).includes(version)) throw new Problem(t(`Minecraft ${version} jeszcze nie działa na iPhonie.`, `Minecraft ${version} does not work on an iPhone yet.`));
+    const plain = loader === 'plain';
+    const [game, fabric, api] = await Promise.all([
       get(manifest.versions.find((v) => v.id === version).url),
-      modLoader(version, loader),
+      plain ? { libraries: [] } : modLoader(version, loader),
+      plain ? [] : fabricApi(version),
     ]);
-    const apiUrl = `https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/${api}/fabric-api-${api}.jar`;
+    // a game made later can want more than this app carries
+    const lwjgl = game.libraries.find((l) => l.name.startsWith('org.lwjgl:lwjgl:'))?.name.split(':')[2] ?? LWJGL;
+    if ((game.javaVersion?.majorVersion ?? JAVA) > JAVA || !lwjgl.startsWith(LWJGL)) throw new Problem(t(`Minecraft ${version} potrzebuje nowszej wersji tej aplikacji.`, `Minecraft ${version} needs a newer version of this app.`));
     const client = game.downloads.client, index = `assets/indexes/${game.assetIndex.id}.json`;
     // Fabric does not start with two copies of a library, so of those that both list only its own stays
     const base = (name) => name.split(':').slice(0, 2).join(':'), own = new Set(fabric.libraries.map((l) => base(l.name)));
@@ -176,10 +209,10 @@ var core = (() => {
         const path = mavenPath(l.name), url = l.url + path;
         return file(`libraries/${path}`, url, l.sha1 ?? await sha1Of(url), l.size);
       })),
-      file(`mods/fabric-api-${api}.jar`, apiUrl, await sha1Of(apiUrl)),
+      ...api,
     ];
     const classpath = files.map((f) => f.path).filter((p) => p.endsWith('.jar') && !p.startsWith('mods/'));
-    return { index, files, launch: { main: fabric.mainClass, classpath, assets: game.assetIndex.id } };
+    return { index, files, launch: { main: fabric.mainClass ?? game.mainClass, classpath, assets: game.assetIndex.id } };
   }
 
   /** The files in Mojang's index, which names each by its hash. */
@@ -315,7 +348,7 @@ var core = (() => {
   }
 
   // a modpack brings its own version of the game, so any that runs here will do
-  const games = (kind, version) => (kind === 'modpacks' ? Object.keys(VERSIONS) : [version]);
+  const games = (kind, version) => (kind === 'modpacks' ? releases() : [version]);
 
   async function search(query, kind, version, offset, site = '') {
     if (site === 'curse') return curseSearch(query, kind, version, offset);
@@ -346,7 +379,7 @@ var core = (() => {
 
   const versionsOf = async (project, kind, version) => (await builds(project, kind, version)).map((v) => shown(v, games(kind, version)));
   // as a second argument of map() the place in the list comes here too
-  const shown = (v, only) => ({ id: v.id, name: v.version_number, type: v.version_type ?? 'release', date: (v.date_published ?? '').slice(0, 10), games: v.game_versions.filter((g) => (Array.isArray(only) ? only : Object.keys(VERSIONS)).includes(g)) });
+  const shown = (v, only) => ({ id: v.id, name: v.version_number, type: v.version_type ?? 'release', date: (v.date_published ?? '').slice(0, 10), games: v.game_versions.filter((g) => (Array.isArray(only) ? only : releases()).includes(g)) });
 
   /** Authors also update their packs for older games, so the newest file is not always for the newest game; and a finished one goes before a beta. */
   function newest(all, kind, version) {
@@ -470,7 +503,7 @@ var core = (() => {
   /** A pack from CurseForge (its manifest.json) written like Modrinth's index of a pack, and the files the player has to get alone. */
   async function cursePack(m) {
     const wanted = (m.files ?? []).filter((f) => f.required !== false), loader = (m.minecraft.modLoaders ?? []).find((l) => l.primary) ?? m.minecraft.modLoaders?.[0];
-    const index = { name: m.name, dependencies: { minecraft: m.minecraft.version, ...(/^(fabric|quilt)-/.test(loader?.id) ? { [loader.id.replace(/-.*/, '-loader')]: loader.id.replace(/^\w+-/, '') } : {}) }, files: [] }, hands = [];
+    const index = { name: m.name, dependencies: { minecraft: m.minecraft.version, ...(loader?.id ? { [loader.id.replace(/-.*/, /^(fabric|quilt)-/.test(loader.id) ? '-loader' : '')]: loader.id.replace(/^\w+-/, '') } : {}) }, files: [] }, hands = [];
     // before anything is asked of CurseForge
     runs(index.dependencies);
     if (!wanted.length) return { index, hands };
@@ -489,7 +522,7 @@ var core = (() => {
   async function packUpdates(project, id, at, game) {
     let all = (await builds(project, 'modpacks', '')).filter((v) => v.id !== id && (v.date_published ?? '') > at && !byHand(v));
     if (all.some((v) => v.version_type === 'release')) all = all.filter((v) => v.version_type === 'release');
-    const order = Object.keys(VERSIONS), out = [];
+    const order = releases(), out = [];
     for (const some of [[game], order.slice(0, Math.max(0, order.indexOf(game)))]) {
       const v = some.map((g) => all.find((one) => one.game_versions.includes(g))).find(Boolean);
       if (v && !out.includes(v)) out.push(v);
@@ -529,7 +562,9 @@ var core = (() => {
   const BUILT_IN = /^(minecraft|java|fabricloader|fabric-loader|mixinextras|fabric|fabric-api|slashclient[-_]hud|fabric-[\w-]+-v\d+|fabric-api-base|quilt_\w+|quilted_fabric_api|qsl|)$/;
 
   /** `list` (JSON): each jar's name, its own fabric.mod.json and those of the mods packed inside it. `missing` is the id of a mod to add; `off` (JSON): ids of those the player has switched off. */
-  function modcheck(list, game, off = '[]') {
+  function modcheck(list, version, off = '[]') {
+    // what Fabric calls a snapshot when it compares versions
+    const game = version.replace('-snapshot-', '-alpha.').replace('-pre-', '-beta.').replace('-rc-', '-rc.');
     const read = (text) => { try { return JSON.parse(text); } catch { return null; } };
     const mods = JSON.parse(list).flatMap(({ file, own, inside }) => {
       const j = read(own);
@@ -631,8 +666,8 @@ var core = (() => {
   /** Stops at a pack this phone cannot play. */
   function runs(needs) {
     const version = needs.minecraft;
-    if (!(version in VERSIONS)) throw new Problem(t(`Ta paczka jest dla Minecrafta ${version}. Na iPhonie działają: ${Object.keys(VERSIONS).join(', ')}.`, `This pack is for Minecraft ${version}. An iPhone runs: ${Object.keys(VERSIONS).join(', ')}.`));
-    if (!needs['fabric-loader'] && !needs['quilt-loader']) throw new Problem(t('Na iPhonie działają na razie tylko paczki dla Fabrica i Quilta.', 'Only packs for Fabric and Quilt work on an iPhone for now.'));
+    if (!known.includes(version)) throw new Problem(t(`Ta paczka jest dla Minecrafta ${version}. Na iPhonie działają: ${releases().join(', ')}.`, `This pack is for Minecraft ${version}. An iPhone runs: ${releases().join(', ')}.`));
+    if (Object.keys(needs).some((k) => k.includes('forge'))) throw new Problem(t('Na iPhonie działają na razie tylko paczki dla Fabrica i Quilta.', 'Only packs for Fabric and Quilt work on an iPhone for now.'));
   }
 
   // ---- the player's own options for Java
@@ -1094,7 +1129,7 @@ var core = (() => {
       if ([FABRIC_API, CURSE_FABRIC_API].includes(project) || ['profile.json', 'modrinth.json', 'modpack.json', 'manual.json'].includes(path)) continue;
       files.push({ path, url, sha1, project, size: f.fileSize ?? 0 });
     }
-    return { version, loader: index.dependencies['fabric-loader'] ? '' : 'quilt', name: String(index.name ?? '').trim().slice(0, 40), files, hands, parts };
+    return { version, loader: index.dependencies['fabric-loader'] ? '' : index.dependencies['quilt-loader'] ? 'quilt' : 'plain', name: String(index.name ?? '').trim().slice(0, 40), files, hands, parts };
   }
 
   /** The list for a profile saved to a file: what Modrinth has goes in as links, and the rest the app packs whole. */
@@ -1109,7 +1144,7 @@ var core = (() => {
     });
     return {
       linked: links.map((l) => l.path),
-      index: JSON.stringify({ formatVersion: 1, game: 'minecraft', versionId: '1.0.0', name, summary: t('Profil wyeksportowany z SlashClient', 'Profile exported from SlashClient'), files: links, dependencies: { minecraft: version, ...(ofQuilt(loader) ? { 'quilt-loader': numberOf(loader) || await newestQuilt(version) } : { 'fabric-loader': loader || LOADER }) } }, null, 2),
+      index: JSON.stringify({ formatVersion: 1, game: 'minecraft', versionId: '1.0.0', name, summary: t('Profil wyeksportowany z SlashClient', 'Profile exported from SlashClient'), files: links, dependencies: { minecraft: version, ...(loader === 'plain' ? {} : ofQuilt(loader) ? { 'quilt-loader': numberOf(loader) || await newestQuilt(version) } : { 'fabric-loader': loader || LOADER }) } }, null, 2),
     };
   }
 
@@ -1157,7 +1192,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, named, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, loaders, keys, moveKeys, joined, configProblem, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  const api = { servers, server: serverMore, search, named, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, loaders, keys, moveKeys, joined, configProblem, weak, ended, versions, startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

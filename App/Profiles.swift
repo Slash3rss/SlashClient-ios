@@ -12,13 +12,24 @@ struct Profile: Identifiable, Equatable {
     var weak = ""
     /// The player's own options for Java, as they were typed (JavaArgs).
     var java = ""
-    /// What loads the mods: empty is Fabric, or "quilt".
+    /// What loads the mods: empty is Fabric with our mod; or "quilt", `noHud` or `vanilla`.
     var loader = ""
+    static let noHud = "nohud", vanilla = "plain"
+    var plain: Bool { loader == Self.vanilla }
     /// Its version, when a mod needs another than the launcher's own; empty: that one.
     var loaderVersion = ""
     /// Both as core.js takes them.
-    var loads: String { loader.isEmpty ? loaderVersion : loader + "-" + loaderVersion }
-    var loaderName: String { loader.isEmpty ? "Fabric" : "Quilt" }
+    var loads: String { plain ? loader : loader == "quilt" ? "quilt-" + loaderVersion : loaderVersion }
+    var loaderName: String { plain ? "Vanilla" : loader == "quilt" ? "Quilt" : "Fabric" }
+    /// The game's memory in MB; 0: as in the settings.
+    var memory = 0
+    /// The block that is its picture, when it has none of its own; empty: grass.
+    var block = ""
+    static let blocks = ["", "dirt", "stone", "sand", "planks", "log", "diamond-ore", "obsidian", "netherrack"]
+    /// The same, as the launchers write it down.
+    var iconName: String { FileManager.default.fileExists(atPath: icon.path) ? "custom" : block.isEmpty ? "" : "block:" + block }
+    /// In a list: the version, and what runs it when that is not the usual.
+    var about: String { "Minecraft \(version)" + (loader.isEmpty || loader == Self.noHud ? "" : " " + loaderName) }
     /// The game's settings and servers (Sync) and the folder of resource packs (SharedPacks) common with other profiles.
     var shared = false, packs = false
 
@@ -34,7 +45,7 @@ enum Profiles {
     nonisolated(unsafe) static var root = URL.documentsDirectory
     private static var folder: URL { root.appending(path: "Profile") }
     // the same fields as in the launcher for Android
-    private struct Saved: Codable { var name, version: String; var deleted: Bool?; var account, weak, java, loader, loaderVersion: String?; var shared, packs: Bool? }
+    private struct Saved: Codable { var name, version: String; var deleted: Bool?; var account, weak, java, loader, loaderVersion, icon: String?; var shared, packs: Bool?; var memory: Int? }
 
     /// Every profile on the phone, removed ones too.
     static func all() -> [Profile] {
@@ -51,9 +62,12 @@ enum Profiles {
         let saved = (try? Data(contentsOf: dir.appending(path: "profile.json"))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         guard let version = saved?.version ?? version else { return nil }
         // it becomes a part of an address and of a file's name
-        let number = saved?.loaderVersion ?? ""
-        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "", java: saved?.java ?? "", loader: saved?.loader == "quilt" ? "quilt" : "", loaderVersion: number.wholeMatch(of: /[\w.+-]+/) == nil ? "" : number, shared: saved?.shared ?? false, packs: saved?.packs ?? false)
+        let number = saved?.loaderVersion ?? "", loader = saved?.loader ?? "", block = blockOf(saved?.icon ?? "")
+        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "", java: saved?.java ?? "", loader: ["quilt", Profile.noHud, Profile.vanilla].contains(loader) ? loader : "", loaderVersion: number.wholeMatch(of: /[\w.+-]+/) == nil ? "" : number, memory: max(0, saved?.memory ?? 0), block: block, shared: saved?.shared ?? false, packs: saved?.packs ?? false)
     }
+
+    /// Only a block we have a picture of.
+    static func blockOf(_ icon: String) -> String { Profile.blocks.first { icon == "block:" + $0 } ?? "" }
 
     /// The one to play. A new player gets one with the version whose game is known to work.
     static func current() -> Profile {
@@ -72,7 +86,7 @@ enum Profiles {
     @discardableResult
     static func save(_ p: Profile) throws -> Profile {
         try FileManager.default.createDirectory(at: p.dir, withIntermediateDirectories: true)
-        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted, account: p.account, weak: p.weak, java: p.java, loader: p.loader, loaderVersion: p.loaderVersion, shared: p.shared, packs: p.packs)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
+        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted, account: p.account, weak: p.weak, java: p.java, loader: p.loader, loaderVersion: p.loaderVersion, icon: p.iconName, shared: p.shared, packs: p.packs, memory: p.memory)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
         return p
     }
 
@@ -89,18 +103,27 @@ enum Profiles {
     static var stage: URL { folder.appending(path: ".part") }
 
     /// Makes a profile out of what is in `stage`.
-    static func adopt(_ name: String, _ version: String, _ loader: String = "") throws -> Profile {
+    static func adopt(_ name: String, _ version: String, _ loader: String = "", block: String = "") throws -> Profile {
         // a second copy, or a file taken in twice, gets a number, so they can be told apart
         let wanted = named(name, version), taken = Set(all().map(\.name))
         let free = taken.contains(wanted) ? (2...).lazy.map { "\(wanted) \($0)" }.first { !taken.contains($0) }! : wanted
-        let made = try save(Profile(dir: stage, version: version, name: free, loader: loader)), dir = next()
+        let made = try save(Profile(dir: stage, version: version, name: free, loader: loader, block: block)), dir = next()
         try FileManager.default.moveItem(at: stage, to: dir)
-        return Profile(dir: dir, version: version, name: made.name, loader: loader)
+        return Profile(dir: dir, version: version, name: made.name, loader: loader, block: block)
     }
 
-    /// nil takes the picture away.
-    static func setIcon(_ p: Profile, _ picture: Data?) throws {
-        guard let picture else { return try FileManager.default.removeItem(at: p.icon) }
+    /// A block instead of the player's own picture, which stays among their pictures.
+    static func setBlock(_ p: Profile, _ block: String) throws -> Profile {
+        if FileManager.default.fileExists(atPath: p.icon.path) {
+            _ = IconLibrary.list()
+            try FileManager.default.removeItem(at: p.icon)
+        }
+        var new = p
+        new.block = block
+        return try save(new)
+    }
+
+    static func setIcon(_ p: Profile, _ picture: Data) throws {
         guard let png = Gallery.small(picture, 256)?.pngData() else { throw Problem(t("To nie jest obrazek.", "This is not a picture.")) }
         try FileManager.default.createDirectory(at: p.icon.deletingLastPathComponent(), withIntermediateDirectories: true)
         try png.write(to: p.icon, options: .atomic)
@@ -113,10 +136,11 @@ enum Profiles {
         defer { try? files.removeItem(at: stage) }
         try files.createDirectory(at: stage, withIntermediateDirectories: true)
         for name in try files.contentsOfDirectory(atPath: p.dir.path) where !left.contains(name) { try files.copyItem(at: p.dir.appending(path: name), to: stage.appending(path: name)) }
-        var made = try adopt(p.name + t(" (kopia)", " (copy)"), p.version, p.loader)
+        var made = try adopt(p.name + t(" (kopia)", " (copy)"), p.version, p.loader, block: p.block)
         made.account = p.account
         made.weak = p.weak
         made.java = p.java
+        made.memory = p.memory
         made.loaderVersion = p.loaderVersion
         made.shared = p.shared
         made.packs = p.packs
@@ -127,16 +151,18 @@ enum Profiles {
     static func toVersion(_ p: Profile, _ version: String) throws -> Profile {
         let mods = p.dir.appending(path: "mods"), files = FileManager.default
         for name in (try? files.contentsOfDirectory(atPath: mods.path)) ?? [] where name.hasPrefix("fabric-api-") || name.hasPrefix("slashclient-hud") { try files.removeItem(at: mods.appending(path: name)) }
+        try? files.removeItem(at: Install(profile: p).note)
         var new = p
         new.version = version
         if p.name == "Minecraft \(p.version)" { new.name = "Minecraft \(version)" }
         return try save(new)
     }
 
-    static func rename(_ p: Profile, _ name: String) throws {
+    @discardableResult
+    static func rename(_ p: Profile, _ name: String) throws -> Profile {
         var p = p
         p.name = named(name, p.version)
-        try save(p)
+        return try save(p)
     }
 
     private static func named(_ name: String, _ version: String) -> String {

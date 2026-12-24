@@ -258,6 +258,48 @@ final class AppTests: XCTestCase {
         XCTAssertEqual([Weak.memory(p, 4096), Weak.memory(Profile(dir: dir, version: "26.3", name: "", weak: "lighter"), 4096)], [4096, 2048])
     }
 
+    /// What a profile can be, its memory and its picture, and which games there are.
+    func testKindsOfProfiles() async throws {
+        let kept = Profiles.root, icons = IconLibrary.folder
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        IconLibrary.folder = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { Profiles.root = kept; IconLibrary.folder = icons }
+        var p = try Profiles.create("A", "26.3")
+        XCTAssertTrue(Install(profile: p).withHud)
+        (p.loader, p.memory) = (Profile.noHud, 3072)
+        p = try Profiles.setBlock(p, "diamond-ore")
+        XCTAssertEqual(Profiles.all(), [p])
+        XCTAssertEqual([p.iconName, p.loads, p.loaderName], ["block:diamond-ore", "", "Fabric"])
+        XCTAssertEqual([Weak.memory(p, 2048), Weak.memory(try Profiles.create("B", "26.3"), 2048)], [3072, 2048])
+        // our mod goes from the profile that does not want it
+        let install = Install(profile: p)
+        try FileManager.default.createDirectory(at: install.hud.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([1]).write(to: install.hud)
+        try install.putHud()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: install.hud.path))
+        let copy = try Profiles.duplicate(p, worlds: false)
+        XCTAssertEqual([copy.loader, copy.iconName, "\(copy.memory)"], [Profile.noHud, "block:diamond-ore", "3072"])
+        // to a file and back, and one of the plain game
+        p.loader = Profile.vanilla
+        for one in [copy, try Profiles.save(p)] {
+            let file = try await Modpacks.save(one, worlds: false), back = try await Modpacks.install(file) { _ in }
+            XCTAssertEqual([back.loader, back.iconName, back.version], [one.loader, "block:diamond-ore", "26.3"])
+        }
+        // a picture of the player's own wins, and a block puts it among the others
+        try Profiles.setIcon(p, UIGraphicsImageRenderer(size: CGSize(width: 90, height: 60)).pngData { $0.fill(CGRect(x: 0, y: 0, width: 90, height: 60)) })
+        XCTAssertEqual(p.iconName, "custom")
+        XCTAssertEqual(try Profiles.setBlock(p, "").iconName, "")
+        XCTAssertEqual(IconLibrary.list().count, 1)
+        for block in Profile.blocks where !block.isEmpty { XCTAssertNotNil(UIImage(named: "block_" + block.replacingOccurrences(of: "-", with: "_")), block) }
+
+        let versions: [String] = try await Core.shared.call("versions")
+        XCTAssertTrue(versions.contains("26.4-pre-3") && !versions.contains("26.2"))
+        XCTAssertEqual(versions.filter { Install.mod($0) != nil }.sorted(), ["26.3", "26.4", "26.4.1"])
+        XCTAssertTrue(Versions.snapshot("26.4-pre-3") && !Versions.snapshot("26.4.1"))
+        let plain: Plan = try await Core.shared.call("plan", "26.4-pre-3", Profile.vanilla)
+        XCTAssertEqual(plain.launch.main, "net.minecraft.client.main.Main")
+    }
+
     /// Settings, servers and packs common to two profiles.
     func testSharedSettings() async throws {
         let kept = Profiles.root, files = FileManager.default
@@ -450,7 +492,7 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(has(p, "saves/W/level.dat"))
         XCTAssertEqual(Set([p.name, bare.name, whole.name]).count, 3)
         XCTAssertEqual(whole.version, "26.3")
-        try Profiles.setIcon(p, nil)
+        _ = try Profiles.setBlock(p, "")
         XCTAssertFalse(has(p, ".slashclient/icon.png"))
     }
 

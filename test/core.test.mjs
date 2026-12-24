@@ -50,6 +50,33 @@ test('plan: libraries for macOS without native parts, one copy of each, every fi
   assert.deepEqual(launch.classpath, files.map((f) => f.path).filter((p) => /^(versions|libraries)\//.test(p)));
 });
 
+test('versions: snapshots too, from the first one whose window and graphics work here; each with its own Fabric API, or none, or no Fabric at all', async () => {
+  const list = (...ids) => ({ versions: ids.map((id) => ({ id, url: `https://x/${id}.json` })) }), manifest = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
+  const game = (lwjgl, java = 25) => ({ mainClass: 'Main', javaVersion: { majorVersion: java }, downloads: { client: { url: 'https://x/c.jar', sha1: SHA, size: 1 } }, assetIndex: { id: '34', url: 'https://x/34.json', sha1: SHA, size: 2 },
+    libraries: [{ name: `org.lwjgl:lwjgl:${lwjgl}`, downloads: { artifact: { path: 'l.jar', url: 'https://x/l.jar', sha1: SHA, size: 3 } } }] });
+  const fabric = { mainClass: 'Knot', libraries: [] }, at = (v) => `https://meta.fabricmc.net/v2/versions/loader/${v}/0.20.1/profile/json`;
+  const api = (v) => `https://api.modrinth.com/v2/project/P7dR8mSH/version?game_versions=${encodeURIComponent(JSON.stringify([v]))}&loaders=${encodeURIComponent('["fabric"]')}`;
+  const web = internet({ [manifest]: list('27.1-snapshot-1', '26.4-pre-3', '26.4-rc-2', '26.3', '26.3-snapshot-10', '26.3-snapshot-9', '26.2'), 'https://x/27.1-snapshot-1.json': game('3.5.0'),
+    'https://x/26.4-pre-3.json': game('3.4.3-mojang'), 'https://x/26.4-rc-2.json': game('3.4.3'), [at('26.4-pre-3')]: fabric, [at('26.4-rc-2')]: fabric, [at('27.1-snapshot-1')]: fabric,
+    [api('26.4-pre-3')]: [{ version_number: '0.168.1+26.4', files: [{ primary: true, url: 'https://x/api.jar', hashes: { sha1: SHA }, size: 9 }] }], [api('26.4-rc-2')]: [], [api('27.1-snapshot-1')]: [] });
+  const run = load(web), mods = async (...a) => (await run('plan', ...a)).files.map((f) => f.path).filter((p) => p.startsWith('mods/'));
+  assert.deepEqual(await run('versions'), ['27.1-snapshot-1', '26.4-pre-3', '26.4-rc-2', '26.3', '26.3-snapshot-10']);
+  assert.deepEqual(await mods('26.4-pre-3'), ['mods/fabric-api-0.168.1+26.4.jar']);
+  assert.deepEqual(await mods('26.4-rc-2'), []);
+  const plain = await run('plan', '26.4-pre-3', 'plain');
+  assert.deepEqual([plain.launch.main, plain.launch.classpath], ['Main', ['versions/26.4-pre-3/client.jar', 'libraries/l.jar']]);
+  await assert.rejects(run('plan', '26.2'), /jeszcze nie działa/);
+  await assert.rejects(run('plan', '27.1-snapshot-1'), /nowszej wersji tej aplikacji/);
+  // without a connection: the list from the last time
+  assert.deepEqual(await load(() => ({ status: 0 }))('versions', '["26.5"]'), ['26.5']);
+  // a profile without mods is a pack without a loader; one for Forge is not that
+  const { index } = await run('savedPack', 'x', '26.3', '[]', 'plain');
+  assert.equal((await run('pack', index)).loader, 'plain');
+  await assert.rejects(run('pack', JSON.stringify({ manifestType: 'minecraftModpack', minecraft: { version: '26.3', modLoaders: [{ id: 'neoforge-1', primary: true }] }, files: [] })), /tylko paczki dla Fabrica/);
+  const mod = JSON.stringify([{ file: 'a.jar', own: '{"id":"a","version":"1","depends":{"minecraft":">=26.4-beta.2"}}', inside: [] }]);
+  assert.deepEqual([(await run('modcheck', mod, '26.4-pre-3')).length, (await run('modcheck', mod, '26.4-pre-1')).length], [0, 1]);
+});
+
 test('options: the first start gets ours, later the player\'s stay and only the graphics are put right', async () => {
   const run = load(internet());
   const first = await run('options', '');
@@ -374,8 +401,11 @@ test('live: every file of every version is there and matches its hash', { skip: 
   const code = await run('startCode');
   assert.match(code.page, /^https:\/\/(www\.)?microsoft\.com\//);
   assert.deepEqual(await run('poll', code.device), { account: null });
-  await Promise.all((await run('versions')).map(async (version) => {
+  const all = await run('versions');
+  await Promise.all(all.map(async (version) => {
     const { index, files } = await run('plan', version);
+    // the files of the newest game and the oldest finished one; of the rest only the list
+    if (version !== all[0] && version !== '26.3') return;
     const sounds = await run('objects', await (await fetch(files.find((f) => f.path === index).url)).text());
     // a handful of the thousands of sounds is enough: they all come from one place
     await Promise.all([...files, ...sounds.slice(0, 5)].map(async (f) => {

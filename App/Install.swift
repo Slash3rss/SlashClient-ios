@@ -16,7 +16,16 @@ struct Install {
     /// Written last, so it is there only when everything else is.
     var launch: Launch? { (try? Data(contentsOf: marker)).flatMap { try? JSONDecoder().decode(Launch.self, from: $0) } }
     /// A new profile of a version that is here already still lacks the Fabric API and our mod.
-    var ready: Bool { launch != nil && FileManager.default.fileExists(atPath: hud.path) }
+    var ready: Bool {
+        guard launch != nil else { return false }
+        // profiles from before the note: our mod came together with the Fabric API
+        return profile.plain || (try? String(contentsOf: note, encoding: .utf8)) == mark || withHud && FileManager.default.fileExists(atPath: hud.path)
+    }
+    /// Which version this profile has the Fabric API for.
+    var note: URL { dir.appending(path: ".slashclient/installed") }
+    /// Our mod for a version, if this app has one.
+    static func mod(_ version: String) -> URL? { Bundle.main.url(forResource: "slashclient-hud-\(version)", withExtension: "jar") }
+    var withHud: Bool { !profile.plain && profile.loader != Profile.noHud && Self.mod(version) != nil }
     var hud: URL { dir.appending(path: "mods/slashclient-hud.jar") }
     var options: URL { dir.appending(path: "options.txt") }
 
@@ -101,20 +110,24 @@ struct Install {
 
     /// Our mod comes inside the app. An older Fabric API next to the new one would stop the game; the player's own mods stay.
     private func putMods(_ plan: Plan) throws {
+        // without Fabric they stay for the day it is back
+        if profile.plain { return }
         let mods = dir.appending(path: "mods"), files = FileManager.default
+        try files.createDirectory(at: mods, withIntermediateDirectories: true)
         let ours = plan.files.filter { $0.path.hasPrefix("mods/") }.map { place($0).lastPathComponent }
         for name in try files.contentsOfDirectory(atPath: mods.path) where name.hasPrefix("fabric-api-") && !ours.contains(name) {
             try files.removeItem(at: mods.appending(path: name))
         }
         try putHud()
+        try files.createDirectory(at: note.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try mark.write(to: note, atomically: true, encoding: .utf8)
     }
 
     /// Also before each game: a newer app brings a newer mod.
     func putHud() throws {
-        guard let ours = Bundle.main.url(forResource: "slashclient-hud-\(version)", withExtension: "jar") else {
-            throw Problem(t("W tej aplikacji brakuje moda SlashClient dla \(version).", "This app lacks the SlashClient mod for \(version)."))
-        }
+        if profile.plain { return }
         try? FileManager.default.removeItem(at: hud)
+        guard withHud, let ours = Self.mod(version) else { return }
         try FileManager.default.copyItem(at: ours, to: hud)
     }
 }

@@ -4,6 +4,7 @@ import SwiftUI
 struct IconShelf: View {
     @Environment(Launcher.self) private var app
     let profile: Profile
+    let changed: (Profile) -> Void
     @State private var all: [(file: URL, used: Bool)] = []
     @State private var removing = false
 
@@ -17,7 +18,10 @@ struct IconShelf: View {
                         ForEach(all.filter { !removing || !$0.used }, id: \.file) { one in
                             Button {
                                 app.talk {
-                                    if removing { try FileManager.default.removeItem(at: one.file) } else { try IconLibrary.use(profile, one.file) }
+                                    if removing { try FileManager.default.removeItem(at: one.file) } else {
+                                        try IconLibrary.use(profile, one.file)
+                                        changed(try Profiles.save(profile))
+                                    }
                                     look()
                                 }
                             } label: {
@@ -31,12 +35,13 @@ struct IconShelf: View {
             }
         }
         .onAppear(perform: look)
+        .onChange(of: profile.iconName) { look() }
     }
 
     private func look() { all = IconLibrary.list() }
 }
 
-/// What runs the mods, Fabric or Quilt, and which version of it: the launcher's own, or one the player needs for a mod.
+/// What runs the game: Fabric with our mod or without, Quilt or nothing, and which version of it: the launcher's own, or one the player needs for a mod.
 struct LoaderChoice: View {
     @Environment(Launcher.self) private var app
     @Binding var p: Profile
@@ -46,19 +51,20 @@ struct LoaderChoice: View {
 
     var body: some View {
         Card {
-            Heading(sign: Sign.mods, title: t("Co uruchamia mody", "What runs the mods"))
-            Chips(options: [("", "Fabric"), ("quilt", "Quilt")], chosen: p.loader) { set($0, "") }
-            if !p.loader.isEmpty { Note(t("Quilt uruchamia też mody dla Fabrica, także mod SlashClient. Do nowej wersji gry przychodzi później niż Fabric.", "Quilt also runs mods for Fabric, the SlashClient mod too. It comes to a new version of the game later than Fabric.")) }
-            Pick(label: t("Wersja", "Version"), value: p.loaderVersion.isEmpty ? usual : p.loaderVersion) {} options: {
-                Button(usual) { set(p.loader, "") }
-                ForEach(all, id: \.self) { v in Button(v) { set(p.loader, v) } }
+            Heading(sign: Sign.mods, title: t("Rodzaj gry", "Kind of game"))
+            Choices(options: GameKind.all, chosen: p.loader) { set($0, "") }
+            if !p.plain {
+                Pick(label: t("Wersja", "Version"), value: p.loaderVersion.isEmpty ? usual : p.loaderVersion) {} options: {
+                    Button(usual) { set(p.loader, "") }
+                    ForEach(all, id: \.self) { v in Button(v) { set(p.loader, v) } }
+                }
+                if !p.loaderVersion.isEmpty { Note(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć.", "With an older version newer mods, the SlashClient mod too, may not start.")) }
             }
-            if !p.loaderVersion.isEmpty { Note(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć.", "With an older version newer mods, the SlashClient mod too, may not start.")) }
             if !p.loads.isEmpty { Note(t("Brakujące pliki pobiorą się przy następnym GRAJ.", "Files that are missing are downloaded at the next PLAY.")) }
         }
         .task(id: p.version + p.loader) {
             all = []
-            all = (try? await Core.shared.call("loaders", p.version, p.loader.isEmpty ? "" : "quilt-")) ?? []
+            if !p.plain { all = (try? await Core.shared.call("loaders", p.version, p.loader == "quilt" ? "quilt-" : "")) ?? [] }
         }
     }
 
@@ -104,6 +110,10 @@ struct GameFiles: View {
     var body: some View {
         Item(sign: "\u{f11c}", title: t("Konflikty klawiszy", "Key conflicts"), note: t("Dwie czynności na jednym klawiszu, np. po dodaniu moda", "Two actions on one key, such as after adding a mod")) { app.edited = p; app.screen = .keys }
         Item(sign: "\u{f15c}", title: t("Pliki ustawień modów", "Files of mod settings"), note: t("Edycja folderu config, z kopią poprzedniej wersji", "Edit the config folder, with a copy of the version before")) { app.edited = p; app.screen = .configs }
+        if Install(profile: p).withHud { hudCode }
+    }
+
+    @ViewBuilder private var hudCode: some View {
         Item(sign: Sign.copy, title: t("Kopiuj kod HUD-u", "Copy the HUD code"), note: t("Dla znajomego, do innego profilu albo na komputer", "For a friend, another profile or a PC")) {
             app.talk(t("Kod ustawień HUD jest w schowku.", "The code of the HUD settings is on the clipboard.")) { UIPasteboard.general.string = try HudCode.copy(p) }
         }

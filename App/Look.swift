@@ -430,7 +430,7 @@ struct ProfilePicture: View {
     let profile: Profile
     let size: Double
     var body: some View {
-        Group { if let own = UIImage(contentsOfFile: profile.icon.path) { Image(uiImage: own).resizable().scaledToFill() } else { Image("grass").resizable() } }
+        Group { if let own = UIImage(contentsOfFile: profile.icon.path) { Image(uiImage: own).resizable().scaledToFill() } else { Image(profile.block.isEmpty ? "grass" : "block_" + profile.block.replacingOccurrences(of: "-", with: "_")).resizable() } }
             .frame(width: size, height: size).clipShape(.rect(cornerRadius: size / 8)).accessibilityHidden(true)
     }
 }

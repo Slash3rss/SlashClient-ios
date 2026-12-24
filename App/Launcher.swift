@@ -23,7 +23,8 @@ final class Launcher {
     /// What was typed and not sent, by conversation.
     var drafts: [String: String] = [:]
     private(set) var code: DeviceCode?
-    private(set) var versions: [String] = []
+    /// Every game that runs here, from the newest; the list from the last time until Mojang answers.
+    private(set) var versions = (UserDefaults.standard.string(forKey: "versions")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? ["26.4.1", "26.4", "26.3"]
     var profile = Profiles.current() { didSet { ready = Install(profile: profile).ready } }
     private(set) var ready = false
     private(set) var progress: Double?
@@ -70,9 +71,14 @@ final class Launcher {
             testResult = t("nie działa: iOS zamknął aplikację", "does not work: iOS closed the app")
         }
         Social.shared.start()
+        // the page does not wait for it: without a connection that takes a while
+        Task {
+            guard let all: [String] = try? await Core.shared.call("versions", UserDefaults.standard.string(forKey: "versions") ?? ""), let saved = try? JSONEncoder().encode(all) else { return }
+            versions = all
+            UserDefaults.standard.set(String(decoding: saved, as: UTF8.self), forKey: "versions")
+        }
         ended = await Game.lastEnd()
         if let last = await Sessions.finish(), Sessions.shown, ended == nil { summary = last }
-        await attempt { versions = try await Core.shared.call("versions") }
         if accounts.all.isEmpty, !UserDefaults.standard.bool(forKey: "wizardDone") { screen = .wizard }
         if UserDefaults.standard.bool(forKey: "benchmarked") {
             UserDefaults.standard.set(false, forKey: "benchmarked")
@@ -251,6 +257,19 @@ final class Launcher {
 
     /// A modpack becomes a new profile, which is then the chosen one.
     func unpack(icon: String = "", _ get: @escaping () async throws -> URL) async { await unpackFrom(icon: icon) { (try await get(), nil) } }
+
+    /// A file the player picked.
+    func unpackFile(_ result: Result<URL, Error>) {
+        Task {
+            await unpack {
+                let picked = try result.get(), open = picked.startAccessingSecurityScopedResource()
+                defer { if open { picked.stopAccessingSecurityScopedResource() } }
+                let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+                try FileManager.default.copyItem(at: picked, to: file)
+                return file
+            }
+        }
+    }
 
     /// The same with what the site says about the pack, so it can be updated later.
     func unpackFrom(icon: String = "", _ get: @escaping () async throws -> (URL, PackOrigin?)) async {

@@ -80,13 +80,19 @@ struct SignIn: View {
     }
 }
 
+struct TextSize: View {
+    @AppStorage("textSize") private var text = ""
+    var body: some View {
+        Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("small", t("Mała", "Small")), ("large", t("Duża", "Large")), ("larger", t("Bardzo duża", "Very large"))], chosen: text) { text = $0 }
+    }
+}
+
 struct SettingsPage: View {
     @Environment(Launcher.self) private var app
     @AppStorage("look") private var turn = 100.0
     @AppStorage("memory") private var forGame = 2048.0
     @AppStorage("vibration") private var vibration = true
     @AppStorage("heat") private var heat = true
-    @AppStorage("textSize") private var text = ""
     @AppStorage("resolution") private var resolution = 1.0
     @State private var fps = 60
 
@@ -133,7 +139,7 @@ struct SettingsPage: View {
                 Switch(title: t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), on: $app.seasonal)
                 Switch(title: t("Ogranicz animacje", "Fewer animations"), on: $app.calm)
                 Note(t("Wielkość napisów w launcherze", "Size of the launcher's text"))
-                Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("small", t("Mała", "Small")), ("large", t("Duża", "Large")), ("larger", t("Bardzo duża", "Very large"))], chosen: text) { text = $0 }
+                TextSize()
             }
             Card {
                 Heading(sign: "\u{f0ac}", title: t("Język", "Language"))
@@ -260,7 +266,7 @@ enum Bugs {
         let screen = UIScreen.main.nativeBounds.size
         let mods = Mods.list(p, .mods).filter(\.on).prefix(400).map { "\($0.name) \($0.version)".trimmingCharacters(in: .whitespaces) }
         let details: Json = [
-            "launcher": version, "game": p.version, "loader": p.loaderName, "java": "25", "memory": "\(Settings.memory) MB", "os": "iOS \(UIDevice.current.systemVersion), \(model)", "cpu": "Apple", "gpu": "Apple",
+            "launcher": version, "game": p.version, "loader": p.loaderName, "java": "25", "memory": "\(Weak.memory(p, Settings.memory)) MB", "os": "iOS \(UIDevice.current.systemVersion), \(model)", "cpu": "Apple", "gpu": "Apple",
             "ram": "\(Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded(.up))) GB", "screen": "\(Int(screen.height))×\(Int(screen.width))", "mods": Array(mods),
         ]
         // an older server, or one taking no reports: the page opens with the log alone

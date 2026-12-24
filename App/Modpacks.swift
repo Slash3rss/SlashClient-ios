@@ -57,7 +57,9 @@ enum Modpacks {
             try remember(stage, o)
         }
         try Hands.save(stage, pack.hands)
-        return try Profiles.adopt(pack.name, pack.version, pack.loader)
+        // one of our launchers says more
+        let own = Zip(file)?.read("slashclient.profile.json").map(Json.of) ?? [:], noHud = pack.loader.isEmpty && own["hud"] as? Bool == false
+        return try Profiles.adopt(pack.name, pack.version, noHud ? Profile.noHud : pack.loader, block: Profiles.blockOf(own.text("icon")))
     }
 
     /// Another version of the pack in the same profile. Worlds, the game's settings, the list of servers and what the player added
@@ -89,7 +91,7 @@ enum Modpacks {
                 try files.moveItem(at: stage.appending(path: path), to: away ? closed : to)
             }
             var next = p
-            if p.loader != pack.loader { (next.loader, next.loaderVersion) = (pack.loader, "") }
+            if p.loader != pack.loader, !(p.loader == Profile.noHud && pack.loader.isEmpty) { (next.loader, next.loaderVersion) = (pack.loader, "") }
             let now = try Profiles.toVersion(next, pack.version)
             try Mods.learn(now, known)
             try remember(now, PackOrigin(project: from.project, title: from.title, id: from.id, number: from.number, at: from.at, files: paths.sorted()))
@@ -208,7 +210,7 @@ enum Modpacks {
         }
         if files.fileExists(atPath: p.icon.path) { try pack(p.icon, ".slashclient/icon.png") }
         let parts = ["mods", "resourcepacks", "shaderpacks", "config", "settings"] + (without == nil ? ["options", "servers"] : []) + (worlds ? ["worlds"] : [])
-        try zip.put("slashclient.profile.json", (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": p.loaderName.lowercased(), "loaderVersion": p.loaderVersion, "icon": files.fileExists(atPath: p.icon.path) ? "custom" : "", "hud": true] as Json).data)
+        try zip.put("slashclient.profile.json", (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": p.loaderName.lowercased(), "loaderVersion": p.loaderVersion, "icon": p.iconName, "hud": !p.plain && p.loader != Profile.noHud] as Json).data)
         try zip.put("modrinth.index.json", Data(saved.index.utf8))
         try zip.close()
         return to

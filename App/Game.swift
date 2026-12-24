@@ -16,7 +16,7 @@ enum Game {
         UserDefaults.standard.set(benchmark, forKey: "benchmarked")
         try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? ""))
         let screen = UIScreen.main.bounds.size
-        try await prepareHud(install, screen)
+        if install.withHud { try await prepareHud(install, screen) }
         #if targetEnvironment(simulator)
         let asks = false
         #else
@@ -128,7 +128,7 @@ enum Game {
             "--username", account?.name ?? "Proba", "--uuid", (account?.uuid ?? "00000000-0000-4000-8000-000000000000").replacingOccurrences(of: "-", with: ""),
             "--accessToken", account?.token ?? "0",
             "--version", install.version, "--gameDir", install.dir.path,
-            "--assetsDir", Install.shared.appending(path: "assets").path, "--assetIndex", launch.assets, "--versionType", "release",
+            "--assetsDir", Install.shared.appending(path: "assets").path, "--assetIndex", launch.assets, "--versionType", Versions.snapshot(install.version) ? "snapshot" : "release",
         ] + (install.profile.packs ? ["--resourcePackDir", SharedPacks.folder.path] : [])
     }
 }

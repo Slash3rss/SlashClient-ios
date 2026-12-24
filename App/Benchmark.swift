@@ -114,8 +114,11 @@ struct BenchmarkPage: View {
                 Note(t("Taki sam jak na komputerze: kamera przelatuje przez las, wioskę, wodę, noc i inne sceny, a każda ma swój wynik. Pierwszy raz trwa dłużej, bo gra tworzy świat. Nie dotykaj ekranu. Na koniec aplikacja się zamknie; otwórz ją, żeby zobaczyć wynik.", "The same as on a computer: the camera flies through a forest, a village, water, the night and other scenes, and each has its own result. The first time takes longer, because the game makes the world. Do not touch the screen. At the end the app closes; open it to see the result."))
                 Note(t("Limit FPS wyłącza się tylko na czas testu, ale więcej, niż pokazuje ekran telefonu, nie będzie.", "The FPS limit is off only for the test, but there will be no more than the phone's screen shows."))
                 Text(t("Profil: \(app.profile.name)", "Profile: \(app.profile.name)")).font(.outfit(15, bold: true))
-                Primary(t("Pełny benchmark", "Full benchmark")) { app.benchmark(nil) }
-                if !worlds.isEmpty {
+                // the test is a part of our mod
+                let able = Install(profile: app.profile).withHud
+                if !able { Note(t("Ten profil jest bez moda SlashClient, a to on robi test. Wybierz inny profil.", "This profile is without the SlashClient mod, which does the test. Choose another profile."), .gold) }
+                Primary(t("Pełny benchmark", "Full benchmark")) { app.benchmark(nil) }.disabled(!able)
+                if able, !worlds.isEmpty {
                     Menu {
                         ForEach(worlds, id: \.self) { w in Button(w) { app.benchmark(w) } }
                     } label: { Text(t("Własny świat (pół minuty)", "Own world (half a minute)")).font(.outfit(14, bold: true)).frame(minHeight: 44).contentShape(.rect) }

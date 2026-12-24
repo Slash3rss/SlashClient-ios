@@ -1,60 +1,20 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// All profiles: choosing, adding, renaming and removing.
+/// All profiles: choosing, adding, changing and removing.
 struct ProfilesPage: View {
     @Environment(Launcher.self) private var app
     @State private var all = Profiles.all()
-    @State private var adding = false
-    @State private var name = ""
-    @State private var version = ""
-    @State private var renamed: Profile?
     @State private var erased: Profile?
     @State private var problem: String?
-    @State private var copied: Profile?
-    @State private var pictured: Profile?
-    @State private var saved: Profile?
-    @State private var file: URL?
-    @State private var packing = false
     @State private var picking = false
 
     var body: some View {
         Page(title: t("Profile", "Profiles")) {
             Note(t("Każdy profil ma osobne światy, mody i ustawienia.", "Every profile has its own worlds, mods and settings."))
-            Card {
-                Heading(sign: Sign.add, title: t("Nowy profil", "New profile"))
-                if adding {
-                    Field(name: t("Nazwa (może być pusta)", "Name (can be empty)"), text: $name)
-                    Pick(label: t("Wersja gry", "Game version"), value: version) {} options: { ForEach(app.versions, id: \.self) { v in Button(v) { version = v } } }
-                    Primary(t("Utwórz profil", "Make a profile")) {
-                        adding = false
-                        attempt { Profiles.choose(try Profiles.create(name, version)) }
-                    }
-                    Small(t("Anuluj", "Cancel"), .muted) { adding = false }
-                } else {
-                    Primary(t("Utwórz profil", "Make a profile")) {
-                        name = ""
-                        version = app.versions.first { $0 == app.profile.version } ?? app.versions.first ?? ""
-                        adding = true
-                    }
-                    .disabled(app.versions.isEmpty)
-                }
-            }
-            Item(sign: Sign.key, title: t("Konto i kody", "Account and codes"), note: t("Kopia profilu na koncie i wymiana ze znajomymi", "A copy on your account, and sharing with friends")) { app.screen = .codes }
-            if packing { Note(t("Pakuję profil…", "Packing the profile…"), app.look.light) }
-            if let file {
-                ShareLink(item: file) {
-                    HStack(spacing: 12) {
-                        Icon(sign: Sign.share, color: app.look.light)
-                        Text(t("Zapisz lub wyślij: \(file.lastPathComponent)", "Save or send: \(file.lastPathComponent)"))
-                        Spacer(minLength: 0)
-                    }
-                    .padding(16).frame(minHeight: 48).glass()
-                }
-                Note(t("Plik otworzysz w SlashClient na komputerze, Androidzie i iPhonie (Mody → Modpacki). Są w nim ustawienia modów, więc nie wysyłaj go obcym, jeśli jakiś mod trzyma w nich hasło.", "The file opens in SlashClient on a PC, Android and iPhone (Mods → Modpacks). It holds the mods' settings, so do not send it to strangers if some mod keeps a password there."))
-            }
+            NewProfile()
             ForEach(all.filter { !$0.deleted }) { p in
-                let on = p == app.profile
+                let on = p.key == app.profile.key
                 Card {
                     HStack(spacing: 4) {
                         Button { attempt { Profiles.choose(p) } } label: {
@@ -62,26 +22,28 @@ struct ProfilesPage: View {
                                 ProfilePicture(profile: p, size: 40)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(p.name).font(.outfit(16, bold: true)).foregroundStyle(on ? app.look.light : Color.ink)
-                                    Text("Minecraft \(p.version)" + (on ? t(" · wybrany", " · chosen") : "")).font(.outfit(13)).foregroundStyle(Color.muted)
+                                    Text(p.about + (on ? t(" · wybrany", " · chosen") : "")).font(.outfit(13)).foregroundStyle(Color.muted)
                                 }
                                 Spacer(minLength: 0)
                             }
                             .contentShape(.rect)
                         }
                         .buttonStyle(Pressed())
-                        Menu {
-                            Button(t("Konto, wersja gry i kopie modów", "Account, game version and copies of mods")) { app.edited = p; app.screen = .profile }
-                            Button(t("Zmień nazwę", "Rename")) { name = p.name; renamed = p }
-                            Button(t("Zmień obrazek", "Change the picture")) { pictured = p; picking = true }
-                            if FileManager.default.fileExists(atPath: p.icon.path) { Button(t("Usuń obrazek", "Remove the picture")) { attempt { try Profiles.setIcon(p, nil) } } }
-                            Button(t("Zrób kopię profilu", "Make a copy of the profile")) { copied = p }
-                            Button(t("Zapisz do pliku", "Save to a file")) { saved = p }.disabled(packing)
-                            Button(t("Usuń", "Remove"), role: .destructive) { attempt { try Profiles.delete(p) } }
-                        } label: { Icon(sign: Sign.more, color: .muted).frame(width: 44, height: 44).contentShape(.rect) }
-                        .accessibilityLabel(t("Opcje: \(p.name)", "Options: \(p.name)"))
+                        Tool(sign: Sign.edit, name: t("Zmień: \(p.name)", "Change: \(p.name)")) {
+                            app.edited = p
+                            app.screen = .profile
+                        }
+                        Tool(sign: Sign.delete, name: t("Usuń: \(p.name)", "Delete: \(p.name)")) {
+                            attempt {
+                                try Profiles.delete(p)
+                                app.message = t("Profil „\(p.name)” jest usunięty. Światy zostały w telefonie, przywrócisz go na dole tej strony.", "The profile “\(p.name)” is removed. Its worlds are still on the phone; you can bring it back at the bottom of this page.")
+                            }
+                        }
                     }
                 }
             }
+            Item(sign: Sign.key, title: t("Profile na koncie i kody", "Profiles on your account and codes"), note: t("Zapisz profil na koncie SlashClient albo podaj go znajomemu kodem", "Keep a profile on your SlashClient account, or give it to a friend by a code")) { app.screen = .codes }
+            Item(sign: Sign.take, title: t("Wczytaj profil z pliku", "Add a profile from a file"), note: t("Plik .mrpack z telefonu albo z launchera na komputerze", "An .mrpack file from a phone or from the launcher on a PC")) { picking = true }
             let removed = all.filter(\.deleted)
             if !removed.isEmpty {
                 Card {
@@ -98,31 +60,9 @@ struct ProfilesPage: View {
                 }
             }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.image]) { result in
-            guard let p = pictured else { return }
-            attempt {
-                let file = try result.get(), open = file.startAccessingSecurityScopedResource()
-                defer { if open { file.stopAccessingSecurityScopedResource() } }
-                try Profiles.setIcon(p, Data(contentsOf: file))
-            }
-        }
-        .alert(t("Zrób kopię profilu", "Make a copy of the profile"), isPresented: Binding($copied), presenting: copied) { p in
-            Button(t("Ze światami", "With worlds")) { attempt { _ = try Profiles.duplicate(p, worlds: true) } }
-            Button(t("Bez światów", "Without worlds")) { attempt { _ = try Profiles.duplicate(p, worlds: false) } }
-            Button(t("Anuluj", "Cancel"), role: .cancel) {}
-        } message: { _ in Text(t("Nowy profil z tymi samymi modami i ustawieniami.", "A new profile with the same mods and settings.")) }
-        .alert(t("Zapisz profil do pliku", "Save the profile to a file"), isPresented: Binding($saved), presenting: saved) { p in
-            Button(t("Ze światami", "With worlds")) { pack(p, true) }
-            Button(t("Bez światów", "Without worlds")) { pack(p, false) }
-            Button(t("Anuluj", "Cancel"), role: .cancel) {}
-        } message: { _ in Text(t("Mody, paczki i ustawienia w jednym pliku .mrpack. Kont w nim nie ma.", "Mods, packs and settings in one .mrpack file. Accounts are not in it.")) }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .data]) { app.unpackFile($0) }
         // not under a download or a game that is starting
         .disabled(app.progress != nil || app.starting)
-        .alert(t("Zmień nazwę", "Rename"), isPresented: Binding($renamed), presenting: renamed) { p in
-            TextField(t("Nazwa", "Name"), text: $name)
-            Button("OK") { attempt { try Profiles.rename(p, name) } }
-            Button(t("Anuluj", "Cancel"), role: .cancel) {}
-        }
         .alert(t("Usunąć na zawsze?", "Erase for good?"), isPresented: Binding($erased), presenting: erased) { p in
             Button(t("Usuń na zawsze", "Erase"), role: .destructive) { attempt { try Profiles.erase(p) } }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
@@ -130,15 +70,6 @@ struct ProfilesPage: View {
             Text(t("Światy, mody i ustawienia profilu „\(p.name)” znikną z telefonu. Tego nie da się cofnąć.", "The worlds, mods and settings of “\(p.name)” will be gone from the phone. This cannot be undone."))
         }
         .alert(t("Nie udało się", "It did not work"), isPresented: Binding($problem)) {} message: { Text(problem ?? "") }
-    }
-
-    private func pack(_ p: Profile, _ worlds: Bool) {
-        packing = true
-        file = nil
-        Task {
-            do { file = try await Task.detached { try await Modpacks.save(p, worlds: worlds) }.value } catch { problem = error.localizedDescription }
-            packing = false
-        }
     }
 
     private func attempt(_ work: () throws -> Void) {
@@ -205,6 +136,7 @@ struct ModsPage: View {
             // a modpack becomes a profile, so there is nothing of it to list here
             if kind != .modpacks { Chips(options: [(false, t("Przeglądaj", "Browse")), (true, t("Zainstalowane", "Installed") + (list.isEmpty ? "" : " (\(list.count))"))], chosen: own) { own = $0 } }
             Note(about)
+            if kind == .mods, app.profile.plain { Note(t("Ten profil to czysta gra, więc mody w nim nie działają. Rodzaj gry zmienisz w edycji profilu.", "This profile is the plain game, so mods do not work in it. The kind of game can be changed where you edit the profile."), .gold) }
             if kind == .datapacks, worlds.count > 1, let world {
                 Pick(label: t("Świat", "World"), value: world.lastPathComponent) { Icon(sign: Sign.worlds, color: app.look.light) } options: {
                     ForEach(worlds, id: \.path) { w in Button(w.lastPathComponent) { picked = w; reload() } }
@@ -241,7 +173,7 @@ struct ModsPage: View {
             if !Task.isCancelled { await look(from: 0) }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .data]) { result in
-            if kind == .modpacks { unpackFile(result) } else if let place { attempt { try Mods.add(place, kind, result.get()) } }
+            if kind == .modpacks { app.unpackFile(result) } else if let place { attempt { try Mods.add(place, kind, result.get()) } }
         }
         .sheet(item: $choosing) { f in
             Builds(found: f, kind: kind, version: profile.version) { b in
@@ -458,18 +390,6 @@ struct ModsPage: View {
                 let left = try await Mods.install(place, kind, project, chosen: chosen)
                 hands += 1
                 if !left.isEmpty { app.message = t("Autor pozwala pobrać to tylko ze strony CurseForge: ", "The author lets you download this only from CurseForge's page: ") + left.map(\.title).joined(separator: ", ") + t(". Zrobisz to na górze tej zakładki.", ". You can do it at the top of this tab.") }
-            }
-        }
-    }
-
-    private func unpackFile(_ result: Result<URL, Error>) {
-        Task {
-            await app.unpack {
-                let picked = try result.get(), open = picked.startAccessingSecurityScopedResource()
-                defer { if open { picked.stopAccessingSecurityScopedResource() } }
-                let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-                try FileManager.default.copyItem(at: picked, to: file)
-                return file
             }
         }
     }

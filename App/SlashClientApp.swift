@@ -24,7 +24,8 @@ struct Main: View {
     var body: some View {
         @Bindable var app = app
         GeometryReader { space in
-            let wide = space.size.width > 700
+            // the first start guide is over everything
+            let wide = space.size.width > 700 && app.screen != .wizard
             ZStack(alignment: .top) {
                 Sky()
                 if wide {

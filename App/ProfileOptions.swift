@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// A profile's mods and their settings as they were at `at`.
 struct Snapshot: Identifiable, Equatable {
@@ -125,7 +126,13 @@ enum Weak {
     }
 
     /// In MB; the lightest mode leaves more memory to iOS.
-    static func memory(_ p: Profile, _ asked: Int) -> Int { p.weak == "lighter" ? min(asked, 2048) : asked }
+    static func memory(_ p: Profile, _ settings: Int) -> Int {
+        let asked = p.memory > 0 ? p.memory : settings
+        return p.weak == "lighter" ? min(asked, 2048) : asked
+    }
+
+    /// For a new profile on this phone.
+    static var fitting: String { ProcessInfo.processInfo.physicalMemory < 5 << 30 ? "light" : "" }
 
     /// The settings that the mode holds in this profile now; the player's own wait beside them.
     static func held(_ p: Profile) -> Set<String> {
@@ -154,10 +161,11 @@ enum Weak {
 
 // ---- the page
 
-/// What a profile has of its own: the account, the mode for slower phones, the game's version and copies of its mods.
+/// Everything that can be changed in a profile, and its copies.
 struct ProfileOptions: View {
     @Environment(Launcher.self) private var app
     @State private var p = Launcher.shared.edited ?? Launcher.shared.profile
+    @State private var name = (Launcher.shared.edited ?? Launcher.shared.profile).name
     @State private var copies: [Snapshot] = []
     @State private var back: Snapshot?
     @State private var to = ""
@@ -165,63 +173,47 @@ struct ProfileOptions: View {
     @State private var worlds = 0
     @State private var keepWorlds = true
     @State private var busy = false
+    @State private var picking = false
+    /// With the copy of the profile, or its file.
+    @State private var withWorlds = false
+    @State private var weight: Int64 = 0
+    @State private var faster = false
+    @State private var file: URL?
 
     var body: some View {
         Page(title: p.name, back: { app.screen = .profiles }) {
+            looks
+            IconShelf(profile: p) { p = $0 }
+            Card { MemoryChoice(chosen: p.memory) { m in set { $0.memory = m } } }
             PackCard(p: $p)
-            Card {
-                let own = app.accounts.all.first { $0.uuid == p.account }, chosen = t("Wybrane w launcherze", "The one chosen in the launcher")
-                Heading(sign: Sign.user, title: t("Konto w tym profilu", "Account in this profile"))
-                Pick(label: t("Konto", "Account"), value: own?.label ?? chosen) {} options: {
-                    Button(chosen) { set { $0.account = "" } }
-                    ForEach(app.accounts.all, id: \.uuid) { a in Button(a.label) { set { $0.account = a.uuid } } }
-                }
-            }
-            Card {
-                Heading(sign: Sign.fps, title: t("Tryb dla słabszych telefonów", "Mode for slower phones"))
-                Chips(options: Weak.modes.map { ($0.id, $0.name) }, chosen: p.weak) { mode in set { $0.weak = mode } }
-                Note((Weak.modes.first { $0.id == p.weak }?.about ?? "") + (p.weak.isEmpty ? "" : t(" Wyłączenie przywróci Twoje.", " Switching it off brings yours back.")))
-            }
-            Card {
-                Heading(sign: Sign.share, title: t("Wspólne z innymi profilami", "Common with other profiles"))
-                Switch(title: t("Ustawienia gry i serwery", "Game settings and servers"), on: Binding(get: { p.shared }, set: { on in set { $0.shared = on } }))
-                Switch(title: t("Folder paczek zasobów", "Folder of resource packs"), on: Binding(get: { p.packs }, set: { on in
-                    work {
-                        if on { try SharedPacks.join(p) }
-                        var new = p
-                        new.packs = on
-                        p = try Profiles.save(new)
-                    }
-                }))
-                Note(t("Wspólne dla wszystkich profili, w których to włączysz.", "Common to all profiles where you switch it on."))
-            }
-            if app.versions.count > 1 { version }
-            Card {
-                Heading(sign: Sign.backup, title: t("Kopie modów", "Copies of mods"))
-                Note(t("Mody i ich ustawienia, żeby wrócić do nich jednym dotknięciem. Zostaje 5 ostatnich.", "The mods and their settings, to go back to with one tap. The last 5 stay."))
-                ForEach(copies) { s in
-                    let day = s.at.formatted(date: .abbreviated, time: .shortened)
-                    HStack(spacing: 4) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(s.label).font(.outfit(15, bold: true))
-                            Text("\(day) · Minecraft \(s.version) · \(s.size >> 20) MB").font(.outfit(13)).foregroundStyle(Color.muted)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        Tool(sign: Sign.undo, name: t("Przywróć kopię: \(day)", "Bring back the copy: \(day)"), color: app.look.light) { back = s }
-                        Tool(sign: Sign.delete, name: t("Usuń kopię: \(day)", "Delete the copy: \(day)")) { work { try FileManager.default.removeItem(at: s.dir) } }
-                    }
-                }
-                Small(t("Zrób kopię modów", "Make a copy of the mods")) { work { try Snapshots.make(p, t("Ręcznie", "By hand")) } }
-            }
-            GameFiles(p: p)
-            IconShelf(profile: p)
-            LoaderChoice(p: $p)
-                // these two save it on their own, and PLAY has to know
-                .onChange(of: p) { if app.profile.key == p.key { app.profile = p } }
             JavaOptions(p: $p)
+            running
+            common
+            if faster {
+                Item(sign: Sign.fps, title: t("Dodaj mody wydajności", "Add mods that make it faster"), note: t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
+                    work {
+                        if try await Mods.installFaster(p) == 0 { throw Problem(t("Dla tej wersji gry nie ma jeszcze żadnego z nich.", "None of them is out for this version of the game yet.")) }
+                        app.message = t("Mody wydajności dodane.", "The mods were added.")
+                    }
+                }
+            }
+            version
+            backups
+            GameFiles(p: p)
+            leaving
         }
+        // this one, the pack's and Java's cards save it on their own, and PLAY has to know
+        .onChange(of: p) { if app.profile.key == p.key { app.profile = p } }
         .disabled(busy || app.progress != nil || app.starting)
         .onAppear(perform: look)
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.image]) { result in
+            work {
+                let picked = try result.get(), open = picked.startAccessingSecurityScopedResource()
+                defer { if open { picked.stopAccessingSecurityScopedResource() } }
+                try Profiles.setIcon(p, Data(contentsOf: picked))
+                p = try Profiles.save(p)
+            }
+        }
         .alert(t("Przywrócić te mody?", "Bring these mods back?"), isPresented: Binding($back), presenting: back) { s in
             Button(t("Przywróć", "Bring back")) { work { p = try Snapshots.restore(p, s) } }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
@@ -230,11 +222,121 @@ struct ProfileOptions: View {
         }
     }
 
+    private var looks: some View {
+        Card {
+            Field(name: t("Nazwa", "Name"), text: Binding(get: { name }, set: { name = String($0.prefix(40)) }))
+            if name.trimmingCharacters(in: .whitespaces) != p.name {
+                Primary(t("Zapisz nazwę", "Save the name")) {
+                    work {
+                        p = try Profiles.rename(p, name)
+                        name = p.name
+                    }
+                }
+            }
+            Label13(t("Ikona", "Icon"))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(Profile.blocks, id: \.self) { block in
+                        let on = p.iconName == (block.isEmpty ? "" : "block:" + block)
+                        Button { work { p = try Profiles.setBlock(p, block) } } label: {
+                            Image(block.isEmpty ? "grass" : "block_" + block.replacingOccurrences(of: "-", with: "_")).resizable().frame(width: 32, height: 32).padding(8)
+                                .glass(10, fill: on ? app.look.accent.opacity(0.25) : .well)
+                        }
+                        .buttonStyle(Pressed()).accessibilityLabel(block.isEmpty ? "grass" : block).accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                    Tool(sign: Sign.picture, name: t("Własny obrazek", "Your own picture"), color: p.iconName == "custom" ? app.look.light : .muted) { picking = true }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var running: some View {
+        Card {
+            let own = app.accounts.all.first { $0.uuid == p.account }, chosen = t("Wybrane w launcherze", "The one chosen in the launcher")
+            Pick(label: t("Konto w tym profilu", "Account in this profile"), value: own?.label ?? chosen) {} options: {
+                Button(chosen) { set { $0.account = "" } }
+                ForEach(app.accounts.all, id: \.uuid) { a in Button(a.label) { set { $0.account = a.uuid } } }
+            }
+        }
+        LoaderChoice(p: $p)
+        Card {
+            Heading(sign: Sign.fps, title: t("Tryb dla słabszych telefonów", "Mode for slower phones"))
+            Chips(options: Weak.modes.map { ($0.id, $0.name) }, chosen: p.weak) { mode in set { $0.weak = mode } }
+            Note((Weak.modes.first { $0.id == p.weak }?.about ?? "") + (p.weak.isEmpty ? "" : t(" Wyłączenie przywróci Twoje.", " Switching it off brings yours back.")))
+        }
+    }
+
+    private var common: some View {
+        Card {
+            Heading(sign: Sign.share, title: t("Wspólne z innymi profilami", "Common with other profiles"))
+            Switch(title: t("Ustawienia gry i serwery", "Game settings and servers"), on: Binding(get: { p.shared }, set: { on in set { $0.shared = on } }))
+            Switch(title: t("Folder paczek zasobów", "Folder of resource packs"), on: Binding(get: { p.packs }, set: { on in
+                work {
+                    if on { try SharedPacks.join(p) }
+                    var new = p
+                    new.packs = on
+                    p = try Profiles.save(new)
+                }
+            }))
+            Note(t("Wspólne dla wszystkich profili, w których to włączysz.", "Common to all profiles where you switch it on."))
+        }
+    }
+
+    private var backups: some View {
+        Card {
+            Heading(sign: Sign.backup, title: t("Kopie modów", "Copies of mods"))
+            Note(t("Mody i ich ustawienia, żeby wrócić do nich jednym dotknięciem. Zostaje 5 ostatnich.", "The mods and their settings, to go back to with one tap. The last 5 stay."))
+            ForEach(copies) { s in
+                let day = s.at.formatted(date: .abbreviated, time: .shortened)
+                HStack(spacing: 4) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.label).font(.outfit(15, bold: true))
+                        Text("\(day) · Minecraft \(s.version) · \(s.size >> 20) MB").font(.outfit(13)).foregroundStyle(Color.muted)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Tool(sign: Sign.undo, name: t("Przywróć kopię: \(day)", "Bring back the copy: \(day)"), color: app.look.light) { back = s }
+                    Tool(sign: Sign.delete, name: t("Usuń kopię: \(day)", "Delete the copy: \(day)")) { work { try FileManager.default.removeItem(at: s.dir) } }
+                }
+            }
+            Small(t("Zrób kopię modów", "Make a copy of the mods")) { work { try Snapshots.make(p, t("Ręcznie", "By hand")) } }
+        }
+    }
+
+    /// A copy of the profile, here or in a file.
+    @ViewBuilder private var leaving: some View {
+        Card {
+            Switch(title: t("Kopia i plik razem ze światami", "Copy and file with the worlds") + (weight > 0 ? " (\(weight >> 20) MB)" : ""), on: $withWorlds)
+        }
+        Item(sign: Sign.copy, title: t("Zrób kopię profilu", "Make a copy of the profile"), note: t("Nowy profil z tymi samymi modami i ustawieniami", "A new profile with the same mods and settings")) {
+            work {
+                _ = try Profiles.duplicate(p, worlds: withWorlds)
+                app.message = t("Kopia profilu gotowa.", "The copy is ready.")
+            }
+        }
+        Item(sign: Sign.export, title: t("Zapisz profil do pliku", "Save the profile to a file"), note: t("Dla znajomego, na drugi telefon albo do launchera na komputerze", "For a friend, another phone or the launcher on a PC")) {
+            let p = self.p, withWorlds = self.withWorlds
+            file = nil
+            work { file = try await Task.detached { try await Modpacks.save(p, worlds: withWorlds) }.value }
+        }
+        if busy { Note(t("Chwila…", "One moment…"), app.look.light) }
+        if let file {
+            ShareLink(item: file) {
+                HStack(spacing: 12) {
+                    Icon(sign: Sign.share, color: app.look.light)
+                    Text(t("Zapisz lub wyślij: \(file.lastPathComponent)", "Save or send: \(file.lastPathComponent)"))
+                    Spacer(minLength: 0)
+                }
+                .padding(16).frame(minHeight: 48).glass()
+            }
+            Note(t("Plik otworzysz w SlashClient na komputerze, Androidzie i iPhonie. Kont w nim nie ma. Są ustawienia modów, więc nie wysyłaj go obcym, jeśli jakiś mod trzyma w nich hasło.", "The file opens in SlashClient on a PC, Android and iPhone. Accounts are not in it. The mods' settings are, so do not send it to strangers if some mod keeps a password there."))
+        }
+    }
+
     private var version: some View {
         Card {
             Heading(sign: Sign.update, title: t("Zmień wersję gry", "Change the game's version"))
             Note(t("Światy i mody zostają, a mody dostaną pasujące wersje.", "Worlds and mods stay, and the mods get versions that fit."))
-            Chips(options: app.versions.map { ($0, $0) }, chosen: to) { to = $0; move = nil }
+            if !to.isEmpty { Versions(chosen: to) { to = $0; move = nil } }
             if to == p.version { Note(t("Ten profil jest teraz w tej wersji.", "This profile is in this version now.")) } else {
                 if worlds > 0 {
                     Switch(title: t("Najpierw zrób kopie światów (\(worlds))", "First make copies of the worlds (\(worlds))"), on: $keepWorlds)
@@ -272,6 +374,9 @@ struct ProfileOptions: View {
 
     private func look() {
         copies = Snapshots.list(p)
+        faster = !p.plain && !Mods.missingFaster(p).isEmpty
+        let saves = p.dir.appending(path: "saves")
+        Task { weight = await Task.detached { Storage.size(saves) }.value }
         worlds = Worlds.list(p).count
         if to.isEmpty { to = p.version }
         // the version may have changed under the chosen profile
