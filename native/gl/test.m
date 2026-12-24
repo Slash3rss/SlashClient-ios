@@ -87,12 +87,13 @@ static int old(CAMetalLayer* window) {
     TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     if (only) {  // one small piece at a time, to see which one the graphics chip gives up on
         static const char* names[] = {"", "clear", "triangles", "triangles, color array", "triangles, one color", "squares, one color", "textured triangles", "textured squares", "textured squares, alpha test", "squares, color array",
-            "textured triangles, color array", "textured with a shader", "textured with a shader, divided", "textured into a texture", "textured, the picture sent before", "textured, one pixel", "textured, color of the picture alone", "textured, no array, one place", "textured with a shader, gl_TexCoord"};
+            "textured triangles, color array", "textured with a shader", "textured with a shader, divided", "textured into a texture", "textured, the picture sent before", "textured, one pixel", "textured, color of the picture alone", "textured, no array, one place", "textured with a shader, gl_TexCoord",
+            "a list", "a list with a color array", "fog", "depth", "textured list with a color array", "squares from the middle of the memory", "a list made of corners"};
         float at[] = {0, 360, 320, 360, 320, 0, 0, 360, 320, 0, 0, 0}, four[] = {0, 360, 320, 360, 320, 0, 0, 0};
         float uv[] = {0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0}, uv4[] = {0, 1, 1, 1, 1, 0, 0, 0};
         unsigned char color[24];
         for (int i = 0; i < 24; i++) color[i] = i % 4 == 1 ? 128 : i % 4 == 2 ? 0 : 255;
-        int quads = only == 5 || only >= 7 && only <= 9, textured = only >= 6 && only != 9;
+        int quads = only == 5 || only >= 7 && only <= 9 || only == 23, textured = only >= 6 && only != 9 && only < 19 || only == 23;
         if (only == 13) {
             BindTexture(GL_TEXTURE_2D, tex[1]); TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 640, 360, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
             GenFramebuffers(1, &fbo); BindFramebuffer(GL_FRAMEBUFFER, fbo); FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[1], 0); BindTexture(GL_TEXTURE_2D, tex[0]);
@@ -107,14 +108,26 @@ static int old(CAMetalLayer* window) {
             only == 11 ? "#version 120\nuniform sampler2D t; varying vec4 uv; void main() { gl_FragColor = texture2D(t, uv.xy) * vec4(1.0, 0.5, 0.0, 1.0); }"
                        : "#version 120\nuniform sampler2D t; varying vec4 uv; void main() { gl_FragColor = texture2DProj(t, uv) * vec4(1.0, 0.5, 0.0, 1.0); }"));
         MatrixMode(0x1701); LoadIdentity(); Ortho(0, 640, 360, 0, -1, 1); MatrixMode(0x1700); LoadIdentity();
-        if (only >= 4 && only != 9 && only != 10) Color4f(1, .5f, 0, 1);
+        if (only >= 4 && only != 9 && only != 10 && only != 20 && only != 23) Color4f(1, .5f, 0, 1);
         if (only == 16) TexEnvi(0x2300, 0x2200, 0x1E01 /* REPLACE */);
         if (textured) Enable(GL_TEXTURE_2D);
         if (textured && only != 17) { TexCoordPointer(2, GL_FLOAT, 0, quads ? uv4 : uv); EnableClientState(0x8078); }
         if (only == 8) { Enable(0x0BC0); AlphaFunc(GL_GREATER, .1f); }
-        if (only == 3 || only == 9 || only == 10) { ColorPointer(4, GL_UNSIGNED_BYTE, 0, color); EnableClientState(0x8076); }
+        if (only == 3 || only == 9 || only == 10 || only == 20 || only == 23) { ColorPointer(4, GL_UNSIGNED_BYTE, 0, color); EnableClientState(0x8076); }
         VertexPointer(2, GL_FLOAT, 0, quads ? four : at); EnableClientState(0x8074);
-        if (only > 1) DrawArrays(quads ? 7 : GL_TRIANGLES, 0, quads ? 4 : 6);
+        if (only == 21) { Enable(0x0B60); Fogi(0x0B65, 0x2601); Fogf(0x0B63, 5000); Fogf(0x0B64, 6000); }
+        if (only == 22) { Enable(GL_DEPTH_TEST); DepthFunc(GL_LEQUAL); ClearDepth(1); Clear(GL_DEPTH_BUFFER_BIT); }
+        float eight[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 360, 320, 360, 320, 0, 0, 0};
+        if (only == 24) { VertexPointer(2, GL_FLOAT, 0, eight); DrawArrays(7, 4, 4); }
+        else if (only == 19 || only == 20 || only == 23 || only == 25) {
+            GLuint list = GenLists(1); NewList(list, 0x1300);
+            if (only == 25) { Begin(7); for (int i = 0; i < 4; i++) Vertex3f(four[i * 2], four[i * 2 + 1], 0); End(); } else DrawArrays(quads ? 7 : GL_TRIANGLES, 0, quads ? 4 : 6);
+            EndList();
+            GLenum wrong = GetError(); if (wrong) printf("error %x\n", wrong);
+            DisableClientState(0x8074); DisableClientState(0x8078); DisableClientState(0x8076); CallList(list);
+            wrong = GetError(); if (wrong) printf("error %x\n", wrong);
+        }
+        else if (only > 1) DrawArrays(quads ? 7 : GL_TRIANGLES, 0, quads ? 4 : 6);
         pixel(100, 100, a); pixel(500, 100, b);
         CHECK(SAME(b, 0, 0, 255) && (only == 1 ? SAME(a, 0, 0, 255) : only == 2 || only == 16 ? SAME(a, 255, 255, 255) : SAME(a, 255, 128, 0)), "only %s: %d %d %d, %d %d %d", names[only], a[0], a[1], a[2], b[0], b[1], b[2]);
         fflush(stdout); _exit(bad);

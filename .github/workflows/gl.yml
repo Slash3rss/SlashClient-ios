@@ -46,10 +46,10 @@ jobs:
           perl -e 'alarm shift; exec @ARGV' 90 ./test 10 || {
             first=
             try() { perl -e 'alarm shift; exec @ARGV' 8 ./test 0 $1 > one.log 2>&1 && ok=1 || ok=; grep -E "only|FAIL|HANG|error:" one.log | cut -c1-200 || true; }
-            for i in $(seq 1 18); do try $i; [ -z "$ok" ] && [ -z "$first" ] && first=$i; done
+            for i in $(seq 1 25); do try $i; [ -z "$ok" ] && [ -z "$first" ] && first=$i; done
             echo "== the first that fails: ${first:-none}"
             [ -n "$first" ] || exit 1
-            for i in $first 11 17 18; do
+            for i in $first 21; do
               echo "== shaders of $i"; mkdir dump$i
               ZINK_DEBUG=nir MVK_CONFIG_SHADER_DUMP_DIR=$PWD/dump$i perl -e 'alarm shift; exec @ARGV' 8 ./test 0 $i > nir$i.log 2>&1 || true
               ls dump$i; tail -n +1 dump$i/*.metal || true
