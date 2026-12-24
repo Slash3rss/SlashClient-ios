@@ -125,7 +125,9 @@ final class Core {
         request.httpMethod = r.method ?? "GET"
         request.allHTTPHeaderFields = r.headers
         request.httpBody = r.body.map { Data($0.utf8) }
-        guard let (data, answer) = try? await URLSession.shared.data(for: request) else { return (0, "") }
+        guard var (data, answer) = try? await URLSession.shared.data(for: request) else { return (0, "") }
+        // Mojang's servers share an address, and iOS a connection; one that does not serve this name says 421 and wants a new connection
+        if (answer as? HTTPURLResponse)?.statusCode == 421, let again = try? await URLSession(configuration: .ephemeral).data(for: request) { (data, answer) = again }
         return ((answer as? HTTPURLResponse)?.statusCode ?? 0, String(decoding: data, as: UTF8.self))
     }
 }

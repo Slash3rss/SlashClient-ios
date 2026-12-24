@@ -5,14 +5,23 @@ import XCTest
 
 /// The parts a computer without Xcode cannot check: core.js in iOS's own engine, and a whole download. Needs the internet.
 @MainActor
+private extension OurMod {
+    /// Our mod as a file, for the tests that need some mod.
+    static func trial() throws -> URL {
+        let jar = URL.temporaryDirectory.appending(path: "slashclient-hud-26.3.jar")
+        try write(XCTUnwrap(build("26.3")), "", to: jar, note: .temporaryDirectory.appending(path: "hud-note"))
+        return jar
+    }
+}
+
 final class AppTests: XCTestCase {
     func testCoreAnswersAndSaysProblemsInWords() async throws {
         let versions: [String] = try await Core.shared.call("versions")
         XCTAssertTrue(versions.contains("26.3"))
         do {
-            let _: Plan = try await Core.shared.call("plan", "1.8.9")
-            XCTFail("1.8.9 has no plan")
-        } catch { XCTAssertTrue(error.localizedDescription.contains("1.8.9")) }
+            let _: Plan = try await Core.shared.call("plan", "0.9")
+            XCTFail("0.9 has no plan")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("0.9")) }
     }
 
     /// Only a real phone can say whether iOS allows it; here: the code itself is right, and without StikDebug the app stays open.
@@ -147,7 +156,8 @@ final class AppTests: XCTestCase {
                 let jar = Profiles.root.appending(path: "\(loader)-\(name).jar")
                 try OurMod.write((name, build), loader, to: jar, note: Profiles.root.appending(path: "note/\(loader)-\(name)"))
                 let zip = try XCTUnwrap(Zip(jar))
-                XCTAssertEqual(zip.names.first, "META-INF/MANIFEST.MF")
+                // a file's name comes 30 bytes after its start
+                XCTAssertEqual(try Data(contentsOf: jar).dropFirst(30).prefix(20), Data("META-INF/MANIFEST.MF".utf8))
                 XCTAssertEqual(zip.names.count, build.parts.count)
                 XCTAssertTrue(zip.names.contains(loader == "fabric" ? "fabric.mod.json" : "META-INF/\(loader == "neoforge" ? "neoforge." : "")mods.toml") || zip.names.contains("META-INF/mods.toml"))
             }
@@ -350,7 +360,7 @@ final class AppTests: XCTestCase {
         for font in ["FontAwesome7Free-Solid", "FontAwesome7Brands-Regular"] { XCTAssertNotNil(UIFont(name: font, size: 12), font) }
 
         let versions: [String] = try await Core.shared.call("versions")
-        XCTAssertTrue(["26.4-pre-3", "26.2", "1.21.4", "25w14a", "1.0"].allSatisfy(versions.contains))
+        XCTAssertTrue(["26.4-pre-3", "26.2", "1.21.4", "25w41a", "1.0"].allSatisfy(versions.contains))
         XCTAssertTrue(["26.3", "26.4", "26.4.1", "26.2", "1.21.4", "1.20.1"].allSatisfy(Install.modded) && !["26.4-pre-3", "1.19.4"].contains(where: Install.modded))
         XCTAssertTrue(Versions.snapshot("26.4-pre-3") && !Versions.snapshot("26.4.1"))
         let plain: Plan = try await Core.shared.call("plan", "26.4-pre-3", Profile.vanilla)
@@ -556,7 +566,7 @@ final class AppTests: XCTestCase {
     func testMods() async throws {
         let p = Profile(dir: .temporaryDirectory.appending(path: UUID().uuidString), version: "26.3", name: "Test")
         defer { try? FileManager.default.removeItem(at: p.dir) }
-        let hud = Bundle.main.url(forResource: "slashclient-hud-26.3", withExtension: "jar")!
+        let hud = try OurMod.trial()
         XCTAssertEqual(Mods.describe(hud, .mods, "x")?.name.isEmpty, false)
         XCTAssertThrowsError(try Mods.add(p, .mods, hud))
         XCTAssertThrowsError(try Mods.add(p, .shaders, hud))
@@ -620,7 +630,8 @@ final class AppTests: XCTestCase {
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: made.dir.appending(path: "mods").path).contains { $0.hasPrefix("fabric-api-") })
         XCTAssertFalse(FileManager.default.fileExists(atPath: Profiles.stage.path))
         // no pack at all: nothing changes
-        await XCTAssertThrowsErrorAsync(try await Modpacks.install(Bundle.main.url(forResource: "slashclient-hud-26.3", withExtension: "jar")!) { _ in })
+        let hud = try OurMod.trial()
+        await XCTAssertThrowsErrorAsync(try await Modpacks.install(hud) { _ in })
         XCTAssertEqual(Profiles.all(), [made])
     }
 
@@ -828,7 +839,7 @@ final class AppTests: XCTestCase {
         let broken = p.dir.appending(path: "zly.zip")
         try bad.write(to: broken)
         XCTAssertThrowsError(try Worlds.add(p, broken))
-        XCTAssertThrowsError(try Worlds.add(p, Bundle.main.url(forResource: "slashclient-hud-26.3", withExtension: "jar")!))
+        XCTAssertThrowsError(try Worlds.add(p, OurMod.trial()))
         XCTAssertEqual(Worlds.list(p).count, 3)
         XCTAssertFalse(files.fileExists(atPath: p.dir.appending(path: "world.part").path))
         XCTAssertEqual(try Worlds.add(p, Worlds.export(world)), "Świat Zażółć (3)")
