@@ -88,6 +88,8 @@ enum Game {
         return check + [
             // boot/pl/slashclient/boot/Main.java runs first and then this
             "-Dslash.main=" + launch.main,
+            // our mod: there is no mouse wheel here
+            "-Dslashclient.touch=true",
             "-Djava.class.path=" + classes.joined(separator: ":"),
             "-Xmx\(Settings.memory)m",
             "-XX:StackShadowPages=32",
