@@ -67,7 +67,7 @@ enum Modpacks {
         let own = Zip(file)?.read(ours).map(Json.of) ?? [:], bare = own["hud"] as? Bool == false, noHud = pack.loader.isEmpty && bare
         var made = try Profiles.adopt(pack.name, pack.version, noHud ? Profile.noHud : pack.loader, block: Profiles.blockOf(own.text("icon")))
         made.loaderVersion = pack.loaderVersion
-        made.bare = bare && !noHud
+        made.bare = bare && !noHud && !made.plain
         made.java = travelling(String(own.text("jvmArgs").prefix(2000)))
         return try Profiles.save(made)
     }

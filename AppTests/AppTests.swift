@@ -350,7 +350,7 @@ final class AppTests: XCTestCase {
         for one in [copy, neo, try Profiles.save(p)] {
             let file = try await Modpacks.save(one, worlds: false), back = try await Modpacks.install(file) { _ in }
             XCTAssertEqual([back.loader, back.iconName, back.version], [one.loader, "block:diamond-ore", "26.3"])
-            XCTAssertEqual(["\(back.bare)", back.java], ["\(one.bare)", one.loader == "neoforge" ? "-Dslash.a=1" : ""])
+            XCTAssertEqual(["\(back.bare)", back.java], ["\(one.bare)", one.loader == "neoforge" ? "-Dslash.a=1 -Xss2m" : ""])
             XCTAssertEqual(back.loaderVersion.isEmpty, one.loader != "neoforge")
         }
         // a picture of the player's own wins, and a block puts it among the others
