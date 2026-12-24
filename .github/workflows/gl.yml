@@ -45,10 +45,11 @@ jobs:
           # after the graphics chip gives up the test would wait forever; then once more, with what Metal has to say about it
           perl -e 'alarm shift; exec @ARGV' 90 ./test 10 || {
             first=
-            try() { perl -e 'alarm shift; exec @ARGV' 8 ./test 0 $1 > one.log 2>&1 && ok=1 || ok=; grep -E "only|FAIL|HANG|error:" one.log | cut -c1-200 || true; }
-            for i in $(seq 1 25); do try $i; [ -z "$ok" ] && [ -z "$first" ] && first=$i; done
+            try() { perl -e 'alarm shift; exec @ARGV' 8 ./test 0 $1 > one.log 2>&1 && ok=1 || ok=; grep -E "only|FAIL|HANG|error|corners|numbers" one.log | cut -c1-200 || true; }
+            for i in $(seq 1 30); do try $i; [ -z "$ok" ] && [ -z "$first" ] && first=$i; done
             echo "== the first that fails: ${first:-none}"
             [ -n "$first" ] || exit 1
+            for with in ZINK_DEBUG=noreorder ZINK_DEBUG=compact MVK_CONFIG_USE_MTLHEAP=0 MVK_CONFIG_PREFILL_METAL_COMMAND_BUFFERS=0 MESA_NO_THREAD=1 mesa_glthread=false; do echo "== $with"; (export "$with"; try $first); done
             for i in $first 21; do
               echo "== shaders of $i"; mkdir dump$i
               ZINK_DEBUG=nir MVK_CONFIG_SHADER_DUMP_DIR=$PWD/dump$i perl -e 'alarm shift; exec @ARGV' 8 ./test 0 $i > nir$i.log 2>&1 || true

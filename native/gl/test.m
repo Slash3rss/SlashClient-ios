@@ -88,7 +88,8 @@ static int old(CAMetalLayer* window) {
     if (only) {  // one small piece at a time, to see which one the graphics chip gives up on
         static const char* names[] = {"", "clear", "triangles", "triangles, color array", "triangles, one color", "squares, one color", "textured triangles", "textured squares", "textured squares, alpha test", "squares, color array",
             "textured triangles, color array", "textured with a shader", "textured with a shader, divided", "textured into a texture", "textured, the picture sent before", "textured, one pixel", "textured, color of the picture alone", "textured, no array, one place", "textured with a shader, gl_TexCoord",
-            "a list", "a list with a color array", "fog", "depth", "textured list with a color array", "squares from the middle of the memory", "a list made of corners"};
+            "a list", "a list with a color array", "fog", "depth", "textured list with a color array", "squares from the middle of the memory", "a list made of corners",
+            "big numbers, written later", "one memory for both, written later", "one memory for both, written at once", "small numbers, written later", "one memory for both, with a wait"};
         float at[] = {0, 360, 320, 360, 320, 0, 0, 360, 320, 0, 0, 0}, four[] = {0, 360, 320, 360, 320, 0, 0, 0};
         float uv[] = {0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0}, uv4[] = {0, 1, 1, 1, 1, 0, 0, 0};
         unsigned char color[24];
@@ -126,6 +127,24 @@ static int old(CAMetalLayer* window) {
             GLenum wrong = GetError(); if (wrong) printf("error %x\n", wrong);
             DisableClientState(0x8074); DisableClientState(0x8078); DisableClientState(0x8076); CallList(list);
             wrong = GetError(); if (wrong) printf("error %x\n", wrong);
+        }
+        else if (only >= 26) {  // how a list is kept: corners and their numbers in graphics memory
+            GLuint made[2]; GenBuffers(2, made);
+            int one = only == 27 || only == 28 || only == 30, small = only == 29; long numbers = one ? sizeof at : 0;
+            unsigned int big[6] = {0, 1, 2, 3, 4, 5}; unsigned short little[6] = {0, 1, 2, 3, 4, 5};
+            const void* from = small ? (void*)little : big; int size = small ? 12 : 24;
+            char whole[sizeof at + sizeof big]; memcpy(whole, at, sizeof at); memcpy(whole + sizeof at, big, sizeof big);
+            BindBuffer(GL_ARRAY_BUFFER, made[0]); BufferData(GL_ARRAY_BUFFER, 1 << 20, NULL, GL_STATIC_DRAW);
+            if (only == 28) BufferData(GL_ARRAY_BUFFER, sizeof whole, whole, GL_STATIC_DRAW); else BufferSubData(GL_ARRAY_BUFFER, 0, sizeof at, at);
+            BindBuffer(GL_ELEMENT_ARRAY_BUFFER, made[!one]);
+            if (!one) BufferData(GL_ELEMENT_ARRAY_BUFFER, 1 << 20, NULL, GL_STATIC_DRAW);
+            if (only != 28) BufferSubData(GL_ELEMENT_ARRAY_BUFFER, numbers, size, from);
+            if (only == 30) Finish();
+            VertexPointer(2, GL_FLOAT, 0, NULL);
+            DrawElementsBaseVertex(GL_TRIANGLES, 6, small ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT, (void*)numbers, 0);
+            Finish();
+            float* f = MapBufferRange(GL_ARRAY_BUFFER, 0, sizeof at, GL_MAP_READ_BIT); if (f) printf("corners %g %g %g %g %g %g\n", f[0], f[1], f[2], f[3], f[4], f[5]); UnmapBuffer(GL_ARRAY_BUFFER);
+            unsigned int* n = MapBufferRange(GL_ELEMENT_ARRAY_BUFFER, numbers, size, GL_MAP_READ_BIT); if (n) printf("numbers %x %x %x\n", n[0], n[1], n[2]); UnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
         }
         else if (only > 1) DrawArrays(quads ? 7 : GL_TRIANGLES, 0, quads ? 4 : 6);
         pixel(100, 100, a); pixel(500, 100, b);
