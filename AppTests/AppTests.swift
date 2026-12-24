@@ -388,6 +388,53 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(Profiles.all(), [made])
     }
 
+    /// Another version of a pack in the same profile: what is the player's stays, and a broken one changes nothing.
+    func testModpackUpdate() async throws {
+        let kept = Profiles.root, files = FileManager.default
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        try files.createDirectory(at: Profiles.root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: Profiles.root); Profiles.root = kept }
+        func zip(_ name: String, _ parts: [(String, Data)]) throws -> URL {
+            let to = Profiles.root.appending(path: name), zip = try ZipWriter(to)
+            for (path, data) in parts { try zip.put(path, data) }
+            try zip.close()
+            return to
+        }
+        func mod(_ id: String, _ version: String, needs: String = "java") throws -> Data {
+            let about = "{\"id\": \"\(id)\", \"name\": \"\(id)\", \"version\": \"\(version)\", \"depends\": {\"\(needs)\": \"*\"}}"
+            return try Data(contentsOf: zip("mod.jar", [("fabric.mod.json", Data(about.utf8))]))
+        }
+        let index = Data("{\"name\": \"Paczka\", \"dependencies\": {\"minecraft\": \"26.3\", \"fabric-loader\": \"0.20.1\"}, \"files\": []}".utf8)
+        let old = try zip("old.mrpack", [("modrinth.index.json", index), ("overrides/mods/a-1.jar", mod("a", "1")), ("overrides/mods/b-1.jar", mod("b", "1", needs: "a")), ("overrides/mods/gone.jar", mod("gone", "1")), ("overrides/config/a.json", Data("1".utf8)), ("overrides/options.txt", Data("fov:0\n".utf8))])
+        let new = try zip("new.mrpack", [("modrinth.index.json", index), ("overrides/mods/a-2.jar", mod("a", "2")), ("overrides/mods/b-2.jar", mod("b", "2", needs: "a")), ("overrides/config/a.json", Data("2".utf8)), ("overrides/options.txt", Data("fov:0\n".utf8)), ("overrides/modpack.json", Data("x".utf8))])
+        let from = { (id: String) in PackOrigin(project: "p", title: "Paczka", id: id, number: id, at: id, files: []) }
+        let p = try await Modpacks.install(old, from("1")) { _ in }
+        XCTAssertEqual(Modpacks.origin(p)?.files, ["mods/a-1.jar", "mods/b-1.jar", "mods/gone.jar"])
+        let mods = Mods.list(p, .mods)
+        XCTAssertEqual(Mods.dependent(mods, mods.filter { $0.mod == "a" }).map(\.mod), ["b"])
+        // what the player did since
+        try Mods.turn(mods.first { $0.mod == "b" }!, false)
+        try mod("own", "1").write(to: p.dir.appending(path: "mods/own.jar"))
+        try "fov:1\n".write(to: p.dir.appending(path: "options.txt"), atomically: true, encoding: .utf8)
+        // one that cannot be read changes nothing
+        await XCTAssertThrowsErrorAsync(try await Modpacks.update(p, Profiles.root.appending(path: "mod.jar"), from("x")) { _ in })
+        XCTAssertEqual(Mods.list(p, .mods).count, 4)
+        let now = try await Modpacks.update(p, new, from("2")) { _ in }
+        XCTAssertEqual(Mods.list(now, .mods).map { "\($0.id) \($0.on)" }, ["a-2.jar true", "b-2.jar false", "own.jar true"])
+        XCTAssertEqual(try String(contentsOf: now.dir.appending(path: "config/a.json"), encoding: .utf8), "2")
+        XCTAssertEqual(try String(contentsOf: now.dir.appending(path: "options.txt"), encoding: .utf8), "fov:1\n")
+        XCTAssertEqual(Modpacks.origin(now)?.id, "2")
+        XCTAssertEqual(Snapshots.list(now).count, 1)
+        // a file the player got alone
+        let data = try mod("reka", "1"), file = Profiles.root.appending(path: "Pobrany (1).jar")
+        try data.write(to: file)
+        try Hands.save(now, [Hand(project: "cf:7", title: "Reka", name: "reka.jar", page: "", folder: "mods", sha1: Install.sha1(file))])
+        XCTAssertEqual(try Mods.byHand(now, [old]), 0)
+        XCTAssertEqual(try Mods.byHand(now, [file]), 1)
+        XCTAssertTrue(Hands.of(now).isEmpty)
+        XCTAssertTrue(Mods.projects(now).contains("cf:7"))
+    }
+
     func testProfileToAFile() async throws {
         let kept = Profiles.root, files = FileManager.default
         Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)

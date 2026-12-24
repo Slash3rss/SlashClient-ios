@@ -232,20 +232,23 @@ final class Launcher {
     }
 
     /// A modpack becomes a new profile, which is then the chosen one.
-    func unpack(icon: String = "", _ get: @escaping () async throws -> URL) async {
+    func unpack(icon: String = "", _ get: @escaping () async throws -> URL) async { await unpackFrom(icon: icon) { (try await get(), nil) } }
+
+    /// The same with what the site says about the pack, so it can be updated later.
+    func unpackFrom(icon: String = "", _ get: @escaping () async throws -> (URL, PackOrigin?)) async {
         guard progress == nil, !starting else { return }
         progress = 0
         UIApplication.shared.isIdleTimerDisabled = true
         await attempt {
-            let file = try await get()
+            let (file, from) = try await get()
             defer { try? FileManager.default.removeItem(at: file) }
-            let made = try await Modpacks.install(file) { self.progress = $0 }
+            let made = try await Modpacks.install(file, from) { self.progress = $0 }
             // the pack works without its picture
             if let url = URL(string: icon), let (picture, _) = try? await URLSession.shared.data(from: url) { try? Profiles.setIcon(made, picture) }
             Profiles.choose(made)
             profile = made
             screen = .home
-            message = t("Paczka jest w nowym profilu „\(made.name)”. Dotknij GRAJ.", "The modpack is in a new profile, “\(made.name)”. Tap PLAY.")
+            message = t("Paczka jest w nowym profilu „\(made.name)”. Dotknij GRAJ.", "The modpack is in a new profile, “\(made.name)”. Tap PLAY.") + (Hands.of(made).isEmpty ? "" : Hands.waiting)
         }
         UIApplication.shared.isIdleTimerDisabled = false
         progress = nil

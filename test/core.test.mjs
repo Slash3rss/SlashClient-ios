@@ -221,7 +221,7 @@ test('pack: what to download, and why a pack cannot be used', async () => {
   const one = (path, url, more) => ({ path, downloads: ['http://x/a', url], hashes: { sha1 }, fileSize: 5, ...more });
   const index = (more) => JSON.stringify({ name: ' Paczka ', dependencies: { minecraft: '26.3', 'fabric-loader': '0.20.1' }, files: [], ...more });
   assert.deepEqual(await core('pack', index({ files: [one('mods\\a.jar', cdn + 'AbC/versions/1/a.jar'), one('mods/api.jar', cdn + 'P7dR8mSH/versions/1/b.jar'), one('mods/s.jar', 'https://x/s', { env: { client: 'unsupported' } }), one('config/c', 'https://x/c'), one('profile.json', 'https://x/p')] })),
-    { version: '26.3', name: 'Paczka', files: [{ path: 'mods/a.jar', url: cdn + 'AbC/versions/1/a.jar', sha1: 'a'.repeat(40), project: 'AbC', size: 5 }, { path: 'config/c', url: 'https://x/c', sha1: 'a'.repeat(40), project: '', size: 5 }] });
+    { version: '26.3', name: 'Paczka', files: [{ path: 'mods/a.jar', url: cdn + 'AbC/versions/1/a.jar', sha1: 'a'.repeat(40), project: 'AbC', size: 5 }, { path: 'config/c', url: 'https://x/c', sha1: 'a'.repeat(40), project: '', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
   await assert.rejects(core('pack', index({ files: [one('../a', 'https://x/a')] })), /bad file/);
   await assert.rejects(core('pack', 'x'), /To nie jest paczka/);
   await assert.rejects(core('pack', index({ dependencies: { minecraft: '1.21.1', 'fabric-loader': '1' } })), /dla Minecrafta 1\.21\.1/);
@@ -234,8 +234,38 @@ test('a saved profile: links to what Modrinth has, and it opens again', async ()
   const core = load(({ body }) => (assert.deepEqual(JSON.parse(body).hashes, [a, b]), { body: { [a]: { files: [{ url, hashes: { sha1: a } }] } } }));
   const { linked, index } = await core('savedPack', 'Mój', '26.3', files);
   assert.deepEqual(linked, ['mods/a.jar']);
-  assert.deepEqual(await core('pack', index), { version: '26.3', name: 'Mój', files: [{ path: 'mods/a.jar', url, sha1: a, project: 'AbC', size: 5 }] });
+  assert.deepEqual(await core('pack', index), { version: '26.3', name: 'Mój', files: [{ path: 'mods/a.jar', url, sha1: a, project: 'AbC', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
   assert.deepEqual((await load(() => ({ status: 500 }))('savedPack', 'x', '26.3', files)).linked, []);
+});
+
+test('CurseForge: files as Modrinth has them, those to get by hand, a pack, and its newer versions', async () => {
+  const file = (id, modId, more) => ({ id, modId, fileName: `m${modId}.jar`, displayName: `v${id}`, releaseType: 1, fileDate: `2026-01-0${id}`, gameVersions: ['26.3', 'Fabric'], hashes: [{ algo: 1, value: 'A'.repeat(39) + id }], downloadUrl: `https://f/${id}`, fileLength: 5, dependencies: [], ...more });
+  const mods = { 1: { id: 1, name: 'One', slug: 'one', classId: 6, summary: 's', logo: { thumbnailUrl: 'https://evil/x.png' }, downloadCount: 2.5 }, 2: { id: 2, name: 'Two', slug: 'two', classId: 6 }, 3: { id: 3, name: 'Tex', slug: 'tex', classId: 12 } };
+  const files = [file(1, 1, { dependencies: [{ modId: 2, relationType: 3 }, { modId: 306612, relationType: 3 }, { modId: 9, relationType: 2 }] }), file(2, 2, { downloadUrl: null }), file(3, 3), file(4, 1, { releaseType: 2 }), file(5, 1)];
+  const run = load(({ url, body }) => {
+    const path = url.split('/v1/curseforge')[1], b = body && JSON.parse(body), one = /^\/mods\/(\d+)(\/files)?/.exec(path ?? '');
+    if (path === '/mods/files') return { body: { data: files.filter((f) => b.fileIds.includes(f.id)) } };
+    if (path === '/mods') return { body: { data: b.modIds.map((i) => mods[i]) } };
+    if (path?.startsWith('/mods/search')) return { body: { data: [mods[1], { id: 306612, name: 'Fabric API' }] } };
+    if (one) return { body: { data: one[2] ? files.filter((f) => f.modId === Number(one[1])) : mods[one[1]] } };
+    return { body: {} }; // Modrinth knows none
+  });
+  assert.deepEqual(await run('search', 'x', 'mods', '26.3', '0', 'curse'), [{ project: 'cf:1', title: 'One', text: 's', icon: '', downloads: 3 }]);
+  const got = await run('pick', 'cf:1', 'mods', '26.3', '[]', '1');
+  assert.deepEqual(got.map((f) => [f.project, f.url]), [['cf:1', 'https://f/1'], ['cf:2', '']]);
+  assert.equal(got[1].page, 'https://www.curseforge.com/minecraft/mc-mods/two/download/2');
+  const h = 'a'.repeat(39);
+  assert.deepEqual((await run('updates', `["${h}1"]`, 'mods', '26.3', `{"${h}1":"cf:1"}`)).map((f) => [f.build, f.replaces]), [['5', `${h}1`]]);
+  const moved = await run('move', `["${h}1","${h}2","x"]`, '26.3', `{"${h}1":"cf:1","${h}2":"cf:2"}`);
+  assert.deepEqual([moved.fine, moved.unknown], [[`${h}1`, `${h}2`], ['x']]);
+  const manifest = (more) => JSON.stringify({ manifestType: 'minecraftModpack', name: 'P', overrides: 'o', minecraft: { version: '26.3', modLoaders: [{ id: 'fabric-0.20.1', primary: true }] }, files: [1, 2, 3].map((i) => ({ projectID: i, fileID: i, required: true })), ...more });
+  const p = await run('pack', manifest());
+  assert.deepEqual([p.files.map((f) => f.path), p.hands.map((x) => `${x.folder}/${x.name}`), p.parts], [['mods/m1.jar', 'resourcepacks/m3.jar'], ['mods/m2.jar'], ['o/']]);
+  await assert.rejects(run('pack', manifest({ files: [{ projectID: 1, fileID: 99 }] })), /nie zna już pliku/);
+  await assert.rejects(run('pack', manifest({ minecraft: { version: '1.20.1', modLoaders: [] } })), /dla Minecrafta 1\.20\.1/);
+  assert.deepEqual((await run('packUpdates', 'cf:1', '1', '2026-01-01', '26.3')).map((v) => v.id), ['5']);
+  assert.deepEqual(await run('packUpdates', 'cf:1', '5', '2026-01-05', '26.3'), []);
+  await assert.rejects(load(() => ({ status: 503 }))('search', '', 'mods', '26.3', '0', 'curse'), /CurseForge jest teraz niedostępny/);
 });
 
 test('servers: only real addresses, and a page with averages', async () => {

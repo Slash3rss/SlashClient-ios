@@ -10,7 +10,7 @@ struct Snapshot: Identifiable, Equatable {
 /// The same folders as in the launcher for Android.
 enum Snapshots {
     static let folder = "snapshots"
-    private static let most = 5, parts = ["mods", "config", "defaultconfigs", "kubejs", "scripts", "modrinth.json"]
+    private static let most = 5, parts = ["mods", "config", "defaultconfigs", "kubejs", "scripts", "modrinth.json", Modpacks.file, Hands.file]
     private static let files = FileManager.default
 
     static func list(_ p: Profile) -> [Snapshot] {
@@ -81,7 +81,7 @@ struct Move {
     static func check(_ p: Profile, _ to: String) async throws -> Move {
         let files = try Dictionary(Mods.list(p, .mods).map { (try Install.sha1($0.file), $0) }) { a, _ in a }
         guard !files.isEmpty else { return Move(to: to, ready: [], fine: 0, missing: [], unknown: []) }
-        let a: Answer = try await Core.shared.call("move", String(decoding: JSONEncoder().encode(Array(files.keys)), as: UTF8.self), to)
+        let a: Answer = try await Core.shared.call("move", String(decoding: JSONEncoder().encode(Array(files.keys)), as: UTF8.self), to, Mods.curse(p, .mods, files))
         return Move(to: to, ready: a.ready.compactMap { e in files[e.replaces ?? ""].map { (old: $0, new: e) } }, fine: a.fine.count, missing: a.missing.compactMap { files[$0] }, unknown: a.unknown.compactMap { files[$0] })
     }
 
@@ -168,6 +168,7 @@ struct ProfileOptions: View {
 
     var body: some View {
         Page(title: p.name, back: { app.screen = .profiles }) {
+            PackCard(p: $p)
             Card {
                 let own = app.accounts.all.first { $0.uuid == p.account }, chosen = t("Wybrane w launcherze", "The one chosen in the launcher")
                 Heading(sign: Sign.user, title: t("Konto w tym profilu", "Account in this profile"))
@@ -258,7 +259,7 @@ struct ProfileOptions: View {
             t("Mody, które dostaną nową wersję: \(m.ready.count)", "Mods that get a new version: \(m.ready.count)"),
             m.fine > 0 ? t("Pasują już teraz: \(m.fine)", "Already fit: \(m.fine)") : "",
             m.missing.isEmpty ? "" : t("Nie mają jeszcze wersji i zostaną wyłączone: ", "Have no version yet and will be switched off: ") + names(m.missing),
-            m.unknown.isEmpty ? "" : t("Nie ma ich na Modrinth, więc też zostaną wyłączone: ", "Not on Modrinth, so they will be switched off too: ") + names(m.unknown),
+            m.unknown.isEmpty ? "" : t("Launcher ich nie zna, więc też zostaną wyłączone: ", "The launcher does not know them, so they will be switched off too: ") + names(m.unknown),
         ]
         return Note(lines.filter { !$0.isEmpty }.joined(separator: "\n"))
     }

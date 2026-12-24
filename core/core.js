@@ -283,7 +283,8 @@ var core = (() => {
   // a modpack brings its own version of the game, so any that runs here will do
   const games = (kind, version) => (kind === 'modpacks' ? Object.keys(VERSIONS) : [version]);
 
-  async function search(query, kind, version, offset) {
+  async function search(query, kind, version, offset, site = '') {
+    if (site === 'curse') return curseSearch(query, kind, version, offset);
     const [type, loader] = KINDS[kind], facets = [[`project_type:${type}`], games(kind, version).map((g) => `versions:${g}`)];
     if (kind === 'mods' || kind === 'modpacks') facets.push([`categories:${loader}`]);
     const { hits } = await modrinth(`/search?query=${encodeURIComponent(query)}&facets=${asked(facets)}&limit=20&offset=${Number(offset)}&index=${query.trim() ? 'relevance' : 'downloads'}`);
@@ -292,20 +293,26 @@ var core = (() => {
 
   /** The main file of a version, as the app downloads it. */
   function extra(v, kind) {
-    const end = KINDS[kind][2], files = v.files.filter((f) => f.filename.endsWith(end)), f = files.find((f) => f.primary) ?? files[0];
+    const about = { project: v.project_id, build: v.id, number: v.version_number, at: v.date_published ?? '' };
+    // its author lets players take it only from CurseForge's page
+    if (byHand(v)) return { ...about, name: v.name, url: '', sha1: v.sha1 };
+    // a modpack from CurseForge is a .zip
+    const end = kind === 'modpacks' && isCurse(v.project_id) ? '.zip' : KINDS[kind][2], files = v.files.filter((f) => f.filename.endsWith(end)), f = files.find((f) => f.primary) ?? files[0];
     if (!f) throw new Problem(t(`Ta wersja nie ma pliku ${end}.`, `This version has no ${end} file.`));
     if (!f.url.startsWith('https://') || !/^[0-9a-f]{40}$/.test(f.hashes.sha1)) throw new Error(`bad file ${f.filename}`);
-    return { project: v.project_id, name: f.filename, url: f.url, sha1: f.hashes.sha1 };
+    return { ...about, name: f.filename, url: f.url, sha1: f.hashes.sha1 };
   }
 
   /** Every version of a project that works here, the newest first. */
   function builds(project, kind, version) {
+    if (isCurse(project)) return curseBuilds(project, kind, games(kind, version));
     if (!/^[\w-]+$/.test(project)) throw new Error(`bad project ${project}`);
     return modrinth(`/project/${project}/version?game_versions=${asked(games(kind, version))}&loaders=${asked([KINDS[kind][1]])}`);
   }
 
-  const versionsOf = async (project, kind, version) => (await builds(project, kind, version)).map((v) =>
-    ({ id: v.id, name: v.version_number, type: v.version_type ?? 'release', date: (v.date_published ?? '').slice(0, 10), games: v.game_versions.filter((g) => games(kind, version).includes(g)) }));
+  const versionsOf = async (project, kind, version) => (await builds(project, kind, version)).map((v) => shown(v, games(kind, version)));
+  // as a second argument of map() the place in the list comes here too
+  const shown = (v, only) => ({ id: v.id, name: v.version_number, type: v.version_type ?? 'release', date: (v.date_published ?? '').slice(0, 10), games: v.game_versions.filter((g) => (Array.isArray(only) ? only : Object.keys(VERSIONS)).includes(g)) });
 
   /** Authors also update their packs for older games, so the newest file is not always for the newest game; and a finished one goes before a beta. */
   function newest(all, kind, version) {
@@ -320,7 +327,7 @@ var core = (() => {
 
   /** The newest fitting file of a project (or its version `chosen` by the player) and of every mod it needs, except those in `have` (JSON): the player has them. */
   async function pick(project, kind, version, have, chosen = '') {
-    const done = new Set([FABRIC_API, ...JSON.parse(have)]), queue = [project], out = [];
+    const done = new Set([FABRIC_API, CURSE_FABRIC_API, ...JSON.parse(have)]), queue = [project], out = [];
     done.delete(project);
     while (queue.length) {
       const id = queue.shift();
@@ -328,14 +335,14 @@ var core = (() => {
       done.add(id);
       const all = await builds(id, kind, version), v = id === project && chosen ? all.find((one) => one.id === chosen) : newest(all, kind, version);
       if (!v) throw new Problem(t(`Potrzebny plik nie ma wersji dla Minecrafta ${games(kind, version).join(', ')}.`, `A file this needs has no version for Minecraft ${games(kind, version).join(', ')}.`));
-      out.push(extra(v, kind));
+      out.push(byHand(v) ? await curseHand(v, kind) : extra(v, kind));
       if (kind === 'mods') queue.push(...v.dependencies.filter((d) => d.dependency_type === 'required' && d.project_id).map((d) => d.project_id));
     }
     return out;
   }
 
   /** Newer versions of the files with these hashes (JSON); `replaces` says of which. */
-  async function updates(hashes, kind, version) {
+  async function updates(hashes, kind, version, from = '{}') {
     const all = JSON.parse(hashes), now = await modrinth('/version_files', { hashes: all, algorithm: 'sha1' }), out = [];
     // a finished release is never "updated" to a beta: each file gets only versions at least as finished as it is
     const steps = ['release', 'beta', 'alpha'];
@@ -345,11 +352,115 @@ var core = (() => {
       const fresh = await modrinth('/version_files/update', { hashes: these, algorithm: 'sha1', loaders: [KINDS[kind][1]], game_versions: [version], version_types: steps.slice(0, i + 1) });
       for (const h of these) if (fresh[h] && fresh[h].id !== now[h].id) out.push({ ...extra(fresh[h], kind), replaces: h });
     }
+    // those Modrinth does not know, which came from CurseForge: `from` is hash -> project there
+    for (const [h, project] of Object.entries(JSON.parse(from))) {
+      if (now[h]) continue;
+      const list = await builds(project, kind, version), at = list.findIndex((v) => v.sha1 === h), step = at < 0 ? 0 : steps.indexOf(list[at].version_type);
+      // one so old that it is not among them gets the newest release
+      const v = (at < 0 ? list : list.slice(0, at)).find((one) => steps.indexOf(one.version_type) <= step && !byHand(one));
+      if (v) out.push({ ...extra(v, kind), replaces: h });
+    }
     return out;
   }
 
+  // ---- CurseForge, through our server, which keeps the key it needs. What it says is turned into what Modrinth would say.
+
+  const CURSE = 'https://slashclient.pl/v1/curseforge', CURSE_FABRIC_API = 'cf:306612', PAGES = 'https://www.curseforge.com/';
+  // its sections, with their names in its addresses
+  const SECTIONS = { mods: 6, packs: 12, shaders: 6552, modpacks: 4471, datapacks: 6945 }, NAMED = { 6: 'mc-mods', 12: 'texture-packs', 6552: 'shaders', 4471: 'modpacks', 6945: 'data-packs' };
+  const isCurse = (project) => project.startsWith('cf:'), byHand = (v) => isCurse(v.project_id) && !v.files.length;
+
+  async function curse(path, body) {
+    const answer = await (body ? post(CURSE + path, body) : json({ url: CURSE + path }));
+    if (answer.status === 503 || answer.status === 404 && path.startsWith('/mods/search')) throw new Problem(t('CurseForge jest teraz niedostępny w SlashClient. Modrinth działa normalnie.', 'CurseForge is not available in SlashClient now. Modrinth works as usual.'));
+    if (answer.status === 429) throw new Problem(t('Za dużo pytań do CurseForge naraz. Spróbuj za minutę.', 'Too many questions to CurseForge at once. Try again in a minute.'));
+    if (answer.status !== 200) throw new Problem(t(`CurseForge nie odpowiada (${answer.status}). Spróbuj za chwilę.`, `CurseForge does not answer (${answer.status}). Try again in a moment.`));
+    return answer.body.data;
+  }
+
+  /** Many at once, in portions the server takes. */
+  async function curseBulk(path, name, ids) {
+    const all = [...new Set(ids)], out = [];
+    for (let i = 0; i < all.length; i += 500) out.push(...await curse(path, { [name]: all.slice(i, i + 500) }));
+    return out;
+  }
+
+  /** `slug` asks for the one project with this name in its address. */
+  async function curseSearch(query, kind, version, offset, slug = '') {
+    const q = query.trim(), one = games(kind, version);
+    const found = await curse(`/mods/search?classId=${SECTIONS[kind]}&sortField=${q ? 2 : 6}&sortOrder=desc&pageSize=20&index=${Number(offset)}${q ? `&searchFilter=${encodeURIComponent(q.slice(0, 100))}` : ''}`
+      + `${one.length === 1 ? `&gameVersion=${encodeURIComponent(one[0])}` : ''}${kind === 'mods' ? '&modLoaderType=4' : ''}${slug ? `&slug=${encodeURIComponent(slug)}` : ''}`);
+    return found.map((m) => {
+      const icon = m.logo?.thumbnailUrl || m.logo?.url || '';
+      return { project: `cf:${m.id}`, title: m.name, text: m.summary ?? '', icon: icon.startsWith('https://media.forgecdn.net/') ? icon : '', downloads: Math.round(m.downloadCount ?? 0) };
+    }).filter((f) => f.project !== CURSE_FABRIC_API);
+  }
+
+  /** A file as Modrinth describes a version; one without an address has no files. */
+  function curseBuild(f) {
+    const sha1 = String((f.hashes ?? []).find((h) => h.algo === 1)?.value ?? '').toLowerCase(), url = f.downloadUrl ?? '', name = f.fileName.split(/[\\/]/).pop();
+    return {
+      id: String(f.id), project_id: `cf:${f.modId}`, version_number: f.displayName || name, version_type: ['', 'release', 'beta', 'alpha'][f.releaseType] || 'release', date_published: f.fileDate ?? '',
+      // games and loaders are in one list there
+      game_versions: (f.gameVersions ?? []).filter((g) => /^\d/.test(g)), sha1, name,
+      files: url.startsWith('https://') && sha1 ? [{ url, filename: name, primary: true, size: f.fileLength ?? 0, hashes: { sha1 } }] : [],
+      dependencies: (f.dependencies ?? []).filter((d) => d.relationType === 3).map((d) => ({ project_id: `cf:${d.modId}`, dependency_type: 'required' })),
+    };
+  }
+
+  async function curseBuilds(project, kind, wanted) {
+    if (!/^cf:\d{1,10}$/.test(project)) throw new Error(`bad project ${project}`);
+    const all = await curse(`/mods/${project.slice(3)}/files?pageSize=50${wanted.length === 1 ? `&gameVersion=${encodeURIComponent(wanted[0])}` : ''}${kind === 'mods' ? '&modLoaderType=4' : ''}`);
+    return all.filter((f) => f.isAvailable !== false).map(curseBuild).filter((v) => v.game_versions.some((g) => wanted.includes(g))).sort((a, b) => (a.date_published < b.date_published ? 1 : -1));
+  }
+
+  /** What the player gets alone, and the page it is on. */
+  function handOf(mod, v, folder) {
+    const link = mod.links?.websiteUrl ?? '', page = link.startsWith(PAGES) ? link : NAMED[mod.classId] && mod.slug ? `${PAGES}minecraft/${NAMED[mod.classId]}/${mod.slug}` : `${PAGES}projects/${mod.id}`;
+    return { project: v.project_id, title: mod.name || v.name, name: v.name, page: `${page.replace(/\/$/, '')}/download/${v.id}`, folder, sha1: v.sha1 };
+  }
+  const FOLDERS = { mods: 'mods', packs: 'resourcepacks', shaders: 'shaderpacks', datapacks: 'datapacks' };
+  const curseHand = async (v, kind) => ({ url: '', ...handOf(await curse(`/mods/${v.project_id.slice(3)}`), v, FOLDERS[kind] ?? '') });
+
+  /** A pack from CurseForge (its manifest.json) written like Modrinth's index of a pack, and the files the player has to get alone. */
+  async function cursePack(m) {
+    const wanted = (m.files ?? []).filter((f) => f.required !== false), loader = (m.minecraft.modLoaders ?? []).find((l) => l.primary) ?? m.minecraft.modLoaders?.[0];
+    const index = { name: m.name, dependencies: { minecraft: m.minecraft.version, ...(loader?.id?.startsWith('fabric-') ? { 'fabric-loader': loader.id.slice(7) } : {}) }, files: [] }, hands = [];
+    // before anything is asked of CurseForge
+    runs(index.dependencies);
+    if (!wanted.length) return { index, hands };
+    const [files, mods] = await Promise.all([curseBulk('/mods/files', 'fileIds', wanted.map((f) => f.fileID)), curseBulk('/mods', 'modIds', wanted.map((f) => f.projectID))]);
+    for (const w of wanted) {
+      const f = files.find((x) => x.id === w.fileID);
+      if (!f) throw new Problem(t(`CurseForge nie zna już pliku z tej paczki (numer ${w.fileID}).`, `CurseForge no longer knows a file of this pack (number ${w.fileID}).`));
+      const v = curseBuild(f), mod = mods.find((x) => x.id === w.projectID) ?? { id: w.projectID }, kind = Object.keys(SECTIONS).find((k) => SECTIONS[k] === mod.classId), folder = FOLDERS[kind] ?? 'mods';
+      if (byHand(v)) hands.push(handOf(mod, v, folder));
+      else index.files.push({ path: `${folder}/${v.name}`, project: v.project_id, hashes: { sha1: v.sha1 }, fileSize: v.files[0].size, downloads: [v.files[0].url] });
+    }
+    return { index, hands };
+  }
+
+  /** Newer versions of the pack a profile is from: for the game it has now, and for a newer game when there is one. */
+  async function packUpdates(project, id, at, game) {
+    let all = (await builds(project, 'modpacks', '')).filter((v) => v.id !== id && (v.date_published ?? '') > at && !byHand(v));
+    if (all.some((v) => v.version_type === 'release')) all = all.filter((v) => v.version_type === 'release');
+    const order = Object.keys(VERSIONS), out = [];
+    for (const some of [[game], order.slice(0, Math.max(0, order.indexOf(game)))]) {
+      const v = some.map((g) => all.find((one) => one.game_versions.includes(g))).find(Boolean);
+      if (v && !out.includes(v)) out.push(v);
+    }
+    return out.map(shown);
+  }
+
+  /** The pack a file from the phone is (by its hash), when it is one from Modrinth. */
+  async function packOf(sha1) {
+    const v = (await modrinth('/version_files', { hashes: [sha1], algorithm: 'sha1' }))[sha1];
+    if (!v) return { project: '', title: '', id: '', number: '', at: '', files: [] };
+    return { project: v.project_id, title: (await modrinth(`/project/${v.project_id}`)).title ?? '', id: v.id, number: v.version_number, at: v.date_published ?? '', files: [] };
+  }
+
   /** What the mods with these hashes (JSON) need in the version `to`: a file each, nothing, or what cannot be had. */
-  async function move(hashes, to) {
+  async function move(hashes, to, from = '{}') {
     const all = JSON.parse(hashes), now = await modrinth('/version_files', { hashes: all, algorithm: 'sha1' });
     const known = all.filter((h) => now[h]), fine = known.filter((h) => now[h].game_versions.includes(to)), ready = [];
     // a beta only for what has no finished version yet
@@ -359,7 +470,12 @@ var core = (() => {
       const fresh = await modrinth('/version_files/update', { hashes: left, algorithm: 'sha1', loaders: [KINDS.mods[1]], game_versions: [to], version_types: types });
       for (const h of left) if (fresh[h]) ready.push({ ...extra(fresh[h], 'mods'), replaces: h });
     }
-    return { ready, fine, missing: known.filter((h) => !fine.includes(h) && !ready.some((r) => r.replaces === h)), unknown: all.filter((h) => !now[h]) };
+    const missing = known.filter((h) => !fine.includes(h) && !ready.some((r) => r.replaces === h)), curses = JSON.parse(from);
+    for (const h of all.filter((one) => !now[one] && curses[one])) {
+      const list = await builds(curses[h], 'mods', to), free = list.filter((v) => !byHand(v)), v = free.find((one) => one.version_type === 'release') ?? free[0];
+      if (list.some((one) => one.sha1 === h)) fine.push(h); else if (v) ready.push({ ...extra(v, 'mods'), replaces: h }); else missing.push(h);
+    }
+    return { ready, fine, missing, unknown: all.filter((h) => !now[h] && !curses[h]) };
   }
 
   // ---- whether the mods of a profile fit each other, before the game is started (modcheck.ts of the launcher for a PC)
@@ -450,30 +566,41 @@ var core = (() => {
     for (const name of new Set([alias, id, id.replace(/_/g, '-')])) {
       if (!name || !/^[\w-]+$/.test(name)) continue;
       try { const all = await builds(name, 'mods', version); if (all.length) return all[0].project_id; } catch { /* the next name */ }
+      try { const [one] = await curseSearch('', 'mods', version, 0, name); if (one) return one.project; } catch { /* the next name */ }
     }
     return '';
   }
 
-  /** What a modpack (its modrinth.index.json) wants: the version of the game and the files to download. */
-  function pack(text) {
-    const notOne = () => new Problem(t('To nie jest paczka modów z Modrinth (.mrpack).', 'This is not a modpack from Modrinth (.mrpack).'));
-    let index;
-    try { index = JSON.parse(text); } catch { throw notOne(); }
-    const needs = index?.dependencies, version = needs?.minecraft;
-    if (!version || !Array.isArray(index.files)) throw notOne();
+  /** Stops at a pack this phone cannot play. */
+  function runs(needs) {
+    const version = needs.minecraft;
     if (!(version in VERSIONS)) throw new Problem(t(`Ta paczka jest dla Minecrafta ${version}. Na iPhonie działają: ${Object.keys(VERSIONS).join(', ')}.`, `This pack is for Minecraft ${version}. An iPhone runs: ${Object.keys(VERSIONS).join(', ')}.`));
     if (!needs['fabric-loader']) throw new Problem(t('Na iPhonie działają na razie tylko paczki dla Fabrica.', 'Only packs for Fabric work on an iPhone for now.'));
+  }
+
+  /** What a modpack (its modrinth.index.json) wants: the version of the game and the files to download. */
+  async function pack(text) {
+    const notOne = () => new Problem(t('To nie jest paczka modów z Modrinth (.mrpack) ani z CurseForge (.zip).', 'This is not a modpack from Modrinth (.mrpack) or CurseForge (.zip).'));
+    let index, hands = [], parts = ['overrides/', 'client-overrides/'];
+    try { index = JSON.parse(text); } catch { throw notOne(); }
+    if (index?.manifestType === 'minecraftModpack' && index.minecraft?.version) {
+      parts = [`${String(index.overrides ?? '').replace(/^\/+|\/+$/g, '') || 'overrides'}/`];
+      ({ index, hands } = await cursePack(index));
+    }
+    if (!index?.dependencies?.minecraft || !Array.isArray(index.files)) throw notOne();
+    runs(index.dependencies);
+    const version = index.dependencies.minecraft;
     const files = [];
     for (const f of index.files) {
       if (f.env?.client === 'unsupported') continue;
       const path = f.path.replace(/\\/g, '/'), url = f.downloads.find((u) => u.startsWith('https://')), sha1 = f.hashes.sha1.toLowerCase();
       if (!url || !/^[0-9a-f]{40}$/.test(sha1) || path.split('/').some((p) => ['', '.', '..'].includes(p))) throw new Error(`bad file ${path}`);
-      const project = url.match(/^https:\/\/cdn\.modrinth\.com\/data\/([A-Za-z0-9]+)\//)?.[1] ?? '';
+      const project = f.project ?? url.match(/^https:\/\/cdn\.modrinth\.com\/data\/([A-Za-z0-9]+)\//)?.[1] ?? '';
       // the launcher's own, and what it keeps in a profile itself
-      if (project === FABRIC_API || ['profile.json', 'modrinth.json'].includes(path)) continue;
+      if ([FABRIC_API, CURSE_FABRIC_API].includes(project) || ['profile.json', 'modrinth.json', 'modpack.json', 'manual.json'].includes(path)) continue;
       files.push({ path, url, sha1, project, size: f.fileSize ?? 0 });
     }
-    return { version, name: String(index.name ?? '').trim().slice(0, 40), files };
+    return { version, name: String(index.name ?? '').trim().slice(0, 40), files, hands, parts };
   }
 
   /** The list for a profile saved to a file: what Modrinth has goes in as links, and the rest the app packs whole. */
@@ -536,7 +663,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

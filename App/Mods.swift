@@ -49,11 +49,11 @@ struct Mod: Identifiable, Equatable {
     var id: String { file.lastPathComponent.replacingOccurrences(of: Mods.off, with: "") }
 }
 
-struct Found: Decodable, Identifiable { let project, title, text, icon: String; let downloads: Int; var id: String { project } }
-/// A file on Modrinth; `replaces` is the hash of the one it is a newer version of.
-struct Extra: Decodable, Identifiable { let project, name, url, sha1: String; let replaces: String?; var id: String { sha1 } }
+struct Found: Decodable, Identifiable { let project, title, text, icon: String; let downloads: Int; var id: String { project }; var site: String { project.hasPrefix("cf:") ? "CurseForge" : "Modrinth" } }
+/// A file on Modrinth or CurseForge; `replaces` is the hash of the one it is a newer version of. Without `url` the player has to get it from `page`.
+struct Extra: Decodable, Identifiable { let project, name, url, sha1: String; let replaces, build, number, at, title, page, folder: String?; var id: String { sha1 } }
 
-/// One of the versions of a project; `id` is Modrinth's.
+/// One of the versions of a project; `id` is the site's.
 struct Build: Decodable, Identifiable { let id, name, type, date: String; let games: [String] }
 
 /// Mods and packs of one profile. Fabric API and our own mod come with the launcher and are not in the list.
@@ -97,6 +97,19 @@ enum Mods {
     static func needs(_ m: Mod) -> Set<String> {
         guard let json = Zip(m.file)?.read("fabric.mod.json") else { return [] }
         return Set((Json.of(json).object("depends") ?? [:]).keys)
+    }
+
+    /// All that stops working without these, also through one another.
+    static func dependent(_ all: [Mod], _ leaving: [Mod]) -> [Mod] {
+        var out: [Mod] = [], next = leaving
+        while !next.isEmpty {
+            let left = all.filter { $0.on && !leaving.contains($0) && !out.contains($0) }
+            // the same mod in another file still does the job
+            let gone = Set(next.map(\.mod)).subtracting(left.map(\.mod))
+            next = left.filter { !needs($0).isDisjoint(with: gone) }
+            out += next
+        }
+        return out
     }
 
     static func turn(_ m: Mod, _ on: Bool) throws {
@@ -144,14 +157,14 @@ enum Mods {
         case .packs: Problem(t("To nie jest paczka zasobów do Minecrafta Java.", "This is not a resource pack for Minecraft Java."))
         case .shaders: Problem(t("To nie jest paczka shaderów.", "This is not a shader pack."))
         case .datapacks: Problem(t("To nie jest datapack do Minecrafta Java.", "This is not a datapack for Minecraft Java."))
-        case .modpacks: Problem(t("To nie jest paczka modów z Modrinth (.mrpack).", "This is not a modpack from Modrinth (.mrpack)."))
+        case .modpacks: Problem(t("To nie jest paczka modów z Modrinth (.mrpack) ani z CurseForge (.zip).", "This is not a modpack from Modrinth (.mrpack) or CurseForge (.zip)."))
         }
     }
 
     // ---- Modrinth
 
     /// Projects added from here: project -> the mod's own name or the pack's file.
-    private static func added(_ p: Profile) -> [String: String] { (try? Data(contentsOf: p.dir.appending(path: "modrinth.json"))).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] }
+    static func added(_ p: Profile) -> [String: String] { (try? Data(contentsOf: p.dir.appending(path: "modrinth.json"))).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] }
 
     static func projects(_ p: Profile) -> Set<String> {
         let here = Set(Kind.allCases.flatMap { kind in list(p, kind).map { kind == .mods ? $0.mod : $0.id } })
@@ -159,6 +172,32 @@ enum Mods {
     }
 
     private static func remember(_ p: Profile, _ known: [String: String]) throws { try JSONEncoder().encode(known).write(to: p.dir.appending(path: "modrinth.json"), options: .atomic) }
+
+    /// Adds to what the profile remembers.
+    static func learn(_ p: Profile, _ more: [String: String]) throws { try remember(p, added(p).merging(more) { _, new in new }) }
+
+    /// Which of these files (by their hashes) came from CurseForge, with their projects there, for core.js.
+    static func curse(_ p: Profile, _ kind: Kind, _ files: [String: Mod]) -> String {
+        let from = Dictionary(added(p).filter { $0.key.hasPrefix("cf:") }.map { ($0.value, $0.key) }) { a, _ in a }
+        return String(decoding: (files.compactMapValues { from[kind == .mods ? $0.mod : $0.id] } as Json).data, as: UTF8.self)
+    }
+
+    /// Files the player got from CurseForge's page go where they were missing; each is known by its hash. Returns how many fitted.
+    static func byHand(_ p: Profile, _ picked: [URL]) throws -> Int {
+        var fitted = 0
+        for file in picked {
+            let open = file.startAccessingSecurityScopedResource()
+            defer { if open { file.stopAccessingSecurityScopedResource() } }
+            let sum = try Install.sha1(file), all = Hands.of(p)
+            guard let hand = all.first(where: { $0.sha1 == sum }), let kind = Kind.allCases.first(where: { $0.folder == hand.folder }) else { continue }
+            let mod = describe(file, kind, String(hand.name.dropLast(kind.end.count))) ?? Mod(file: file, mod: "", name: hand.name, version: "")
+            let key = try put(p, kind, file, mod, hand.name)
+            try learn(p, [hand.project: kind == .mods && !mod.mod.isEmpty ? mod.mod : key])
+            try Hands.save(p, all.filter { $0.sha1 != sum })
+            fitted += 1
+        }
+        return fitted
+    }
 
     /// After a modpack: takes out the mods the launcher brings itself and remembers the rest; `known` is project -> its file.
     static func settle(_ p: Profile, _ known: [String: String]) throws {
@@ -172,13 +211,16 @@ enum Mods {
     }
 
     /// Downloads a project (its newest version or the `chosen` one) with the mods it needs, or its newer version, and puts them in place only when all are here. Until then the player has what they had.
-    static func install(_ p: Profile, _ kind: Kind, _ project: String, chosen: String = "", update: (old: Mod, new: Extra)? = nil) async throws {
+    /// Returns what only the player can download; the profile remembers it (Hands).
+    @discardableResult
+    static func install(_ p: Profile, _ kind: Kind, _ project: String, chosen: String = "", update: (old: Mod, new: Extra)? = nil) async throws -> [Hand] {
         let have = String(decoding: try JSONEncoder().encode(Array(projects(p))), as: UTF8.self)
         var wanted: [Extra] = try await Core.shared.call("pick", project, kind.rawValue, p.version, have, chosen)
         if let update { wanted = [update.new] + wanted.filter { $0.project != project } }
         var ready: [(extra: Extra, part: URL, mod: Mod)] = []
         defer { for r in ready { try? FileManager.default.removeItem(at: r.part) } }
-        for extra in wanted {
+        let hands = wanted.filter(\.url.isEmpty).map { Hand(project: $0.project, title: $0.title ?? $0.name, name: $0.name, page: $0.page ?? "", folder: kind.folder, sha1: $0.sha1) }
+        for extra in wanted where !extra.url.isEmpty {
             let part = try await Install.fetch(extra.url, extra.sha1)
             guard let mod = describe(part, kind, String(extra.name.dropLast(kind.end.count))) else {
                 try? FileManager.default.removeItem(at: part)
@@ -196,6 +238,8 @@ enum Mods {
             if kind != .mods { known[r.extra.project] = key }
         }
         try remember(p, known)
+        try Hands.add(p, hands)
+        return hands
     }
 
     // ---- whether they fit each other
@@ -219,7 +263,7 @@ enum Mods {
         return try await Core.shared.call("modcheck", String(decoding: JSONEncoder().encode(jars), as: UTF8.self), p.version)
     }
 
-    /// Adds the missing ones that Modrinth has; gives those it does not.
+    /// Adds the missing ones that Modrinth or CurseForge has; gives those they do not.
     static func addMissing(_ p: Profile, _ ids: [String]) async throws -> [String] {
         var left: [String] = []
         for id in ids {
@@ -245,11 +289,11 @@ enum Mods {
         return came
     }
 
-    /// What in the profile has a newer version on Modrinth, also files added by hand: Modrinth knows them by their hash.
+    /// What in the profile has a newer version, also files added by hand: Modrinth knows them by their hash.
     static func updates(_ p: Profile, _ kind: Kind) async throws -> [(old: Mod, new: Extra)] {
         let files = try Dictionary(list(p, kind).map { (try Install.sha1($0.file), $0) }) { a, _ in a }
         guard !files.isEmpty else { return [] }
-        let new: [Extra] = try await Core.shared.call("updates", String(decoding: try JSONEncoder().encode(Array(files.keys)), as: UTF8.self), kind.rawValue, p.version)
+        let new: [Extra] = try await Core.shared.call("updates", String(decoding: try JSONEncoder().encode(Array(files.keys)), as: UTF8.self), kind.rawValue, p.version, curse(p, kind, files))
         return new.compactMap { e in files[e.replaces ?? ""].map { (old: $0, new: e) } }
     }
 }

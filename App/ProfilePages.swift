@@ -160,17 +160,26 @@ struct ModsPage: View {
     @State private var fresh: [String: Extra]?
     @State private var busy = false
     @State private var picking = false
-    @State private var deleted: Mod?
+    @State private var deleted: [Mod]?
+    @State private var leaving: Leaving?
+    // nil while the player is not picking a few at once
+    @State private var marked: Set<String>?
+    @State private var curse = false
     @State private var problem: String?
     @State private var text = ""
     @State private var found: [Found]?
     @State private var more = false
-    @State private var trouble = false
+    @State private var trouble: String?
     @State private var worlds: [URL] = []
     @State private var picked: URL?
     @State private var choosing: Found?
+    // grows when the list of files to get by hand may have changed
+    @State private var hands = 0
     // nil until the player asks, and again after a change of the mods
     @State private var troubles: [Mods.Trouble]?
+
+    /// Mods about to be switched off or deleted that others do not start without: the player says what to do with those.
+    private struct Leaving { let mods: [Mod], delete: Bool, broken: [Mod] }
 
     private var profile: Profile { app.profile }
     private var world: URL? { worlds.first { $0 == picked } ?? worlds.first }
@@ -203,13 +212,15 @@ struct ModsPage: View {
                 if let progress = app.progress { ProgressView(value: progress).tint(app.look.accent) }
                 fromFile(t("Wczytaj paczkę z pliku", "Open a modpack file"))
             }
+            if let place, kind != .modpacks { HandsCard(place: place, done: reload).id(hands) }
             if own && kind != .modpacks { if place != nil { installed } } else { search }
         }
         .onAppear { worlds = Worlds.list(profile); reload() }
         .onChange(of: list) { troubles = nil }
-        .onChange(of: kind) { fresh = nil; found = nil; reload() }
-        // the kind too: another one is another search
-        .task(id: text + kind.rawValue) {
+        .onChange(of: kind) { fresh = nil; found = nil; marked = nil; reload() }
+        .onChange(of: curse) { found = nil }
+        // the kind and the site too: another one is another search
+        .task(id: text + kind.rawValue + (curse ? "+" : "")) {
             // waits until the player stops typing
             if !text.isEmpty { try? await Task.sleep(for: .seconds(0.4)) }
             if !Task.isCancelled { await look(from: 0) }
@@ -224,9 +235,16 @@ struct ModsPage: View {
             }
         }
         .alert(t("Usunąć z profilu?", "Delete from the profile?"), isPresented: Binding($deleted), presenting: deleted) { m in
-            Button(t("Usuń", "Delete"), role: .destructive) { attempt { try Mods.delete(m) } }
+            Button(t("Usuń", "Delete"), role: .destructive) { away(m, delete: true) }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
-        } message: { m in Text(m.name) }
+        } message: { m in Text(names(m)) }
+        .alert(leaving?.delete == true ? t("Usunąć mimo to?", "Delete anyway?") : t("Wyłączyć mimo to?", "Switch off anyway?"), isPresented: Binding($leaving), presenting: leaving) { l in
+            Button(l.delete ? t("Usuń, a zależne wyłącz (\(l.broken.count))", "Delete, and switch those off (\(l.broken.count))") : t("Wyłącz razem z zależnymi (\(l.broken.count))", "Switch those off too (\(l.broken.count))")) { away(l.mods, delete: l.delete, others: l.broken) }
+            Button(l.delete ? t("Usuń tylko to", "Delete only this") : t("Wyłącz tylko to", "Switch off only this"), role: .destructive) { away(l.mods, delete: l.delete) }
+            Button(t("Anuluj", "Cancel"), role: .cancel) {}
+        } message: { l in
+            Text(t("Bez tego gra się nie uruchomi, bo potrzebują tego: ", "The game will not start without it, because these need it: ") + l.broken.prefix(12).map(\.name).joined(separator: ", ") + (l.broken.count > 12 ? "…" : "."))
+        }
         .alert(t("Nie udało się", "It did not work"), isPresented: Binding($problem)) {} message: { Text(problem ?? "") }
     }
 
@@ -236,8 +254,9 @@ struct ModsPage: View {
         if list.isEmpty { Note(t("Nic tu jeszcze nie ma. Znajdziesz coś w „Przeglądaj” albo dodasz z pliku.", "Nothing here yet. Find something under “Browse” or add a file.")) } else {
             Card {
                 Heading(sign: kind.sign, title: t("Zainstalowane", "Installed"))
-                ForEach(list) { row($0) }
-                if let fresh, fresh.isEmpty { Note(t("Wszystko, co jest na Modrinth, masz w najnowszej wersji.", "Everything that is on Modrinth is up to date.")) } else if let fresh {
+                if list.count > 1 { marking }
+                ForEach(list) { m in if marked == nil { row(m) } else { markRow(m) } }
+                if let fresh, fresh.isEmpty { Note(t("Wszystko, co launcher zna, masz w najnowszej wersji.", "Everything the launcher knows is up to date.")) } else if let fresh {
                     Primary(t("Aktualizuj wszystkie (\(fresh.count))", "Update all (\(fresh.count))")) { work { for m in list { try await update(m) } } }
                 } else {
                     Item(sign: Sign.update, title: t("Sprawdź aktualizacje", "Check for updates"), note: t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) {
@@ -273,7 +292,7 @@ struct ModsPage: View {
                         work {
                             let left = try await Mods.addMissing(profile, missing)
                             troubles = try await Mods.check(profile)
-                            if !left.isEmpty { throw Problem(t("Na Modrinth nie ma ich dla tej wersji gry: ", "Modrinth does not have these for this version of the game: ") + left.joined(separator: ", ") + ".") }
+                            if !left.isEmpty { throw Problem(t("Nie ma ich dla tej wersji gry: ", "These are not out for this version of the game: ") + left.joined(separator: ", ") + ".") }
                         }
                     }
                 }
@@ -288,7 +307,7 @@ struct ModsPage: View {
     }
 
     private func fromFile(_ title: String) -> some View {
-        Item(sign: Sign.take, title: title, note: t("Plik \(kind.end) z telefonu", "A \(kind.end) file on the phone")) { picking = true }.disabled(busy || app.progress != nil)
+        Item(sign: Sign.take, title: title, note: kind == .modpacks ? t("Plik .mrpack albo .zip z CurseForge", "An .mrpack file, or a .zip from CurseForge") : t("Plik \(kind.end) z telefonu", "A \(kind.end) file on the phone")) { picking = true }.disabled(busy || app.progress != nil)
     }
 
     private func row(_ m: Mod) -> some View {
@@ -301,10 +320,59 @@ struct ModsPage: View {
             }
             Spacer(minLength: 0)
             if fresh?[m.id] != nil { Tool(sign: Sign.update, name: t("Aktualizuj: \(m.name)", "Update: \(m.name)"), color: app.look.light) { work { try await update(m) } } }
-            Tool(sign: Sign.delete, name: t("Usuń: \(m.name)", "Delete: \(m.name)")) { deleted = m }
+            Tool(sign: Sign.delete, name: t("Usuń: \(m.name)", "Delete: \(m.name)")) { leave([m], delete: true) }
             // a pack is switched on in the game itself
-            if kind == .mods { Toggle(m.name, isOn: Binding(get: { m.on }, set: { on in attempt { try Mods.turn(m, on) } })).labelsHidden().tint(app.look.accent) }
+            if kind == .mods { Toggle(m.name, isOn: Binding(get: { m.on }, set: { on in if on { attempt { try Mods.turn(m, true) } } else { leave([m], delete: false) } })).labelsHidden().tint(app.look.accent) }
         }
+    }
+
+    /// Picking a few at once, and what to do with them.
+    @ViewBuilder private var marking: some View {
+        if let marked {
+            let these = list.filter { marked.contains($0.id) }, all = these.count == list.count
+            Note(t("Zaznaczone: \(these.count)", "Picked: \(these.count)"))
+            Flow {
+                Small(all ? t("Odznacz wszystkie", "Unpick all") : t("Zaznacz wszystkie", "Pick all")) { self.marked = all ? [] : Set(list.map(\.id)) }
+                if !these.isEmpty {
+                    if kind == .mods {
+                        Small(t("Włącz", "Switch on")) { attempt { for m in these { try Mods.turn(m, true) } }; self.marked = nil }
+                        Small(t("Wyłącz", "Switch off")) { leave(these.filter(\.on), delete: false) }
+                    }
+                    Small(t("Usuń", "Delete"), .bad) { leave(these, delete: true) }
+                }
+                Small(t("Gotowe", "Done")) { self.marked = nil }
+            }
+        } else { Small(t("Zaznacz kilka", "Pick a few")) { marked = [] } }
+    }
+
+    private func markRow(_ m: Mod) -> some View {
+        let on = marked?.contains(m.id) == true
+        return Button { if on { marked?.remove(m.id) } else { marked?.insert(m.id) } } label: {
+            HStack(spacing: 12) {
+                Icon(sign: on ? "\u{f14a}" : "\u{f0c8}", color: on ? app.look.light : .muted).frame(width: 24)
+                Text(m.name).foregroundStyle(m.on ? Color.ink : Color.muted).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(Pressed()).accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func names(_ list: [Mod]) -> String { list.prefix(12).map(\.name).joined(separator: "\n") + (list.count > 12 ? t("\n…i jeszcze \(list.count - 12)", "\n…and \(list.count - 12) more") : "") }
+
+    /// Switches off or deletes; first asks when others need these, and before a delete always.
+    private func leave(_ these: [Mod], delete: Bool) {
+        guard !these.isEmpty else { return }
+        let broken = kind == .mods ? Mods.dependent(list, these.filter(\.on)) : []
+        if !broken.isEmpty { leaving = Leaving(mods: these, delete: delete, broken: broken) } else if delete { deleted = these } else { away(these, delete: false) }
+    }
+
+    private func away(_ these: [Mod], delete: Bool, others: [Mod] = []) {
+        attempt {
+            for m in others { try Mods.turn(m, false) }
+            for m in these { if delete { try Mods.delete(m) } else { try Mods.turn(m, false) } }
+        }
+        marked = nil
     }
 
     private func update(_ m: Mod) async throws {
@@ -313,13 +381,14 @@ struct ModsPage: View {
         fresh?[m.id] = nil
     }
 
-    // ---- Modrinth
+    // ---- Modrinth and CurseForge
 
     private var search: some View {
         Card {
-            Heading(sign: Sign.search, title: t("Szukaj na Modrinth", "Search on Modrinth"))
+            Heading(sign: Sign.search, title: t("Szukaj", "Search"))
+            Chips(options: [(false, "Modrinth"), (true, "CurseForge")], chosen: curse) { curse = $0 }
             Field(name: t("Nazwa", "Name"), text: $text)
-            if trouble { Note(t("Nie udało się połączyć z Modrinth. Sprawdź internet i szukaj jeszcze raz.", "Modrinth could not be reached. Check your connection and search again."), .bad) } else if found == nil {
+            if let trouble { Note(trouble, .bad) } else if found == nil {
                 Note(t("Szukam…", "Searching…"))
             } else if found?.isEmpty == true { Note(kind == .modpacks ? t("Nic nie znaleziono dla wersji gry, które działają na iPhonie.", "Nothing found for the versions of the game that run on an iPhone.") : t("Nic nie znaleziono dla Minecrafta \(profile.version).", "Nothing found for Minecraft \(profile.version).")) }
             if busy { Note(t("Pobieranie…", "Downloading…"), app.look.light) }
@@ -352,13 +421,18 @@ struct ModsPage: View {
     private func add(_ f: Found, _ chosen: String = "") {
         if kind == .modpacks {
             Task {
-                await app.unpack(icon: f.icon) {
-                    let files: [Extra] = try await Core.shared.call("pick", f.project, Kind.modpacks.rawValue, "", "[]", chosen)
-                    guard let pack = files.first else { throw Problem(f.title) }
-                    return try await Install.fetch(pack.url, pack.sha1)
+                await app.unpackFrom(icon: f.icon) {
+                    let (file, from) = try await Modpacks.download(f.project, f.title, chosen)
+                    return (file, from)
                 }
             }
-        } else if let place { work { try await Mods.install(place, kind, f.project, chosen: chosen) } }
+        } else if let place {
+            work {
+                let left = try await Mods.install(place, kind, f.project, chosen: chosen)
+                hands += 1
+                if !left.isEmpty { app.message = t("Autor pozwala pobrać to tylko ze strony CurseForge: ", "The author lets you download this only from CurseForge's page: ") + left.map(\.title).joined(separator: ", ") + t(". Zrobisz to na górze tej zakładki.", ". You can do it at the top of this tab.") }
+            }
+        }
     }
 
     private func unpackFile(_ result: Result<URL, Error>) {
@@ -374,14 +448,14 @@ struct ModsPage: View {
     }
 
     private func look(from: Int) async {
-        trouble = false
+        trouble = nil
         do {
-            let new: [Found] = try await Core.shared.call("search", text, kind.rawValue, profile.version, "\(from)")
+            let new: [Found] = try await Core.shared.call("search", text, kind.rawValue, profile.version, "\(from)", curse ? "curse" : "")
             guard !Task.isCancelled else { return }
             let old = from == 0 ? [] : found ?? []
             found = old + new.filter { n in !old.contains { $0.id == n.id } }
             more = new.count >= 19
-        } catch { if !Task.isCancelled { trouble = true } }
+        } catch let e { if !Task.isCancelled { trouble = e is Problem ? e.localizedDescription : t("Nie udało się połączyć. Sprawdź internet i szukaj jeszcze raz.", "No connection. Check your internet and search again.") } }
     }
 
     private func reload() {
@@ -405,7 +479,7 @@ struct ModsPage: View {
 }
 
 /// Every version of a project that works with the player's game.
-private struct Builds: View {
+struct Builds: View {
     @Environment(Launcher.self) private var app
     let found: Found, kind: Kind, version: String
     let pick: (Build) -> Void
@@ -421,7 +495,7 @@ private struct Builds: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     Text(t("Wersje: \(found.title)", "Versions: \(found.title)")).font(.outfit(18, bold: true)).accessibilityAddTraits(.isHeader)
-                    if trouble { Note(t("Nie udało się połączyć z Modrinth. Sprawdź internet.", "Modrinth could not be reached. Check your connection."), .bad) } else if all == nil { Note(t("Wczytuję…", "Loading…")) } else {
+                    if trouble { Note(t("Nie udało się połączyć. Sprawdź internet.", "No connection. Check your internet."), .bad) } else if all == nil { Note(t("Wczytuję…", "Loading…")) } else {
                         Field(name: t("Szukaj numeru wersji", "Search a version number"), text: $asked)
                         if shown.isEmpty { Note(t("Nic nie pasuje.", "Nothing matches.")) }
                         ForEach(shown) { b in
