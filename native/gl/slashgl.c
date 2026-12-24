@@ -147,6 +147,7 @@ VISIBLE void* slashgl_create(void* window, int major, int minor, int core, void*
     s->base.ID = ++id;
     s->base.stamp = 1;
     simple_mtx_unlock(&lock);
+    if (getenv("SLASH_THREAD")) _mesa_glthread_init(s->st->ctx);
     s->base.fscreen = &screen;
     s->base.visual = &visual;
     s->base.validate = validate;
@@ -159,6 +160,7 @@ VISIBLE void* slashgl_create(void* window, int major, int minor, int core, void*
 
 VISIBLE int slashgl_make_current(void* context) {
     struct slash* s = context;
+    if (st_api_get_current()) _mesa_glthread_finish(st_api_get_current()->ctx);
     if (st_api_make_current(s ? s->st : NULL, s ? &s->base : NULL, s ? &s->base : NULL)) return 1;
     fail("the context could not be made current");
     return 0;
@@ -169,6 +171,7 @@ VISIBLE void slashgl_window(void* context, void* layer) {
     struct slash* s = context;
     if (!s || s->window == window) return;
     bool current = st_api_get_current() == s->st;
+    if (current) _mesa_glthread_finish(s->st->ctx);
     if (s->back) finish(s);
     CAMetalLayer* old = s->window;
     s->window = window;

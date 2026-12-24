@@ -64,7 +64,8 @@ static void pixel(int x, int y, unsigned char* p) { ReadPixels(x, y, 1, 1, GL_RG
 #define LOAD(n) n = slashgl_proc("gl" #n); if (!n) CHECK(0, "gl" #n);
 
 // ---- how the games from before 1.17 draw: no shaders of their own, squares given corner by corner or from the game's memory
-static int only;
+static int only, timed;
+static double now(void);
 static int old(CAMetalLayer* window) {
     static void (*Begin)(GLenum), (*End)(void), (*Vertex3f)(float, float, float), (*TexCoord2f)(float, float), (*Color4f)(float, float, float, float);
     static void (*MatrixMode)(GLenum), (*LoadIdentity)(void), (*Ortho)(double, double, double, double, double, double), (*Translatef)(float, float, float);
@@ -78,6 +79,28 @@ static int old(CAMetalLayer* window) {
     CALLS(LOAD)
     LOAD(Begin) LOAD(End) LOAD(Vertex3f) LOAD(TexCoord2f) LOAD(Color4f) LOAD(MatrixMode) LOAD(LoadIdentity) LOAD(Ortho) LOAD(Translatef) LOAD(AlphaFunc) LOAD(Fogf) LOAD(Fogi)
     LOAD(EnableClientState) LOAD(DisableClientState) LOAD(VertexPointer) LOAD(TexCoordPointer) LOAD(ColorPointer) LOAD(GenLists) LOAD(NewList) LOAD(EndList) LOAD(CallList) LOAD(ShadeModel) LOAD(TexEnvi) LOAD(ClearDepth)
+    if (timed) {  // the window the way 1.12 fills it: 400 pieces of the world, each with its own place, and sheets of blended squares over them
+        GLuint piece; float corners[6 * 5 * 60];
+        for (int i = 0; i < 360; i++) { float* f = corners + i * 5; f[0] = i % 3 == 1 ? 640 : 0; f[1] = i % 3 == 2 ? 360 : 0; f[2] = -i / 6; f[3] = f[4] = .5f; }
+        GenBuffers(1, &piece); BindBuffer(GL_ARRAY_BUFFER, piece); BufferData(GL_ARRAY_BUFFER, sizeof corners, corners, GL_STATIC_DRAW);
+        Viewport(0, 0, 640, 360); MatrixMode(0x1701); LoadIdentity(); Ortho(0, 640, 360, 0, 1000, 3000); MatrixMode(0x1700);
+        for (int heavy = 0; heavy < 2; heavy++) {
+            double t = 0, own = 0;
+            for (int f = -20; f < 200; f++) {
+                if (!f) { t = now(); own = 0; }
+                double from = now();
+                Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); Color4f(1, .5f, 0, .1f); Enable(GL_BLEND);
+                for (int i = 0; i < 400; i++) {
+                    LoadIdentity(); Translatef(i % 20 * 32, i / 20 * 18, -2000); BindBuffer(GL_ARRAY_BUFFER, piece);
+                    VertexPointer(3, GL_FLOAT, 20, NULL); EnableClientState(0x8074); DrawArrays(GL_TRIANGLES, 0, heavy ? 360 : 6);
+                }
+                own += now() - from;
+                slashgl_swap(c);
+            }
+            printf("speed: %.2f ms for a picture on the window, %.2f ms of it 400 pieces of a%s world, errors %x\n", (now() - t) * 5, own * 5, heavy ? " heavy" : "n easy", GetError());
+        }
+        fflush(stdout); _exit(0);
+    }
     printf("GL_VERSION  %s\n", GetString(GL_VERSION));
     unsigned char a[4], b[4], picture[16 * 16 * 4];
     memset(picture, 255, sizeof picture);
@@ -210,6 +233,7 @@ int main(int argc, char** argv) {
     other.bounds = CGRectMake(0, 0, 320, 200);
 
     only = argc > 2 ? atoi(argv[2]) : 0;
+    if (pictures < 0) timed = 1, old(window);
     if (pictures == 0) { old(window); printf(bad ? "%d FAILED\n" : "ALL GOOD\n", bad); return bad != 0; }
     CHECK(!slashgl_create(window, 9, 9, 1, NULL), "OpenGL 9.9 is refused: %s", slashgl_error());
     void* c = slashgl_create(window, 3, 2, 1, NULL);

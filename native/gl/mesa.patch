@@ -307,7 +307,7 @@ index 01ead5c..d17d6cc 100644
              if (zink_resource_has_unflushed_usage(res))
                 goto overwrite;
 diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
-index 58f1f74..20bb6b4 100644
+index 58f1f74..86d5dca 100644
 --- a/src/gallium/drivers/zink/zink_screen.c
 +++ b/src/gallium/drivers/zink/zink_screen.c
 @@ -72,7 +72,7 @@ bool zink_tracing = false;
@@ -330,7 +330,17 @@ index 58f1f74..20bb6b4 100644
  
     caps->max_vertex_streams = screen->info.tf_props.maxTransformFeedbackStreams;
  
-@@ -2797,6 +2797,9 @@ init_driver_workarounds(struct zink_screen *screen)
+@@ -2773,7 +2773,8 @@ init_driver_workarounds(struct zink_screen *screen)
+    case VK_DRIVER_ID_MESA_V3DV:
+    case VK_DRIVER_ID_MESA_PANVK:
+    case VK_DRIVER_ID_MESA_NVK:
+-      screen->driver_workarounds.implicit_sync = false;
++   case VK_DRIVER_ID_MOLTENVK: /* Metal itself shows a picture only once it is drawn */
++      screen->driver_workarounds.implicit_sync = getenv("SLASH_WAIT") != NULL;
+       break;
+    default:
+       break;
+@@ -2797,6 +2798,9 @@ init_driver_workarounds(struct zink_screen *screen)
     /* EXT_vertex_input_dynamic_state is only used with EDS2 and above */
     if (!screen->info.have_EXT_extended_dynamic_state2)
        screen->info.have_EXT_vertex_input_dynamic_state = false;
@@ -340,7 +350,7 @@ index 58f1f74..20bb6b4 100644
     if (screen->info.line_rast_feats.stippledRectangularLines &&
         screen->info.line_rast_feats.stippledBresenhamLines &&
         screen->info.line_rast_feats.stippledSmoothLines &&
-@@ -3257,7 +3260,9 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+@@ -3257,7 +3261,9 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
  
     u_trace_state_init();
  
@@ -612,3 +622,27 @@ index 5f2b48f..1955663 100644
     atrace_init();
  #endif /* HAVE_PERFETTO */
  
+diff --git a/src/util/u_thread.c b/src/util/u_thread.c
+index 255c5f6..bfe1991 100644
+--- a/src/util/u_thread.c
++++ b/src/util/u_thread.c
+@@ -6,6 +6,9 @@
+  */
+ 
+ #include "util/u_thread.h"
++#if DETECT_OS_APPLE
++#include <pthread/qos.h>
++#endif
+ 
+ #include "macros.h"
+ 
+@@ -90,6 +93,9 @@ void u_thread_setname( const char *name )
+    pthread_setname_np(pthread_self(), "%s", (void *)name);
+ #elif DETECT_OS_APPLE
+    pthread_setname_np(name);
++   /* the game waits for these two, so they belong on the fast cores as it does */
++   if ((strstr(name, "zfq") || strstr(name, "gdrv")) && !getenv("SLASH_SLOW"))
++      pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+ #elif DETECT_OS_HAIKU
+    rename_thread(find_thread(NULL), name);
+ #else
