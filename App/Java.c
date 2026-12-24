@@ -19,6 +19,8 @@ int java_start(const char *home, const char *folder, bool asks, char **own, int 
     snprintf(path, sizeof path, "%s/java.log", folder);
     rename(path, before);
     freopen(path, "w", stdout);
+    // both write at the end, or one would write over what the other said
+    freopen(path, "a", stdout);
     freopen(path, "a", stderr);
     setvbuf(stdout, NULL, _IONBF, 0);
 
