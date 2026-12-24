@@ -19,6 +19,7 @@ if [ ! -d "$work/MoltenVK" ]; then
   tar xf "$work/moltenvk.tar" -C "$work"
 fi
 sdk=$(xcrun -sdk iphoneos --show-sdk-path)
+# MoltenVK's own headers switch this on halfway through, after Vulkan's were read without it
 cat > "$work/gl.ini" <<X
 [binaries]
 c = ['$(xcrun -f clang)']
@@ -27,9 +28,9 @@ objc = ['$(xcrun -f clang)']
 ar = '$(xcrun -f ar)'
 strip = '$(xcrun -f strip)'
 [built-in options]
-c_args = ['-target', 'arm64-apple-ios17.0', '-isysroot', '$sdk']
-cpp_args = ['-target', 'arm64-apple-ios17.0', '-isysroot', '$sdk']
-objc_args = ['-target', 'arm64-apple-ios17.0', '-isysroot', '$sdk']
+c_args = ['-DVK_USE_PLATFORM_IOS_MVK', '-target', 'arm64-apple-ios17.0', '-isysroot', '$sdk']
+cpp_args = ['-DVK_USE_PLATFORM_IOS_MVK', '-target', 'arm64-apple-ios17.0', '-isysroot', '$sdk']
+objc_args = ['-DVK_USE_PLATFORM_IOS_MVK', '-target', 'arm64-apple-ios17.0', '-isysroot', '$sdk']
 c_link_args = ['-target', 'arm64-apple-ios17.0', '-isysroot', '$sdk']
 cpp_link_args = ['-target', 'arm64-apple-ios17.0', '-isysroot', '$sdk']
 objc_link_args = ['-target', 'arm64-apple-ios17.0', '-isysroot', '$sdk']
