@@ -19,12 +19,15 @@ struct Person: Identifiable, Equatable {
     }
 }
 
-struct Me {
+struct Me: @unchecked Sendable {
+    /// As the server gave it, for the game.
+    let raw: Json
     let person: Person, showServer: Bool, minecraft: [(uuid: String, name: String)]
     /// When the nick can be changed again; nil when players cannot change it here.
     let nickAt: Date?
     var id: String { person.id }
     init(_ j: Json) {
+        raw = j
         person = Person(j)
         showServer = j.yes("showServer")
         minecraft = j.list("minecraft").map { ($0.text("uuid"), $0.text("name")) }
@@ -82,7 +85,7 @@ struct Friend: Identifiable, @unchecked Sendable {
     }
 }
 
-struct Group: Identifiable {
+struct ChatGroup: Identifiable {
     let id, name, owner: String, members: [Person]
     /// A clan's chat: who is in it changes with the clan.
     let clan: Bool
@@ -171,7 +174,7 @@ final class Social {
     private(set) var outgoing: [Person] = []
     /// nil on a server that cannot block.
     private(set) var blocked: [Person]?
-    private(set) var groups: [Group] = []
+    private(set) var groups: [ChatGroup] = []
     private(set) var typing: Set<String> = []
     private(set) var chat: Chat?
     private(set) var pictures = true
@@ -231,13 +234,13 @@ final class Social {
 
     private static let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
 
-    private func http(_ method: String, _ path: String, _ body: Data?, type: String = "application/json", auth: Bool = true) async throws -> Data {
+    private func http(_ method: String, _ path: String, _ body: Data?, type: String = "application/json", auth: Bool = true, who: String? = nil) async throws -> Data {
         let token = kept.token
         if auth, token == nil { throw SocialError("unauthorized", 401) }
         guard let url = URL(string: server + path) else { throw SocialError("not_found", 404) }
         var r = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
         r.httpMethod = method
-        r.setValue("app/\(Self.version)", forHTTPHeaderField: "X-SlashClient")
+        r.setValue(who ?? "app/\(Self.version)", forHTTPHeaderField: "X-SlashClient")
         // without a browser's name the server takes us for an old launcher and hides newer things
         r.setValue("Mozilla/5.0 (iPhone) SlashClientIOS/\(Self.version)", forHTTPHeaderField: "User-Agent")
         if auth, let token { r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
@@ -254,7 +257,8 @@ final class Social {
     }
 
     /// A request to the server with the session; what went wrong comes as a SocialError.
-    func call(_ method: String, _ path: String, _ body: Json? = nil, auth: Bool = true) async throws -> Json { Json.of(try await http(method, path, body?.data, auth: auth)) }
+    func call(_ method: String, _ path: String, _ body: Json? = nil, auth: Bool = true, who: String? = nil) async throws -> Json { Json.of(try await http(method, path, body?.data, auth: auth, who: who)) }
+    func download(_ path: String) async throws -> Data { try await http("GET", path, nil) }
 
     // ---- the session
 
@@ -337,7 +341,7 @@ final class Social {
             socket = s
             s.resume()
             do {
-                try await s.send(.string(Self.line(["type": "auth", "client": "app", "version": Self.version, "token": token, "presence": presence])))
+                try await s.send(.string(Self.line(["type": "auth", "client": activity == nil ? "app" : "launcher", "version": Self.version, "token": token, "presence": presence])))
                 while !Task.isCancelled {
                     guard case .string(let text) = try await s.receive() else { continue }
                     if Task.isCancelled { return }
@@ -352,6 +356,7 @@ final class Social {
             } catch {}
             if Task.isCancelled { return }
             connected = false
+            tellState()
             // the session is over: signed out elsewhere, or the account is banned
             if [4001, 4003].contains(s.closeCode.rawValue) {
                 if kept.token == token { drop() }
@@ -381,11 +386,31 @@ final class Social {
         if let chat, front { Task { try? await markRead(chat.id, chat.group) } }
     }
 
-    private var presence: Json { ["status": kept.status, "activity": NSNull()] }
+    private var presence: Json { ["status": kept.status, "activity": activity ?? NSNull()] }
     private func tellPresence() { send(["type": "presence", "presence": presence]) }
+
+    /// What friends see the player playing; nil outside the game.
+    @ObservationIgnored private var activity: Json?
+
+    /// To the server an "app" is a phone in a pocket. With a game this connects like a launcher on a PC, so the start and the
+    /// end of a game connect anew.
+    func playing(_ now: Json?) {
+        let before = activity
+        if (before as NSDictionary?) == (now as NSDictionary?) { return }
+        activity = now
+        if (before == nil) != (now == nil), live != nil {
+            stop()
+            start()
+        } else { tellPresence() }
+    }
+
+    /// For the game: what comes from the server, with the messages opened.
+    @ObservationIgnored var onLive: (Json) -> Void = { _ in }
+    private func tellState() { onLive(["type": "state"]) }
 
     func setStatus(_ status: String) {
         kept.status = status
+        tellState()
         tellPresence()
     }
 
@@ -396,15 +421,18 @@ final class Social {
 
     private func onEvent(_ e: Json) async throws {
         let message = e.object("message")
+        // a community's messages are not sealed
+        if message == nil || e.text("type").hasPrefix("community") { onLive(e) }
         switch e.text("type") {
         case "ready":
             me = Me(e.object("me") ?? [:])
+            tellState()
             // each on its own, so one that fails does not take the rest with it
             let jobs: [() async throws -> Void] = [loadFriends, loadGroups, loadFeatures, publishKey, keys.refresh, { if let c = self.chat { try await self.load(c.id, c.group) } }]
             for job in jobs { do { try await job() } catch { print("SlashClient social: \(error)") } }
         case "presence": friend(e.text("id")) { $0.presence = e.object("presence") ?? [:] }
-        case "message", "message-edit", "message-delete": if let message { await onMessage(message, false, e.text("type") == "message") }
-        case "group-message", "group-message-edit", "group-message-delete": if let message { await onMessage(message, true, e.text("type") == "group-message") }
+        case "message", "message-edit", "message-delete": if let message { await onMessage(message, false, e) }
+        case "group-message", "group-message-edit", "group-message-delete": if let message { await onMessage(message, true, e) }
         case "read":
             let by = e.text("by")
             if by == me?.id { friend(e.text("with")) { $0.unread = 0 } } else {
@@ -435,9 +463,11 @@ final class Social {
 
     @ObservationIgnored private var typed: [String: Int] = [:]
 
-    private func onMessage(_ raw: Json, _ group: Bool, _ fresh: Bool) async {
+    private func onMessage(_ raw: Json, _ group: Bool, _ e: Json) async {
         guard let me = me?.id else { return }
+        let fresh = !e.text("type").hasSuffix("-edit") && !e.text("type").hasSuffix("-delete")
         let from = raw.text("from"), id = group ? raw.text("group") : from == me ? raw.text("to") : from, m = await open(raw, group), here = chat?.id == id
+        onLive(e.merging(["message": view(m)]) { $1 })
         change(id) { Self.put(&$0, [m], add: fresh) }
         guard fresh else { return }
         if group, !groups.contains(where: { $0.id == id }) { try? await loadGroups() }
@@ -517,16 +547,16 @@ final class Social {
 
     // ---- groups
 
-    func loadGroups() async throws { groups = try await call("GET", "/v1/groups").list("groups").map(Group.init) }
+    func loadGroups() async throws { groups = try await call("GET", "/v1/groups").list("groups").map(ChatGroup.init) }
     func newGroup(_ name: String, _ people: Set<String>) async throws -> String {
         let id = try await call("POST", "/v1/groups", ["name": name, "members": Array(people)]).object("group")?.text("id") ?? ""
         try await loadGroups()
         return id
     }
-    func addMembers(_ g: Group, _ people: Set<String>) async throws { _ = try await call("POST", "/v1/groups/\(g.id)/members", ["members": Array(people)]); try await loadGroups() }
-    func removeMember(_ g: Group, _ p: Person) async throws { _ = try await call("DELETE", "/v1/groups/\(g.id)/members/\(p.id)"); try await loadGroups() }
-    func renameGroup(_ g: Group, _ name: String) async throws { _ = try await call("POST", "/v1/groups/\(g.id)/name", ["name": name]); try await loadGroups() }
-    func leave(_ g: Group) async throws { _ = try await call("POST", "/v1/groups/\(g.id)/leave"); try await loadGroups() }
+    func addMembers(_ g: ChatGroup, _ people: Set<String>) async throws { _ = try await call("POST", "/v1/groups/\(g.id)/members", ["members": Array(people)]); try await loadGroups() }
+    func removeMember(_ g: ChatGroup, _ p: Person) async throws { _ = try await call("DELETE", "/v1/groups/\(g.id)/members/\(p.id)"); try await loadGroups() }
+    func renameGroup(_ g: ChatGroup, _ name: String) async throws { _ = try await call("POST", "/v1/groups/\(g.id)/name", ["name": name]); try await loadGroups() }
+    func leave(_ g: ChatGroup) async throws { _ = try await call("POST", "/v1/groups/\(g.id)/leave"); try await loadGroups() }
 
     // ---- keys of the people one writes with
 
@@ -698,9 +728,43 @@ final class Social {
         try await post(id, group, ["text": body])
     }
 
-    private func post(_ id: String, _ group: Bool, _ body: Json) async throws {
+    // ---- the game
+
+    /// A message as the game reads it: opened.
+    private func view(_ m: Message) -> Json {
+        var j = m.raw
+        j["text"] = m.text
+        if let image = m.raw.object("image") { j["image"] = m.picture == nil ? ["id": image.text("id"), "unreadable": true] as Json : ["id": image.text("id"), "w": m.w, "h": m.h] }
+        return j
+    }
+
+    /// The game's request: what it writes is sealed on the way out, and what it reads is opened on the way in. `mod` is its
+    /// version: by it the server tells which cosmetics the game can draw.
+    func chatCall(_ method: String, _ path: String, _ body: Json?, _ mod: String) async throws -> Json {
+        let who = "mod/" + mod
+        // a community's chat is on the server as it is
+        if path.hasPrefix("/v1/communities") { return try await call(method, path, body, who: who) }
+        let to = Bridge.match(#"/v1/(messages|groups)/([\w-]+)(?:[/?].*)?"#, path), group = to?[0] == "groups", id = to?[1] ?? ""
+        var body = body
+        if method == "POST", to != nil, let text = body?["text"] as? String {
+            try Self.check(text)
+            // to a friend who cannot read it, it does not go out open: the player is asked about that only in the launcher
+            body?["text"] = try await sealer(id, group)(text)
+        }
+        var res = try await call(method, path, body, who: who)
+        if path == "/v1/me" { take(me: res) }
+        // an invitation taken or a friend muted in the game shows here too
+        if path.hasPrefix("/v1/friends") { take(res) }
+        if to != nil, path.hasSuffix("/read") { if group { if let i = groups.firstIndex(where: { $0.id == id }) { groups[i].unread = 0 } } else { friend(id) { $0.unread = 0 } } }
+        if res["messages"] is [Json] { res["messages"] = await openAll(res.list("messages"), group).map(view) }
+        if let m = res.object("message"), m.has("from") { res["message"] = view(await open(m, m.has("group"))) }
+        return res
+    }
+
+    @discardableResult private func post(_ id: String, _ group: Bool, _ body: Json) async throws -> Json {
         let m = await open(try await call("POST", path(id, group), body).object("message") ?? [:], group)
         change(id) { Self.put(&$0, [m]) }
+        return view(m)
     }
 
     /// The new words, sealed like the old ones: what was encrypted never goes out open.
@@ -722,14 +786,14 @@ final class Social {
     func deletePicture(_ c: Chat, _ m: Message) async throws { _ = try await call("DELETE", "\(path(c.id, c.group))/\(m.id)/image") }
 
     /// Made anew, so where and when it was taken stays on the phone.
-    func sendPicture(_ id: String, _ group: Bool, _ data: Data) async throws {
+    @discardableResult func sendPicture(_ id: String, _ group: Bool, _ data: Data) async throws -> Json {
         guard let image = Gallery.small(data, look.side) else { throw Problem(t("Nie udało się odczytać tego zdjęcia.", "This picture could not be read.")) }
         guard let jpeg = ([look.quality] + [80, 70, 55].filter { $0 < look.quality }).lazy.compactMap({ image.jpegData(compressionQuality: Double($0) / 100) }).first(where: { $0.count <= Self.biggest }) else { throw SocialError("too_large") }
         let seal = try await sealer(id, group), (blob, key) = try ChatCrypto.sealImage(jpeg, Int(image.size.width), Int(image.size.height))
         let up = Json.of(try await http("POST", group ? "/v1/groups/\(id)/images" : "/v1/images/\(id)", blob, type: "application/octet-stream")).text("id")
         images.setObject(jpeg as NSData, forKey: up as NSString, cost: jpeg.count)
         // the text is what an older launcher shows instead
-        try await post(id, group, ["text": seal(t("[Zrzut ekranu]", "[Screenshot]")), "image": ["id": up, "key": seal(ChatCrypto.keyText(key))] as Json])
+        return try await post(id, group, ["text": seal(t("[Zrzut ekranu]", "[Screenshot]")), "image": ["id": up, "key": seal(ChatCrypto.keyText(key))] as Json])
     }
 
     /// Pictures opened lately, so scrolling does not download them again.

@@ -351,14 +351,14 @@ struct ChatPage: View {
         } message: { _ in Text(group ? t("Zniknie u wszystkich w grupie. Tego nie da się cofnąć.", "It disappears for everyone in the group. This cannot be undone.") : t("Zniknie u Was obojga. Tego nie da się cofnąć.", "It disappears for both of you. This cannot be undone.")) }
     }
 
-    private func state(_ social: Social, _ friend: Friend?, _ g: Group?) -> String {
+    private func state(_ social: Social, _ friend: Friend?, _ g: ChatGroup?) -> String {
         if !social.connected { return t("Łączenie…", "Connecting…") }
         if let friend { return social.typing.contains(friend.id) ? t("\(friend.name) pisze…", "\(friend.name) is typing…") : friend.line }
         if let g { return t("Osób: \(g.members.count) · szyfrowane", "People: \(g.members.count) · encrypted") }
         return t("Tej rozmowy już nie ma.", "This conversation is gone.")
     }
 
-    private func messages(_ open: Chat?, _ g: Group?) -> some View {
+    private func messages(_ open: Chat?, _ g: ChatGroup?) -> some View {
         let all = open?.messages ?? [], social = Social.shared
         return ScrollViewReader { place in
             ScrollView {
@@ -543,7 +543,7 @@ private func eventText(_ e: Json) -> String {
 
 private struct GroupCard: View {
     @Environment(Launcher.self) private var app
-    let group: Group
+    let group: ChatGroup
     @State private var picked: Set<String> = []
     @State private var name = ""
     @State private var leaving = false

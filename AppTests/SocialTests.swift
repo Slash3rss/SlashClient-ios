@@ -41,6 +41,22 @@ final class SocialTests: XCTestCase {
         XCTAssertNil(gif("https://media2.giphy.com/x.gif", sealed: false))
     }
 
+    func testWhereThePlayerIs() {
+        var p = Playing(version: "26.3")
+        XCTAssertEqual(p.now(true).text("kind"), "menu")
+        p.line("[10:00:00] [Render thread/INFO]: Connecting to skyup.pl, 25565")
+        p.detail("SkyUp.pl", "§aWyspa  Notcha")
+        XCTAssertEqual(p.now(true).text("server"), "skyup.pl")
+        XCTAssertEqual(p.now(true).text("detail"), "Wyspa Notcha")
+        XCTAssertEqual(p.now(false).text("detail"), "")
+        p.line("[10:00:01] [Render thread/INFO]: [CHAT] ]: Connecting to zly.pl, 25565")
+        XCTAssertEqual(p.now(true).text("server"), "skyup.pl")
+        p.line("[10:00:02] [Server thread/INFO]: Stopping server")
+        XCTAssertEqual(p.now(true).text("kind"), "menu")
+        XCTAssertNil(Bridge.parse(Data("POST /x HTTP/1.1\r\nContent-Length: 5\r\n\r\nabc".utf8)))
+        XCTAssertEqual(Bridge.parse(Data("POST /x HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc".utf8))?.body, Data("abc".utf8))
+    }
+
     /// Two players, and one of them on three devices, on a friends server that runs only for this test.
     @MainActor func testFriendsAndChat() async throws {
         guard let server = ProcessInfo.processInfo.environment["SERVER"] else { throw XCTSkip("no test server") }
@@ -146,7 +162,43 @@ final class SocialTests: XCTestCase {
         try await ola.keys.revoke(removed)
         XCTAssertFalse(ola.keys.devices.contains { $0.id == third.key.device })
 
+        // the game's way to all this
+        let bridge = Bridge(ola, nil, version: "26.3", mod: "0.9.90")
+        try await bridge.open()
+        defer { bridge.close() }
+        func game(_ method: String, _ path: String, _ body: Json? = nil, key: String? = nil) async throws -> (Int, Json) {
+            var r = URLRequest(url: URL(string: "http://127.0.0.1:\(bridge.port)\(path)")!)
+            r.httpMethod = method
+            r.httpBody = body?.data
+            r.setValue("Bearer " + (key ?? bridge.key), forHTTPHeaderField: "Authorization")
+            let (data, answer) = try await URLSession.shared.data(for: r)
+            return ((answer as! HTTPURLResponse).statusCode, Json.of(data))
+        }
+        let stranger = try await game("GET", "/state", key: "nie ten")
+        XCTAssertEqual(stranger.0, 401)
+        let state = try await game("GET", "/state").1
+        XCTAssertTrue(state.yes("signedIn") && state.yes("connected"))
+        let read = try await game("GET", "/v1/messages/\(a)?limit=10").1.list("messages")
+        XCTAssertTrue(read.contains { $0.text("text") == "Poprawione" })
+        let wrote = try await game("POST", "/v1/messages/\(a)", ["text": "Z gry"])
+        XCTAssertEqual(wrote.1.object("message")?.text("text"), "Z gry")
+        try await until("the words from the game") { ala.friends[0].unread > 0 }
+        let since = try await game("GET", "/events?after=99999").1.int("seq")
+        async let news = game("GET", "/events?after=\(since)")
+        try await ala.send(o, false, "Do gry")
+        let heard = try await news.1.list("events")
+        XCTAssertEqual(heard.first { $0.text("type") == "message" }?.object("message")?.text("text"), "Do gry")
+        for (method, path, body) in [("POST", "/v1/me", ["showServer": false]), ("GET", "/v1/keys/\(a)", nil), ("DELETE", "/v1/friends/\(a)", nil), ("GET", "/v1/me/../keys", nil)] as [(String, String, Json?)] {
+            let no = try await game(method, path, body)
+            XCTAssertEqual(no.0, 403, path)
+        }
+        let file = try await game("POST", "/chat/image", ["friend": a, "path": URL.documentsDirectory.appending(path: "social.json").path])
+        XCTAssertEqual(file.1.text("error"), "not_a_screenshot")
+        ola.playing(["kind": "server", "server": "skyup.pl", "version": "26.3", "since": 1])
+        try await until("where Ola plays") { ala.friends[0].server == "skyup.pl" }
+
         // what the pictures of the pages show
+        try await ala.markRead(o, false)
         ala.closeChat()
         try await ola.openChat(a, false)
         for text in ["Hej, grasz dziś?", "Jestem na skyup.pl"] { try await ola.send(a, false, text) }
