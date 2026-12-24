@@ -76,6 +76,7 @@ struct Main: View {
         case .rewards: RewardsPage()
         case .clan: ClanPage()
         case .codes: SharePage()
+        case .news: NewsPage()
         case .communities: CommunitiesPage()
         case .community: CommunityPage()
         case .chat: ChatPage().id(app.chat?.id)
@@ -106,6 +107,7 @@ struct Tiles: View {
             tile(.skin, Sign.skin, "Skin")
             tile(.cosmetics, Sign.cape, t("Kosmetyki", "Cosmetics"))
             tile(.rewards, Signs.of("trophy"), t("Osiągnięcia", "Achievements"))
+            tile(.news, Signs.of("newspaper"), t("Nowości i wiki", "News and wiki"))
             tile(.accounts, Sign.user, t("Konta", "Accounts"))
             Tile(sign: Sign.controls, title: t("Sterowanie", "Controls"), on: false) { ButtonEditor.open() }
             tile(.settings, Sign.settings, t("Ustawienia", "Settings"))

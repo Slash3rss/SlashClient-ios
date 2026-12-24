@@ -6,7 +6,7 @@ private func moment(_ ms: Int) -> String { Date(timeIntervalSince1970: Double(ms
 private func future(_ ms: Int) -> Bool { Double(ms) / 1000 > Date.now.timeIntervalSince1970 }
 private func wait(_ s: Int) -> String { s < 60 ? "\(s) s" : s < 3600 ? "\((s + 59) / 60) min" : "\(s / 3600) h" }
 private func encoded(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
-private let badge = "\u{f0c0}"
+private let crowd = "\u{f0c0}"
 
 /// A question before something that cannot be taken back; with `reason` it also asks why.
 private struct Sure { let title, text, yes: String; var reason = false; let act: (String) -> Void }
@@ -33,8 +33,7 @@ private struct CommunityLine<Tools: View>: View {
     @ViewBuilder let tools: Tools
     var body: some View {
         HStack(spacing: 10) {
-            AsyncImage(url: c.j.has("logo") ? URL(string: "\(Social.address)/v1/communities/\(c.id)/logo.png?v=\(c.j.int("logo"))") : nil) { $0.resizable().scaledToFill() } placeholder: { Icon(sign: badge, color: app.look.light) }
-                .frame(width: 40, height: 40).glass(10, fill: .well).clipShape(.rect(cornerRadius: 10)).accessibilityHidden(true)
+            emblem
             VStack(alignment: .leading, spacing: 2) {
                 Text(c.name).font(.outfit(15, bold: true)).foregroundStyle(Color.ink).lineLimit(1)
                 Text(line ?? c.line).font(.outfit(13)).foregroundStyle(Color.muted).lineLimit(1)
@@ -43,6 +42,12 @@ private struct CommunityLine<Tools: View>: View {
             tools
         }
         .contentShape(.rect)
+    }
+
+    private var logo: URL? { c.j.has("logo") ? URL(string: "\(Social.address)/v1/communities/\(c.id)/logo.png?v=\(c.j.int("logo"))") : nil }
+    private var emblem: some View {
+        AsyncImage(url: logo) { $0.resizable().scaledToFill() } placeholder: { Icon(sign: crowd, color: app.look.light) }
+            .frame(width: 40, height: 40).glass(10, fill: .well).clipShape(.rect(cornerRadius: 10)).accessibilityHidden(true)
     }
 }
 

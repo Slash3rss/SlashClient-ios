@@ -185,7 +185,8 @@ final class Social {
     var status: String { kept.status }
     var unread: Int { friends.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) } + groups.reduce(0) { $0 + $1.unread } + incoming.count + communities.news }
     @ObservationIgnored private(set) var keys: ChatKeys!
-    @ObservationIgnored private(set) var communities: Communities!
+    @ObservationIgnored private var theirs: Communities!
+    var communities: Communities { theirs }
 
     let server: String
     @ObservationIgnored private let vault: Vault
@@ -204,7 +205,7 @@ final class Social {
         do { if let data = try vault.load() { kept = try JSONDecoder().decode(SocialKept.self, from: data) } } catch { locked = true }
         signedIn = kept.token != nil
         keys = ChatKeys(self)
-        communities = Communities(self)
+        theirs = Communities(self)
     }
 
     nonisolated static var address: String {
