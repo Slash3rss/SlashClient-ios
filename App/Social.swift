@@ -130,7 +130,7 @@ struct Message: Identifiable, @unchecked Sendable {
     var event: Json? { raw.object("event") }
     var invite: Json? { raw.object("invite") }
 
-    var gif: (url: String, shape: Double)? { sealed && !unreadable && !deleted ? Gif.shown(text) : nil }
+    var gif: (url: String, moving: String?, shape: Double)? { sealed && !unreadable && !deleted ? Gif.shown(text) : nil }
 }
 
 /// The open conversation.

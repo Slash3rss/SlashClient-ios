@@ -70,7 +70,7 @@ struct Post: Identifiable {
         guard let image, !image.yes("expired"), !image.yes("removed"), image.text("id").range(of: #"^[\w-]{22}\z"#, options: .regularExpression) != nil else { return nil }
         return image.text("id")
     }
-    var gif: (url: String, shape: Double)? { deleted ? nil : Gif.shown(text) }
+    var gif: (url: String, moving: String?, shape: Double)? { deleted ? nil : Gif.shown(text) }
     var poll: Json? { j.object("poll") }
     var pollOpen: Bool { poll.map { !$0.yes("closed") && ($0.int("endsAt") == 0 || Double($0.int("endsAt")) / 1000 > Date.now.timeIntervalSince1970) } ?? false }
     var votes: [Int] { (poll?["mine"] as? [NSNumber])?.map(\.intValue) ?? [] }

@@ -38,6 +38,17 @@ enum GameKind {
     static func name(_ id: String) -> String { all.first { $0.id == id }?.name ?? id }
 }
 
+/// The choice Fabric has as a kind of its own.
+struct HudChoice: View {
+    @Environment(Launcher.self) private var app
+    let kind: String, version: String, on: Bool, set: (Bool) -> Void
+    var body: some View {
+        if ["quilt", "neoforge", "forge"].contains(kind), OurMod.build(version, kind) != nil {
+            Toggle(t("Mod SlashClient w grze", "The SlashClient mod in the game"), isOn: Binding { on } set: { set($0) }).tint(app.look.accent)
+        }
+    }
+}
+
 /// Tells when the chosen loader has nothing for this version yet.
 struct LoaderNote: View {
     let kind: String, version: String
@@ -184,7 +195,7 @@ struct Label13: View {
 @MainActor struct Draft {
     var version = Launcher.newest
     var kind = "", weak = Weak.fitting, name: String?
-    var faster = true
+    var faster = true, hud = true
     var memory = 0
     var plain: Bool { kind == Profile.vanilla }
     var usual: String { "Minecraft \(version)" }
@@ -201,6 +212,7 @@ struct GameStep: View {
         // where our mod is not out yet, both kinds of Fabric are the same
         Choices(options: GameKind.of(d.version), chosen: d.kind) { d.kind = $0 }
         LoaderNote(kind: d.kind, version: d.version)
+        HudChoice(kind: d.kind, version: d.version, on: d.hud) { d.hud = $0 }
     }
 }
 
@@ -270,7 +282,7 @@ struct NewProfile: View {
     }
 
     private var about: String {
-        var lines = ["Minecraft \(d.version)", GameKind.name(d.kind)]
+        var lines = ["Minecraft \(d.version)", GameKind.name(d.kind) + (d.hud || d.kind.isEmpty || d.kind == Profile.noHud || d.kind == Profile.vanilla ? "" : t(", bez moda SlashClient", ", without the SlashClient mod"))]
         if !d.plain { lines.append(t("Mody wydajności: ", "Mods for speed: ") + (d.faster ? t("tak", "yes") : t("nie", "no"))) }
         lines.append(t("Tryb dla słabszych telefonów: ", "Mode for slower phones: ") + (Weak.modes.first { $0.id == d.weak }?.name ?? "").lowercased())
         return lines.joined(separator: "\n")
@@ -287,7 +299,7 @@ extension Launcher {
             var p = try into.map { try Profiles.toVersion($0, d.version) } ?? Profiles.create("", d.version)
             let name = (d.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             p.name = name.isEmpty ? d.usual : name
-            (p.loader, p.weak, p.memory) = (d.kind, d.weak, d.memory)
+            (p.loader, p.weak, p.memory, p.bare) = (d.kind, d.weak, d.memory, !d.hud)
             p = try Profiles.save(p)
             Profiles.choose(p)
             profile = p

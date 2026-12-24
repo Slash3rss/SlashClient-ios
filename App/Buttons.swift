@@ -71,6 +71,11 @@ struct GameButton: Hashable, Codable {
         return all
     }()
 
+    /// Whether the game that starts has our mod (TouchControls.start).
+    nonisolated(unsafe) static var hud = true
+    /// Only our mod knows these two; without it the panel still offers C, which other mods take for zooming.
+    static var inGame: [GameButton] { hud ? saved : saved.filter { !($0.code == Key.rightShift && $0.label == "SC" || $0.code == Key.c && $0.label == "Zoom") } }
+
     /// What the "More" panel offers next to these buttons. Some work only while held, so from there they stay on until tapped again.
     static func rest(_ buttons: [GameButton]) -> [GameButton] {
         actions.filter { a in !buttons.contains { $0.code == a.code } }

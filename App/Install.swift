@@ -30,7 +30,7 @@ struct Install {
     static func modded(_ version: String) -> Bool { OurMod.build(version) != nil }
     /// Our mod for this profile. NeoForge or Forge older than what it was made for starts without it.
     private var ours: (name: String, build: OurMod.Build)? {
-        guard !profile.plain, profile.loader != Profile.noHud, let one = OurMod.build(version, profile.loader) else { return nil }
+        guard profile.hud, let one = OurMod.build(version, profile.loader) else { return nil }
         guard profile.installer else { return one }
         let has = profile.loaderVersion.isEmpty ? launch?.id?.components(separatedBy: "\(profile.loader)-\(version)-").last ?? "" : profile.loaderVersion
         return has.isEmpty || Versions.compare(has, one.build.loader) >= 0 ? one : nil

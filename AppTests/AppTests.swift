@@ -168,6 +168,8 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(Mods.needs(mod, "neoforge"), ["lib"])
         let (forge, off) = try Profiles.toKind(p, "forge")
         XCTAssertEqual(off, ["Own"])
+        let bare = try Profiles.toHud(forge, false)
+        XCTAssertTrue(forge.hud && !bare.hud && Profiles.all().contains { $0.name == "Neo" && $0.bare })
         XCTAssertEqual(Mods.list(forge, .mods).map(\.on), [false])
         // what its first start will need
         let plan = try await Install(profile: p).plan(), launch = plan.launch

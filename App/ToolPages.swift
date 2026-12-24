@@ -54,6 +54,7 @@ struct LoaderChoice: View {
             Heading(sign: Sign.mods, title: t("Rodzaj gry", "Kind of game"))
             Choices(options: GameKind.of(p.version), chosen: p.plain ? Profile.vanilla : p.loader) { set($0, "") }
             LoaderNote(kind: p.loader, version: p.version)
+            if !p.plain { HudChoice(kind: p.loader, version: p.version, on: p.hud) { on in app.talk { p = try Profiles.toHud(p, on) } } }
             if !p.plain {
                 Pick(label: t("Wersja", "Version"), value: p.loaderVersion.isEmpty ? usual : p.loaderVersion) {} options: {
                     Button(usual) { set(p.loader, "") }

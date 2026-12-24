@@ -38,6 +38,7 @@ final class SocialTests: XCTestCase {
         XCTAssertFalse(gif.message.contains("\\/"))
         XCTAssertEqual(Gif.shown(gif.message)?.url, at + "s.gif")
         XCTAssertEqual(Gif.shown(gif.message)?.shape, 2)
+        XCTAssertEqual(Gif.shown(gif.message)?.moving, gif.moving)
         XCTAssertNil(Gif("other", found))
         XCTAssertNil(Gif("giphy", found.merging(["full": "https://example.com/f.gif"]) { $1 }))
         // too long with everything: without the film

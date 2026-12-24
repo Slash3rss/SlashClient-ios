@@ -15,6 +15,10 @@ struct Profile: Identifiable, Equatable {
     /// What loads the mods: empty is Fabric with our mod; or "quilt", "neoforge", "forge", `noHud` or `vanilla`.
     var loader = ""
     static let noHud = "nohud", vanilla = "plain", kinds = ["quilt", "neoforge", "forge", noHud, vanilla]
+    /// On NeoForge, Forge and Quilt: without our mod; Fabric has `noHud` for that.
+    var bare = false
+    /// Whether the player wants our mod in this game; Install.withHud knows if there is one for it.
+    var hud: Bool { !plain && loader != Self.noHud && (loader.isEmpty || !bare) }
     /// NeoForge and Forge come as a program that makes its own game out of Mojang's.
     var installer: Bool { loader == "neoforge" || loader == "forge" }
     /// Before 1.14 there is no Fabric, so such a game is always the plain one.
@@ -51,7 +55,7 @@ enum Profiles {
     nonisolated(unsafe) static var root = URL.documentsDirectory
     private static var folder: URL { root.appending(path: "Profile") }
     // the same fields as in the launcher for Android
-    private struct Saved: Codable { var name, version: String; var deleted: Bool?; var account, weak, java, loader, loaderVersion, icon: String?; var shared, packs: Bool?; var memory: Int? }
+    private struct Saved: Codable { var name, version: String; var deleted: Bool?; var account, weak, java, loader, loaderVersion, icon: String?; var shared, packs, noHud: Bool?; var memory: Int? }
 
     /// Every profile on the phone, removed ones too.
     static func all() -> [Profile] {
@@ -69,7 +73,7 @@ enum Profiles {
         guard let version = saved?.version ?? version else { return nil }
         // it becomes a part of an address and of a file's name
         let number = saved?.loaderVersion ?? "", loader = saved?.loader ?? "", block = blockOf(saved?.icon ?? "")
-        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "", java: saved?.java ?? "", loader: Profile.kinds.contains(loader) ? loader : "", loaderVersion: number.wholeMatch(of: /[\w.+-]+/) == nil ? "" : number, memory: max(0, saved?.memory ?? 0), block: block, shared: saved?.shared ?? false, packs: saved?.packs ?? false)
+        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "", java: saved?.java ?? "", loader: Profile.kinds.contains(loader) ? loader : "", bare: saved?.noHud ?? false, loaderVersion: number.wholeMatch(of: /[\w.+-]+/) == nil ? "" : number, memory: max(0, saved?.memory ?? 0), block: block, shared: saved?.shared ?? false, packs: saved?.packs ?? false)
     }
 
     /// Only a block we have a picture of.
@@ -92,7 +96,7 @@ enum Profiles {
     @discardableResult
     static func save(_ p: Profile) throws -> Profile {
         try FileManager.default.createDirectory(at: p.dir, withIntermediateDirectories: true)
-        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted, account: p.account, weak: p.weak, java: p.java, loader: p.loader, loaderVersion: p.loaderVersion, icon: p.iconName, shared: p.shared, packs: p.packs, memory: p.memory)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
+        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted, account: p.account, weak: p.weak, java: p.java, loader: p.loader, loaderVersion: p.loaderVersion, icon: p.iconName, shared: p.shared, packs: p.packs, noHud: p.bare, memory: p.memory)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
         return p
     }
 
@@ -163,6 +167,13 @@ enum Profiles {
         // a chosen one can be only for the version before
         if version != p.version { new.loaderVersion = "" }
         if p.name == "Minecraft \(p.version)" { new.name = "Minecraft \(version)" }
+        return try save(new)
+    }
+
+    /// The same profile with our mod or without it; it comes or goes at the next start.
+    static func toHud(_ p: Profile, _ on: Bool) throws -> Profile {
+        var new = p
+        new.bare = !on
         return try save(new)
     }
 

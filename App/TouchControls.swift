@@ -111,10 +111,10 @@ final class TouchControls: UIView {
     private var arrow = CGPoint.zero, lastMove = 0.0
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
-    private let buttons = GameButton.saved.map { ($0, ButtonView($0.label, size: $0.size)) }
+    private let buttons = GameButton.inGame.map { ($0, ButtonView($0.label, size: $0.size)) }
     private let menuKeys = ["Esc", ButtonView.keyboard, t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑", t("Kursor", "Cursor")].map { ButtonView($0, size: 38) }
     private let panel = UIView(), arrowView = UIView()
-    private let cells = GameButton.rest(GameButton.saved).map { ($0, ButtonView($0.label, size: 44, cell: true)) }
+    private let cells = GameButton.rest(GameButton.inGame).filter { GameButton.hud || $0.code != Key.rightShift }.map { ($0, ButtonView($0.label, size: 44, cell: true)) }
     private let speed = Settings.look / 100 * 3
     private let heat = UILabel()
     private let stick = ButtonView("", size: 110), knob = ButtonView("", size: 44)
@@ -152,6 +152,7 @@ final class TouchControls: UIView {
 
     /// Puts the buttons over the game as soon as it has a window, and follows it from there: it asks the game a few times a second whether a menu is open.
     static func start(_ install: Install) {
+        GameButton.hud = install.withHud
         let controls = TouchControls(game: SDLInput()) {
             let line = (try? String(contentsOf: install.options, encoding: .utf8))?.split(whereSeparator: \.isNewline).first { $0.hasPrefix("guiScale:") }
             return line.flatMap { Int($0.dropFirst(9)) } ?? 0

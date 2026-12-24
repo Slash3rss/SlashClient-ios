@@ -43,7 +43,7 @@ enum Game {
             }
             Phone.testRunning = false
             running = true
-            func go() {
+            @MainActor func go() {
                 TouchControls.start(install)
                 PlayTime.count(install.profile)
                 Sessions.begin(benchmark ? nil : install.profile)
@@ -51,7 +51,7 @@ enum Game {
                 java_game(natives, "pl/slashclient/boot/Main", &list, Int32(list.count))
             }
             let steps = LoaderSteps.left(launch)
-            if steps.isEmpty { return go() }
+            if steps.isEmpty { return MainActor.assumeIsolated { go() } }
             Task { @MainActor in
                 for (i, step) in steps.enumerated() {
                     Launcher.shared.preparing = t("\(install.profile.loaderName) przygotowuje grę: krok \(i + 1) z \(steps.count). To potrwa kilka minut.", "\(install.profile.loaderName) prepares the game: step \(i + 1) of \(steps.count). It takes a few minutes.")
@@ -60,7 +60,7 @@ enum Game {
                 }
                 try? LoaderSteps.finish(launch)
                 Launcher.shared.preparing = ""
-                Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in go() }
+                Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in MainActor.assumeIsolated { go() } }
             }
         }
     }
