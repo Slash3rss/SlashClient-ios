@@ -50,8 +50,11 @@ fetch https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK
 tar xf "$work/moltenvk.tar" -C "$work"
 frameworks=$work/MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework
 cp "$frameworks/ios-arm64/MoltenVK.framework/MoltenVK" "$out/libMoltenVK.dylib"
-mkdir -p "$root/build/natives-simulator"
-lipo -thin arm64 "$frameworks/ios-arm64_x86_64-simulator/MoltenVK.framework/MoltenVK" -output "$root/build/natives-simulator/libMoltenVK.dylib"
+sim=$root/build/natives-simulator
+mkdir -p "$sim"
+lipo -thin arm64 "$frameworks/ios-arm64_x86_64-simulator/MoltenVK.framework/MoltenVK" -output "$sim/libMoltenVK-real.dylib"
+xcrun -sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -dynamiclib -O2 -I "$work/MoltenVK/MoltenVK/include" \
+  -install_name @rpath/libMoltenVK.dylib -o "$sim/libMoltenVK.dylib" native/simulator.c
 
 for lib in "$out"/*.dylib; do
   if vtool -show-build "$lib" | grep -q 'platform MACOS'; then xcrun vtool -set-build-version ios 17.0 27.2 -replace -output "$lib" "$lib"; fi
