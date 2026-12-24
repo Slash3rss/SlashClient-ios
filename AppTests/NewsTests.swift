@@ -119,7 +119,7 @@ final class NewsTests: XCTestCase {
     func testDownloadLimit() async throws {
         var meter = Limit.Meter(), now = 100.0
         XCTAssertEqual(meter.wait(1 << 20, at: now, rate: 0), 0)
-        for _ in 0..<160 { now += meter.wait(64 << 10, at: now, rate: 1 << 20) }
+        for _ in 0..<160 { now += meter.wait(64 << 10, at: now, rate: 1_048_576) }
         XCTAssertEqual(now - 100, 9.75, accuracy: 0.01)
 
         // the slow way gives the same file, and takes as long as it should
@@ -163,5 +163,27 @@ final class NewsTests: XCTestCase {
         XCTAssertEqual(OfflineSkins.known().map(\.name), ["Ala"])
         XCTAssertEqual(OfflineSkins.of(OfflineSkins.known(), "ALA")?.slim, true)
         XCTAssertEqual(OfflineSkins.java(nil), [])
+    }
+
+    /// The screens the pictures of the pages do not reach, drawn in a window as on a phone and kept with the other pictures.
+    func testNewScreensAreDrawn() async throws {
+        let app = Launcher.shared, scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func shot(_ name: String, _ view: some View, wait: Double) async throws {
+            let window = UIWindow(windowScene: scene)
+            window.rootViewController = UIHostingController(rootView: view.environment(app))
+            window.makeKeyAndVisible()
+            defer { window.isHidden = true }
+            try await Task.sleep(for: .seconds(wait))
+            let picture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            try XCTUnwrap(picture.pngData()).write(to: .documentsDirectory.appending(path: "nowe-\(name).png"))
+        }
+        let notch = try await Skins.current("069a79f4-44e9-4726-a5be-fca90e38aaf5"), p = app.profile
+        try await shot("edytor", SkinEditor(from: notch, name: "Notch") { _, _ in }, wait: 2)
+        let found: [Found] = try await Core.shared.call("search", "faithful 32x", Kind.packs.rawValue, "26.3", "0")
+        let pack = try XCTUnwrap(found.first)
+        XCTAssertFalse(pack.author.isEmpty)
+        try await shot("opis", Details(found: pack, kind: .packs, profile: p, added: false, add: {}, versions: {}), wait: 8)
+        try await shot("pomijane", LeaveOut(profile: p) {}, wait: 2)
+        try await shot("platnosci", Payments(), wait: 2)
     }
 }
