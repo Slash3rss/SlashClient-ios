@@ -70,6 +70,22 @@ test('hud: modules leave the camera, what the player moved stays, a broken file 
   assert.equal(await run('hud', '{"modules": {', '38'), '{"modules": {');
 });
 
+test('ended: why the game closed, and nothing when the player closed it', async () => {
+  const ended = (log) => load(internet())('ended', log);
+  assert.equal(await ended('Setting user\nStopping!\n'), '');
+  assert.match(await ended("Stopping!\n---- Minecraft Crash Report ----\njava.lang.OutOfMemoryError: Java heap space"), /zabrakło pamięci/);
+  assert.match(await ended('the player leaves the app\nback in the app\nthe player leaves the app\n'), /w tle/);
+  assert.match(await ended('the player leaves the app\nback in the app\n'), /nagle/);
+  const fabric = "\t - Mod 'Sodium Extra' (sodium-extra) 0.6 requires version 0.6.0 or later of mod 'Sodium' (sodium), but only the wrong version is present: 0.5.1!\n"
+    + "\t - Mod 'Iris' (iris) 1.8 requires any version of sodium, which is missing!\n\t - Mod 'Old' (old) 1 requires version 26.1 of mod 'Minecraft' (minecraft), but only the wrong version is present: 26.3!\n";
+  const said = (await ended(fabric)).split('\n\n');
+  assert.equal(said.length, 3);
+  assert.match(said[0], /„Sodium Extra” potrzebuje innej wersji moda „Sodium” \(version 0.6.0 or later; masz 0.5.1\)/);
+  assert.match(said[1], /„Iris” potrzebuje moda „sodium”/);
+  assert.match(said[2], /„Old” jest do innej wersji Minecrafta/);
+  assert.match(await ended("Could not execute entrypoint stage 'main' due to errors, provided by 'badmod'"), /„badmod”/);
+});
+
 test('refresh: a good token stays, an old one is exchanged, no internet keeps the old one', async () => {
   const account = (expiresAt) => JSON.stringify({ name: 'A', uuid: 'u', token: 'old', refresh: 'r', expiresAt });
   const none = () => assert.fail('asked the internet');

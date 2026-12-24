@@ -27,16 +27,25 @@ struct Home: View {
     @State private var again: (() async -> Void)?
     @State private var paired = Pairing.saved != nil
     @State private var picking = false
+    @State private var ended: String?
+    @State private var played = PlayTime.sums()
+    @AppStorage("look") private var look = 100.0
+    @AppStorage("memory") private var forGame = 2048.0
+    @AppStorage("vibration") private var vibration = true
+    @AppStorage("heat") private var heat = true
 
     var body: some View {
         NavigationStack {
             Form {
                 accountSection
                 gameSection
+                controlsSection
+                timeSection
                 phoneSection
             }
             .navigationTitle("SlashClient")
             .alert(t("Nie udało się", "It did not work"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {} message: { Text(problem ?? "") }
+            .alert(t("Dlaczego gra się zamknęła", "Why the game closed"), isPresented: Binding(get: { ended != nil }, set: { if !$0 { ended = nil } })) {} message: { Text(ended ?? "") }
             .alert(t("JIT się nie włączył", "JIT did not turn on"), isPresented: Binding(get: { jitProblem != nil }, set: { if !$0 { jitProblem = nil } })) {
                 Button(t("Użyj StikDebug", "Use StikDebug")) {
                     Phone.useStikDebug = true
@@ -51,6 +60,7 @@ struct Home: View {
                 Phone.testRunning = false
                 testResult = t("nie działa: iOS zamknął aplikację", "does not work: iOS closed the app")
             }
+            ended = await Game.lastEnd()
             await attempt { versions = try await Core.shared.call("versions") }
             if !versions.isEmpty, !versions.contains(version) { version = versions[0] }
             #if targetEnvironment(simulator)
@@ -117,6 +127,31 @@ struct Home: View {
         }
     }
 
+    private var controlsSection: some View {
+        Section {
+            Button(t("Układ i wygląd przycisków", "Button layout and look")) { ButtonEditor.open() }
+            VStack(alignment: .leading) {
+                Text(t("Czułość rozglądania: \(Int(look))%", "Look sensitivity: \(Int(look))%"))
+                Slider(value: $look, in: 20...300, step: 10) { Text(t("Czułość rozglądania", "Look sensitivity")) }
+            }
+            // more than half of what iOS allows would leave too little for the picture and for Java itself
+            Stepper(t("Pamięć dla gry: \(Int(forGame)) MB", "Memory for the game: \(Int(forGame)) MB"), value: $forGame, in: 1024...max(2048, Double(memory / 2 / 512 * 512)), step: 512)
+            Toggle(t("Wibracje przycisków", "Button vibration"), isOn: $vibration)
+            Toggle(t("Nagrzanie telefonu w rogu gry", "Phone heat in the game's corner"), isOn: $heat)
+        } header: {
+            Text(t("Sterowanie i gra", "Controls and game"))
+        }
+    }
+
+    private var timeSection: some View {
+        Section(t("Czas gry", "Play time")) {
+            LabeledContent(t("Dzisiaj", "Today"), value: PlayTime.text(played.today))
+            LabeledContent(t("Ostatnie 7 dni", "Last 7 days"), value: PlayTime.text(played.week))
+            LabeledContent(t("Razem na tym telefonie", "In all on this phone"), value: PlayTime.text(played.all))
+            LabeledContent(t("Dni z rzędu", "Days in a row"), value: "\(played.streak)")
+        }
+    }
+
     private var phoneSection: some View {
         Section {
             LabeledContent("iOS", value: UIDevice.current.systemVersion)
@@ -132,7 +167,7 @@ struct Home: View {
             Button(t("Sprawdź Javę", "Test Java")) { Task { await test(Phone.testJava) } }.disabled(testing)
             if testing { Text(t("Włączam JIT…", "Turning JIT on…")) }
             if !testResult.isEmpty { LabeledContent(t("Wynik", "Result"), value: testResult).textSelection(.enabled) }
-            LabeledContent(t("Pamięć dla gry", "Memory for the game"), value: "\(memory) MB")
+            LabeledContent(t("Pamięć, którą daje iOS", "Memory iOS allows"), value: "\(memory) MB")
         } header: {
             Text(t("Ten telefon", "This phone"))
         } footer: {

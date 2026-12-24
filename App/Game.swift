@@ -31,9 +31,28 @@ enum Game {
             }
             Phone.testRunning = false
             TouchControls.start(install)
+            PlayTime.count("Minecraft \(install.version)")
+            running = true
             var list = game.map { strdup($0) }
             java_game(natives, "pl/slashclient/boot/Main", &list, Int32(list.count))
         }
+    }
+
+    /// Stays on when the game ends, whatever way: then the launcher looks into the log for the reason.
+    static var running: Bool {
+        get { UserDefaults.standard.bool(forKey: "gameRunning") }
+        set { UserDefaults.standard.set(newValue, forKey: "gameRunning") }
+    }
+
+    /// Why the last game closed, in words for the player; nil when they closed it themselves. Answers once.
+    static func lastEnd() async -> String? {
+        guard running else { return nil }
+        running = false
+        guard let log = try? Data(contentsOf: .documentsDirectory.appending(path: "java.log")) else { return nil }
+        // the reason is at the end, and Fabric's words about mods at the start of a short log
+        let text = String(decoding: log.suffix(2 << 20), as: UTF8.self)
+        let why: String? = try? await Core.shared.call("ended", text)
+        return why?.isEmpty == false ? why : nil
     }
 
     private static let natives = Bundle.main.bundleURL.appending(path: "natives").path
@@ -68,7 +87,7 @@ enum Game {
             // boot/pl/slashclient/boot/Main.java runs first and then this
             "-Dslash.main=" + launch.main,
             "-Djava.class.path=" + classes.joined(separator: ":"),
-            "-Xmx2048m",
+            "-Xmx\(Settings.memory)m",
             "-XX:StackShadowPages=32",
             "--enable-native-access=ALL-UNNAMED",
             "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",

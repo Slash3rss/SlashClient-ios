@@ -203,7 +203,47 @@ var core = (() => {
     return JSON.stringify(saved);
   }
 
-  const api = { versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  /** Why the game stopped, in words for the player, read from its log; empty when the player closed it. Nothing leaves the phone. */
+  function ended(log) {
+    const why = explain(log);
+    if (/Crash Report ----|fatal error has been detected|Exception in thread "main"/.test(log)) return why || t('Gra się zawiesiła i zamknęła. Szczegóły są w pliku java.log w aplikacji Pliki.', 'The game crashed. The details are in the file java.log in the Files app.');
+    if (/Stopping!/.test(log)) return '';
+    if (log.lastIndexOf('the player leaves the app') > log.lastIndexOf('back in the app')) return t('Gra była w tle i została zamknięta: przez iOS, żeby odzyskać pamięć, albo ręcznie.', 'The game was in the background and was closed: by iOS, to get memory back, or by hand.');
+    return why || t('Gra zamknęła się nagle. Najczęściej brakuje wtedy pamięci: zmniejsz zasięg renderowania.', 'The game closed suddenly. Most often memory runs out: lower the render distance.');
+  }
+
+  // Fabric Loader's own sentences about mods that do not fit; {name} is as "mod 'Sodium' (sodium)", or only an id for a mod that is not here
+  const MOD = "mod '([^'\\n]+)' \\([\\w-]+\\) \\S+", OTHER = "(?:mod )?(?:'([^'\\n]+)' \\(([\\w-]+)\\)|([\\w-]+))";
+  const NEEDS = new RegExp(`${MOD} requires ([^\\n]+?) of ${OTHER}, (which is missing|but only the wrong versions? (?:is|are) present: ([^\\n]+?)!)`, 'gi');
+  const BREAKS = new RegExp(`${MOD} is incompatible with [^\\n]+? of ${OTHER}, yet`, 'gi');
+
+  function explain(log) {
+    const mods = [...new Set([
+      ...[...log.matchAll(NEEDS)].map(missing),
+      ...[...log.matchAll(BREAKS)].map(([, mod, name, , bare]) => t(`Mody „${mod}” i „${name ?? bare}” nie działają razem. Usuń jeden z nich.`, `The mods “${mod}” and “${name ?? bare}” do not work together. Delete one of them.`)),
+    ])];
+    if (mods.length) return mods.slice(0, 4).join('\n\n') + (mods.length > 4 ? t(`\n\nI jeszcze ${mods.length - 4}, są w pliku java.log.`, `\n\nAnd ${mods.length - 4} more, see the file java.log.`) : '');
+    if (log.includes('OutOfMemoryError')) return t('Grze zabrakło pamięci. Zmniejsz zasięg renderowania, usuń część modów albo daj grze więcej pamięci.', 'The game ran out of memory. Lower the render distance, delete some mods, or give the game more memory.');
+    const start = /Could not execute entrypoint stage '[^']*' due to errors, provided by '([\w-]+)'/.exec(log);
+    const mixin = /Mixin (?:apply|transformation|prepare)[^\n]*? for mod ([\w-]+) failed|(?:InjectionError|InvalidInjectionException|MixinApplyError|MixinTransformerError)[^\n]* from mod ([\w-]+)/.exec(log);
+    const bad = start?.[1] ?? mixin?.[1] ?? mixin?.[2];
+    if (bad) return t(`Mod „${bad}” nie działa z tą wersją gry albo na telefonie. Zaktualizuj go lub usuń.`, `The mod “${bad}” does not work with this version of the game or on a phone. Update it or delete it.`);
+    if (/duplicate mods? found|found duplicate mod/i.test(log)) return t('Ten sam mod jest dodany dwa razy. Usuń starszą kopię.', 'The same mod is there twice. Delete the older copy.');
+    if (/zip END header not found|ZipException|Invalid or corrupt jarfile/.test(log)) return t('Plik jednego z modów jest uszkodzony. Usuń ostatnio dodany mod i dodaj go jeszcze raz.', 'The file of one of the mods is damaged. Delete the mod you added last and add it again.');
+    if (/No space left on device|ENOSPC/.test(log)) return t('W telefonie zabrakło miejsca.', 'The phone ran out of space.');
+    if (/VK_ERROR_DEVICE_LOST|ErrorDeviceLost/.test(log)) return t('Układ graficzny telefonu przestał odpowiadać. Zmniejsz zasięg renderowania.', "The phone's graphics chip stopped answering. Lower the render distance.");
+    return '';
+  }
+
+  function missing([, mod, version, name, id, bare, kind, present]) {
+    const other = name ?? bare, key = id ?? bare;
+    if (key === 'minecraft') return t(`Mod „${mod}” jest do innej wersji Minecrafta. Poszukaj jego wersji dla tej, w którą grasz, albo go usuń.`, `The mod “${mod}” is for another version of Minecraft. Look for one made for the version you play, or delete it.`);
+    if (['fabricloader', 'fabric-loader', 'java'].includes(key)) return t(`Mod „${mod}” potrzebuje nowszego Fabrica, niż ma ta wersja aplikacji. Usuń go albo użyj starszej wersji moda.`, `The mod “${mod}” needs a newer Fabric than this version of the app has. Delete it or use an older version of the mod.`);
+    if (kind === 'which is missing') return t(`Mod „${mod}” potrzebuje moda „${other}”, którego nie masz.`, `The mod “${mod}” needs the mod “${other}”, which you do not have.`);
+    return t(`Mod „${mod}” potrzebuje innej wersji moda „${other}” (${version}; masz ${present}). Zaktualizuj oba.`, `The mod “${mod}” needs another version of the mod “${other}” (${version}; you have ${present}). Update both.`);
+  }
+
+  const api = { ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

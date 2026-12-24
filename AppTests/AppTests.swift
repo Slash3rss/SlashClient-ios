@@ -86,7 +86,56 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(Pairing.saved, good)
     }
 
+    func testPlayTime() {
+        let kept = PlayTime.folder
+        PlayTime.folder = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { PlayTime.folder = kept }
+        XCTAssertEqual(PlayTime.sums(), PlayTime.Sums())
+        func ago(_ days: Double) -> Date { Date(timeIntervalSince1970: 1_800_000_000 - days * 86400) }
+        for day in [1.0, 2, 4, 10] { PlayTime.add("Minecraft 26.3", 60_000, start: true, day: ago(day)) }
+        PlayTime.add("Minecraft 26.3", 30_000, start: false, day: ago(1))
+        XCTAssertEqual(PlayTime.sums(today: ago(0)), PlayTime.Sums(today: 0, week: 210_000, all: 270_000, streak: 2))
+        PlayTime.add("Minecraft 26.4.1", 5_000, start: true, day: ago(0))
+        XCTAssertEqual(PlayTime.sums(today: ago(0)), PlayTime.Sums(today: 5_000, week: 215_000, all: 275_000, streak: 3))
+        XCTAssertEqual([PlayTime.text(40_000), PlayTime.text(720_000), PlayTime.text(7_500_000)], ["40 s", "12 min", "2 h 05 min"])
+    }
+
     // ---- touch buttons
+
+    func testOwnButtons() throws {
+        let look = ButtonLook.saved
+        defer { UserDefaults.standard.removeObject(forKey: "buttons"); ButtonLook.saved = look }
+        UserDefaults.standard.removeObject(forKey: "buttons")
+        XCTAssertEqual(GameButton.rest(GameButton.saved).count, 19)
+        let editor = ButtonEditor(), window = UIWindow(frame: CGRect(x: 0, y: 0, width: 874, height: 402))
+        window.rootViewController = editor
+        window.isHidden = false
+        window.layoutIfNeeded()
+        // "Jump" goes to the middle, and a new button lands where the finger was
+        let jump = editor.buttons[0].centre(in: editor.view)
+        editor.down(jump)
+        editor.move(CGPoint(x: jump.x - 30, y: jump.y - 30))
+        editor.move(CGPoint(x: 500, y: 250))
+        editor.up(CGPoint(x: 500, y: 250))
+        editor.add(59, "Zrzut", CGPoint(x: 300, y: 300))
+        editor.remove(1)
+        ButtonLook.saved = ButtonLook(shape: .rounded, style: .coloured, colour: .purple, opacity: 80)
+        editor.set(1) { $0.size = 80 }
+        try picture(window, "przyciski-edytor.png")
+        // the game has them the same
+        let game = Notes(), (touch, _) = controls(game), moved = GameButton.saved[0].centre(in: touch)
+        XCTAssertEqual(GameButton.saved, editor.buttons)
+        XCTAssertEqual(GameButton.rest(GameButton.saved).count, 19)
+        touch.down(1, moved)
+        XCTAssertEqual(game.take(), ["key 44 down"])
+        touch.up(1, click: true)
+        let shot = GameButton.saved.last!.centre(in: touch)
+        _ = game.take()
+        touch.down(1, shot)
+        XCTAssertEqual(game.take(), ["key 59 down"])
+        touch.up(1, click: true)
+    }
+
 
     /// Writes down what the game would get.
     private final class Notes: GameInput {

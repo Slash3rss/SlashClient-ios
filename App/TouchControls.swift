@@ -28,58 +28,15 @@ struct SDLInput: GameInput {
     func keyboard(_ show: Bool) { input_keyboard(show) }
 }
 
-/// Keys by SDL's numbers, which name places on a keyboard.
-enum Key {
-    static let w = 26, s = 22, a = 4, d = 7, one = 30, escape = 41, tab = 43, space = 44, up = 82, control = 224, shift = 225, alt = 226, rightShift = 229
-    static let c = 6, e = 8, f = 9, q = 20, t = 23, slash = 56, f5 = 62
-    /// Mouse buttons are negative.
-    static let attack = -1, pick = -2, use = -3
-    /// Opens the panel with everything that has no button of its own.
-    static let more = 0
-}
-
-/// A button over the game. x, y: its middle, as parts of the screen.
-struct GameButton: Hashable {
-    let code: Int, label: String
-    var x = 0.0, y = 0.0, size = 0.0
-    /// Stays pressed until the next tap.
-    var toggle = false
-
-    /// The same places as in the launcher for Android.
-    static let shown = [
-        GameButton(code: Key.space, label: t("Skok", "Jump"), x: 0.925, y: 0.76, size: 68),
-        GameButton(code: Key.attack, label: t("Atak", "Attack"), x: 0.925, y: 0.50, size: 58),
-        GameButton(code: Key.use, label: t("Użyj", "Use"), x: 0.835, y: 0.62, size: 58),
-        GameButton(code: Key.shift, label: t("Kucaj", "Sneak"), x: 0.835, y: 0.86, size: 50, toggle: true),
-        GameButton(code: Key.control, label: t("Bieg", "Run"), x: 0.055, y: 0.36, size: 50, toggle: true),
-        GameButton(code: Key.e, label: t("Plecak", "Bag"), x: 0.945, y: 0.10, size: 46),
-        GameButton(code: Key.escape, label: "II", x: 0.885, y: 0.10, size: 46),
-        GameButton(code: Key.t, label: t("Czat", "Chat"), x: 0.825, y: 0.10, size: 46),
-        GameButton(code: Key.f5, label: t("Widok", "View"), x: 0.765, y: 0.10, size: 46),
-        GameButton(code: Key.q, label: t("Wyrzuć", "Drop"), x: 0.705, y: 0.10, size: 46),
-        GameButton(code: Key.rightShift, label: "SC", x: 0.645, y: 0.10, size: 46),
-        GameButton(code: Key.more, label: t("Więcej", "More"), x: 0.945, y: 0.27, size: 46),
-        GameButton(code: Key.f, label: t("Zamień", "Swap"), x: 0.885, y: 0.27, size: 46),
-        GameButton(code: Key.pick, label: t("Weź", "Pick"), x: 0.825, y: 0.27, size: 46),
-        GameButton(code: Key.c, label: "Zoom", x: 0.765, y: 0.27, size: 46),
-        GameButton(code: Key.tab, label: t("Gracze", "Players"), x: 0.705, y: 0.27, size: 46),
-        GameButton(code: Key.slash, label: "/", x: 0.645, y: 0.27, size: 46),
-    ]
-
-    /// What the "More" panel offers: the rest of what the game and our mod do with a key.
-    static let rest = [
-        GameButton(code: 15, label: t("Postępy", "Advancements")), GameButton(code: 19, label: t("Interakcje z graczami", "Social interactions")),
-        GameButton(code: 10, label: t("Szybkie akcje", "Quick actions")), GameButton(code: 58, label: t("Ukryj interfejs", "Hide the interface")),
-        GameButton(code: 59, label: t("Zrzut ekranu", "Screenshot")), GameButton(code: 60, label: t("Informacje F3", "F3 info")),
-        // works only while held, so it stays on until tapped again
-        GameButton(code: Key.alt, label: t("Rozglądanie (freelook)", "Freelook"), toggle: true), GameButton(code: 25, label: t("Odległość kamery", "Camera distance")),
-        GameButton(code: 18, label: t("Znajomi i czat", "Friends and chat")), GameButton(code: 17, label: t("Emotki", "Emotes")),
-        GameButton(code: 16, label: t("Duża mapa", "Big map")), GameButton(code: 5, label: t("Waypointy", "Waypoints")),
-        GameButton(code: 11, label: t("Styl mapy dungeonu", "Dungeon map style")), GameButton(code: 46, label: t("Mapa: przybliż", "Map: zoom in")),
-        GameButton(code: 45, label: t("Mapa: oddal", "Map: zoom out")), GameButton(code: 65, label: t("Zapisz klip", "Save a clip")),
-        GameButton(code: 63, label: t("Powtórka", "Replay")), GameButton(code: 66, label: t("Poziom światła", "Light level")),
-        GameButton(code: 14, label: t("Zablokuj slot paska", "Lock hotbar slot")),
-    ]
+/// The player's choices. The game reads them when it starts.
+enum Settings {
+    private static func number(_ key: String, _ first: Double) -> Double { UserDefaults.standard.object(forKey: key) as? Double ?? first }
+    /// How fast the camera turns, in percent.
+    static var look: Double { number("look", 100) }
+    /// Memory for the game, in MB.
+    static var memory: Int { Int(number("memory", 2048)) }
+    static var vibration: Bool { UserDefaults.standard.object(forKey: "vibration") as? Bool ?? true }
+    static var heat: Bool { UserDefaults.standard.object(forKey: "heat") as? Bool ?? true }
 }
 
 /// How hot the phone is. iOS tells apps no degrees, only how much it holds the phone back.
@@ -95,47 +52,11 @@ extension ProcessInfo.ThermalState {
     }
 }
 
-/// One round button, or a square one in the "More" panel.
-private final class ButtonView: UILabel {
-    static let keyboard = "⌨"
-
-    init(_ text: String, size: CGFloat) {
-        super.init(frame: CGRect(x: 0, y: 0, width: size, height: size))
-        self.text = text
-        font = .systemFont(ofSize: size * 0.29, weight: .medium)
-        textAlignment = .center
-        numberOfLines = text.contains("\n") ? 2 : 1
-        adjustsFontSizeToFitWidth = true
-        minimumScaleFactor = 0.5
-        textColor = UIColor(white: 1, alpha: 0.83)
-        // the letter is much too small in iOS's font
-        if text == Self.keyboard, let image = UIImage(systemName: "keyboard", withConfiguration: UIImage.SymbolConfiguration(pointSize: size * 0.4)) {
-            attributedText = NSAttributedString(attachment: NSTextAttachment(image: image.withTintColor(textColor, renderingMode: .alwaysOriginal)))
-        }
-        layer.cornerRadius = size / 2
-        layer.masksToBounds = true
-        layer.borderWidth = 1.2
-        layer.borderColor = UIColor(white: 1, alpha: 0.3).cgColor
-        paint()
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-
-    var on = false { didSet { paint() } }
-
-    private func paint() {
-        backgroundColor = (on ? UIColor(red: 0.23, green: 0.51, blue: 0.96, alpha: 1) : UIColor(red: 0.04, green: 0.05, blue: 0.08, alpha: 1)).withAlphaComponent(0.45)
-    }
-
-    override func drawText(in rect: CGRect) { super.drawText(in: rect.insetBy(dx: bounds.height * 0.09, dy: 0)) }
-}
-
 /// Turns fingers into the game's mouse and keys, like the launcher for Android.
 /// In a world: the left side walks, the right side looks around, a short tap there uses or places, holding breaks.
 /// In menus: a tap clicks, a swipe scrolls, holding for a moment and then moving drags, a second finger is the right button.
 /// In menus with the cursor on: a swipe moves the arrow and a tap anywhere clicks where the arrow is, holding drags,
 /// two fingers scroll, and a tap with a second finger is the right button.
-/// shortcut: the buttons cannot be moved or restyled yet; in the launcher for Android they can.
 final class TouchControls: UIView {
     private enum Role { case walk, look, button, menu, second, none }
 
@@ -168,10 +89,11 @@ final class TouchControls: UIView {
     private var arrow = CGPoint.zero, lastMove = 0.0
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
-    private let buttons = GameButton.shown.map { ($0, ButtonView($0.label, size: $0.size)) }
+    private let buttons = GameButton.saved.map { ($0, ButtonView($0.label, size: $0.size)) }
     private let menuKeys = ["Esc", ButtonView.keyboard, t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑", t("Kursor", "Cursor")].map { ButtonView($0, size: 38) }
     private let panel = UIView(), arrowView = UIView()
-    private let cells = GameButton.rest.map { ($0, ButtonView($0.label, size: 44)) }
+    private let cells = GameButton.rest(GameButton.saved).map { ($0, ButtonView($0.label, size: 44, cell: true)) }
+    private let speed = Settings.look / 100 * 3
     private let heat = UILabel()
     private let stick = ButtonView("", size: 110), knob = ButtonView("", size: 44)
 
@@ -182,11 +104,7 @@ final class TouchControls: UIView {
         isMultipleTouchEnabled = true
         knob.on = true
         panel.backgroundColor = UIColor(red: 0.04, green: 0.05, blue: 0.08, alpha: 0.7)
-        for (_, view) in cells {
-            view.font = .systemFont(ofSize: 13, weight: .medium)
-            view.layer.cornerRadius = 10
-            panel.addSubview(view)
-        }
+        for (_, view) in cells { panel.addSubview(view) }
         heat.font = .systemFont(ofSize: 11, weight: .semibold)
         heat.textAlignment = .right
         heat.shadowColor = UIColor(white: 0, alpha: 0.8)
@@ -309,7 +227,7 @@ final class TouchControls: UIView {
         }
         // the sides, where the camera is, stay free
         let area = bounds.inset(by: UIEdgeInsets(top: 0, left: safeAreaInsets.left, bottom: 0, right: safeAreaInsets.right))
-        for (b, view) in buttons { view.center = CGPoint(x: area.minX + b.x * area.width, y: b.y * bounds.height) }
+        for (b, view) in buttons { view.center = b.centre(in: self) }
         // three above and three below the camera, so the game's menus keep the rest of the screen
         for (i, view) in menuKeys.enumerated() { view.center = CGPoint(x: 26, y: bounds.midY + CGFloat(i < 3 ? i * 40 - 166 : i * 40 - 34)) }
         // the edge has room for six: the cursor's is across from "Right click"
@@ -342,14 +260,14 @@ final class TouchControls: UIView {
         for (b, view) in buttons {
             view.isHidden = !world || more
             // "More" is lit while something from its panel stays on
-            view.on = held.contains(b) || toggled.contains(b) || b.code == Key.more && toggled.contains { GameButton.rest.contains($0) }
+            view.on = held.contains(b) || toggled.contains(b) || b.code == Key.more && toggled.contains { one in cells.contains { $0.0 == one } }
         }
         for (i, view) in menuKeys.enumerated() {
             view.isHidden = world
             view.on = i == 2 && rightClick || i == 3 && shiftClick || i == 6 && touchpad
         }
         panel.isHidden = !world || !more
-        heat.isHidden = !world || more
+        heat.isHidden = !world || more || !Settings.heat
         arrowView.isHidden = world || !touchpad
         arrowView.center = arrow
         for (b, view) in cells { view.on = toggled.contains(b) }
@@ -376,13 +294,13 @@ final class TouchControls: UIView {
         defer { show() }
         if !world { return menuDown(f) }
         if more { return moreDown(point) }
-        if let (b, _) = buttons.last(where: { hypot($0.1.center.x - point.x, $0.1.center.y - point.y) <= $0.0.size / 2 }) {
+        if let (b, _) = buttons.last(where: { $0.1.has(point) }) {
             f.role = .button
             f.button = b
             press(b)
         } else if hotbar.contains(point) {
             tap(Key.one + min(8, Int((point.x - hotbar.minX) / hotbar.width * 9)))
-            haptic.impactOccurred()
+            buzz()
         } else if point.x < bounds.width * 0.45, !fingers.values.contains(where: { $0.role == .walk }) {
             f.role = .walk
         } else if !fingers.values.contains(where: { $0.role == .look }) {
@@ -434,11 +352,11 @@ final class TouchControls: UIView {
     private func startHold(_ f: Finger) {
         if f.role == .look {
             f.holding = true
-            haptic.impactOccurred()
+            buzz()
             press(mouse: 1, true)
         } else if f.role == .menu, !f.scrolling {
             f.holding = true
-            haptic.impactOccurred()
+            buzz()
             if touchpad {
                 game.at(inGame(arrow))
                 return press(mouse: menuButton, true)
@@ -471,7 +389,7 @@ final class TouchControls: UIView {
     // ---- in a world
 
     private func press(_ b: GameButton) {
-        haptic.impactOccurred()
+        buzz()
         if b.code == Key.more { more = true } else if toggled.remove(b) != nil { set(b, false) } else {
             if b.toggle { toggled.insert(b) } else { held.insert(b) }
             set(b, true)
@@ -495,7 +413,7 @@ final class TouchControls: UIView {
     }
 
     /// The same speed as on Android, where the game counts the screen's dots and not points.
-    private func turn(_ dx: CGFloat, _ dy: CGFloat) { game.turn(dx * 3, dy * 3) }
+    private func turn(_ dx: CGFloat, _ dy: CGFloat) { game.turn(dx * speed, dy * speed) }
 
     private func walk(_ now: [Bool]) {
         for i in 0..<4 where now[i] != walking[i] {
@@ -510,7 +428,7 @@ final class TouchControls: UIView {
 
     private func menuDown(_ f: Finger) {
         if let key = menuKeys.firstIndex(where: { hypot($0.center.x - f.at.x, $0.center.y - f.at.y) < 20 }) {
-            haptic.impactOccurred()
+            buzz()
             switch key {
             case 0: tap(Key.escape)
             case 1: keyboard(!typing)
@@ -626,6 +544,8 @@ final class TouchControls: UIView {
         game.at(inGame(arrow))
         click(number)
     }
+
+    private func buzz() { if Settings.vibration { haptic.impactOccurred() } }
 
     // ---- what the game gets
 

@@ -1,0 +1,62 @@
+import UIKit
+
+/// How long the game was played on each day: one small file per day, in the form the launcher for Android uses.
+/// It needs no account, and a game that iOS ends without a word loses at most the last half a minute.
+enum PlayTime {
+    struct Played: Codable, Equatable { var name: String, ms = 0, games = 0 }
+
+    nonisolated(unsafe) static var folder = URL.applicationSupportDirectory.appending(path: "playtime")
+
+    private static let names: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = Calendar(identifier: .gregorian)
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+
+    /// Counts from now until the app ends; the time the player is away does not count.
+    @MainActor static func count(_ name: String) {
+        add(name, 0, start: true)
+        var last = Date.now
+        RunLoop.main.add(Timer(timeInterval: 30, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                let passed = Date.now.timeIntervalSince(last)
+                last = .now
+                // iOS stops the clock of an app in the background, so the first count after coming back would be too long
+                if UIApplication.shared.applicationState == .active, passed < 45 { add(name, Int(passed * 1000), start: false) }
+            }
+        }, forMode: .common)
+    }
+
+    static func add(_ name: String, _ ms: Int, start: Bool, day: Date = .now) {
+        let file = folder.appending(path: names.string(from: day) + ".json")
+        var all = read(file), one = all[name] ?? Played(name: name)
+        one.ms += ms
+        if start { one.games += 1 }
+        all[name] = one
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try? JSONEncoder().encode(all).write(to: file, options: .atomic)
+    }
+
+    private static func read(_ file: URL) -> [String: Played] { (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Played].self, from: $0) } ?? [:] }
+
+    struct Sums: Equatable { var today = 0, week = 0, all = 0, streak = 0 }
+
+    static func sums(today: Date = .now) -> Sums {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+        let days = Dictionary(files.filter { $0.pathExtension == "json" }.map { ($0.deletingPathExtension().lastPathComponent, read($0).values.reduce(0) { $0 + $1.ms }) }) { a, _ in a }
+        let calendar = Calendar(identifier: .gregorian)
+        func ago(_ n: Int) -> String { names.string(from: calendar.date(byAdding: .day, value: -n, to: today)!) }
+        // days in a row up to today, or up to yesterday while today's game is still ahead
+        var n = days[ago(0)] == nil ? 1 : 0, streak = 0
+        while days[ago(n)] != nil { n += 1; streak += 1 }
+        return Sums(today: days[ago(0)] ?? 0, week: (0..<7).reduce(0) { $0 + (days[ago($1)] ?? 0) }, all: days.values.reduce(0, +), streak: streak)
+    }
+
+    /// "2 h 05 min", "12 min", "40 s".
+    static func text(_ ms: Int) -> String {
+        let s = ms / 1000
+        return s < 60 ? "\(s) s" : s < 3600 ? "\(s / 60) min" : "\(s / 3600) h " + String(format: "%02d min", s / 60 % 60)
+    }
+}
