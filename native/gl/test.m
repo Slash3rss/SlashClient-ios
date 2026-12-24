@@ -60,6 +60,80 @@ static GLuint program(const char* v, const char* f) {
     return p;
 }
 static void pixel(int x, int y, unsigned char* p) { ReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, p); }
+
+#define LOAD(n) n = slashgl_proc("gl" #n); if (!n) CHECK(0, "gl" #n);
+
+// ---- how the games from before 1.17 draw: no shaders of their own, squares given corner by corner or from the game's memory
+static int old(CAMetalLayer* window) {
+    static void (*Begin)(GLenum), (*End)(void), (*Vertex3f)(float, float, float), (*TexCoord2f)(float, float), (*Color4f)(float, float, float, float);
+    static void (*MatrixMode)(GLenum), (*LoadIdentity)(void), (*Ortho)(double, double, double, double, double, double), (*Translatef)(float, float, float);
+    static void (*AlphaFunc)(GLenum, float), (*Fogf)(GLenum, float), (*Fogi)(GLenum, GLint), (*EnableClientState)(GLenum), (*DisableClientState)(GLenum);
+    static void (*VertexPointer)(GLint, GLenum, GLsizei, const void*), (*TexCoordPointer)(GLint, GLenum, GLsizei, const void*), (*ColorPointer)(GLint, GLenum, GLsizei, const void*);
+    static GLuint (*GenLists)(GLsizei);
+    static void (*NewList)(GLuint, GLenum), (*EndList)(void), (*CallList)(GLuint), (*ShadeModel)(GLenum);
+    void* c = slashgl_create(window, 2, 1, 0, NULL);
+    CHECK(c && slashgl_make_current(c), "an old context %s", c ? "" : slashgl_error());
+    if (!c) return 0;
+    CALLS(LOAD)
+    LOAD(Begin) LOAD(End) LOAD(Vertex3f) LOAD(TexCoord2f) LOAD(Color4f) LOAD(MatrixMode) LOAD(LoadIdentity) LOAD(Ortho) LOAD(Translatef) LOAD(AlphaFunc) LOAD(Fogf) LOAD(Fogi)
+    LOAD(EnableClientState) LOAD(DisableClientState) LOAD(VertexPointer) LOAD(TexCoordPointer) LOAD(ColorPointer) LOAD(GenLists) LOAD(NewList) LOAD(EndList) LOAD(CallList) LOAD(ShadeModel)
+    printf("GL_VERSION  %s\n", GetString(GL_VERSION));
+    unsigned char a[4], b[4], picture[16 * 16 * 4];
+    memset(picture, 255, sizeof picture);
+    GLuint tex[2], fbo;
+    GenTextures(2, tex); BindTexture(GL_TEXTURE_2D, tex[0]);
+    TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture);
+    TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    // 0: to the window, as before 1.3; 1: to a picture of the game's own
+    for (int way = 0; way < 2; way++) {
+        if (way) {
+            BindTexture(GL_TEXTURE_2D, tex[1]); TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 640, 360, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+            TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+            GenFramebuffers(1, &fbo); BindFramebuffer(GL_FRAMEBUFFER, fbo);
+            FramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex[1], 0);
+            BindTexture(GL_TEXTURE_2D, tex[0]);
+        }
+        const char* to = way ? "texture" : "window";
+        Viewport(0, 0, 640, 360);
+        ClearColor(0, 0, 1, 1); ClearDepth(1); Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        MatrixMode(0x1701); LoadIdentity(); Ortho(0, 640, 360, 0, 1000, 3000); MatrixMode(0x1700); LoadIdentity(); Translatef(0, 0, -2000);
+        ShadeModel(0x1D01); Enable(GL_TEXTURE_2D); Enable(0x0BC0 /* ALPHA_TEST */); AlphaFunc(GL_GREATER, .1f); Disable(GL_DEPTH_TEST);
+        Color4f(1, .5f, 0, 1);
+        Begin(7 /* QUADS */); TexCoord2f(0, 1); Vertex3f(0, 360, 0); TexCoord2f(1, 1); Vertex3f(320, 360, 0); TexCoord2f(1, 0); Vertex3f(320, 0, 0); TexCoord2f(0, 0); Vertex3f(0, 0, 0); End();
+        pixel(100, 100, a); pixel(500, 100, b);
+        CHECK(SAME(a, 255, 128, 0) && SAME(b, 0, 0, 255), "%s: a square corner by corner %d %d %d, %d %d %d", to, a[0], a[1], a[2], b[0], b[1], b[2]);
+        // the game's Tessellator: 32 bytes for a corner, squares, straight from its memory
+        struct { float at[3], uv[2]; unsigned char color[4]; int rest[2]; } v[8] = {
+            {{320, 360, 0}, {0, 1}, {0, 255, 0, 255}}, {{640, 360, 0}, {1, 1}, {0, 255, 0, 255}}, {{640, 180, 0}, {1, 0}, {0, 255, 0, 255}}, {{320, 180, 0}, {0, 0}, {0, 255, 0, 255}},
+            {{320, 180, 0}, {0, 1}, {255, 0, 0, 255}}, {{640, 180, 0}, {1, 1}, {255, 0, 0, 255}}, {{640, 0, 0}, {1, 0}, {255, 0, 0, 255}}, {{320, 0, 0}, {0, 0}, {255, 0, 0, 255}}};
+        VertexPointer(3, GL_FLOAT, 32, v[0].at); TexCoordPointer(2, GL_FLOAT, 32, v[0].uv); ColorPointer(4, GL_UNSIGNED_BYTE, 32, v[0].color);
+        EnableClientState(0x8074); EnableClientState(0x8078); EnableClientState(0x8076);
+        DrawArrays(7, 0, 8);
+        pixel(500, 100, a); pixel(500, 300, b);
+        CHECK(SAME(a, 0, 255, 0) && SAME(b, 255, 0, 0), "%s: squares from memory %d %d %d, %d %d %d", to, a[0], a[1], a[2], b[0], b[1], b[2]);
+        // blocks were kept in lists, with fog and depth
+        GLuint list = GenLists(1);
+        NewList(list, 0x1300 /* COMPILE */); DrawArrays(7, 4, 4); EndList();
+        DisableClientState(0x8074); DisableClientState(0x8078); DisableClientState(0x8076);
+        Enable(0x0B60 /* FOG */); Fogi(0x0B65, 0x2601); Fogf(0x0B63, 5000); Fogf(0x0B64, 6000);
+        Enable(GL_DEPTH_TEST); DepthFunc(GL_LEQUAL); Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); CallList(list);
+        pixel(500, 300, a); pixel(500, 100, b);
+        CHECK(SAME(a, 255, 0, 0) && SAME(b, 0, 0, 255), "%s: a list with fog and depth %d %d %d, %d %d %d", to, a[0], a[1], a[2], b[0], b[1], b[2]);
+        Disable(0x0B60); Disable(GL_DEPTH_TEST);
+        CHECK(GetError() == 0, "%s: no OpenGL errors", to);
+        // and the finished picture is one more square, over the window
+        if (way) { BindFramebuffer(GL_FRAMEBUFFER, 0); BindTexture(GL_TEXTURE_2D, tex[1]); Color4f(1, 1, 1, 1); }
+        for (int i = 0; i < 4; i++) {
+            if (way) { Begin(7); TexCoord2f(0, 0); Vertex3f(0, 360, 0); TexCoord2f(1, 0); Vertex3f(640, 360, 0); TexCoord2f(1, 1); Vertex3f(640, 0, 0); TexCoord2f(0, 1); Vertex3f(0, 0, 0); End(); }
+            if (way && i == 3) { pixel(500, 300, a); CHECK(SAME(a, 255, 0, 0), "the game's picture on the window %d %d %d", a[0], a[1], a[2]); }
+            slashgl_swap(c);
+        }
+        Finish();
+    }
+    CHECK(GetError() == 0, "no OpenGL errors in the old context");
+    slashgl_destroy(c);
+    return 0;
+}
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec + t.tv_nsec / 1e9; }
 
 int main(int argc, char** argv) {
@@ -72,7 +146,6 @@ int main(int argc, char** argv) {
     void* c = slashgl_create(window, 3, 2, 1, NULL);
     if (!c) return printf("FAIL no context: %s\n", slashgl_error()), 1;
     CHECK(slashgl_make_current(c), "current");
-#define LOAD(n) n = slashgl_proc("gl" #n); if (!n) CHECK(0, "gl" #n);
     CALLS(LOAD)
     LOAD(ClearDepth) LOAD(MultiDrawElementsBaseVertex) LOAD(GetTexImage) LOAD(PolygonMode) LOAD(LogicOp) LOAD(MapBuffer) LOAD(BufferStorage)
     printf("GL_VERSION  %s\nGL_RENDERER %s\nGLSL        %s\n", GetString(GL_VERSION), GetString(GL_RENDERER), GetString(GL_SHADING_LANGUAGE_VERSION));
@@ -249,6 +322,7 @@ int main(int argc, char** argv) {
     void* e = slashgl_create(window, 3, 3, 1, NULL);
     CHECK(e && slashgl_make_current(e), "a context again, on the first window, 3.3");
     slashgl_destroy(e);
+    old(window);
     printf(bad ? "%d FAILED\n" : "ALL GOOD\n", bad);
     return bad != 0;
 }

@@ -175,7 +175,8 @@ jobs:
         run: |
           mkdir -p build/java/lib/fonts && cp App/Fonts/Outfit-Medium.ttf build/java/lib/fonts/ && cp lwjgl2/fontconfig.properties build/java/lib/
           "$JAVA_HOME_25_arm64/bin/javac" --release 25 -d build/boot $(find boot -name '*.java')
-          "$JAVA_HOME_25_arm64/bin/jar" --create --file build/natives/boot.jar -C build/boot .
+          "$JAVA_HOME_25_arm64/bin/jar" --create --file build/natives/boot.jar -C build/boot pl
+          "$JAVA_HOME_25_arm64/bin/jar" --create --file build/natives/objc.jar -C build/boot ca
       # Java and the libraries exist only for phones; the simulator runs the same code once it is marked as its own
       - name: Java and libraries for the simulator
         if: matrix.part != 'ipa'
@@ -288,7 +289,7 @@ jobs:
         timeout-minutes: 45
         run: |
           xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
-          if [ ${{ matrix.part }} = gry-loadery ]; then bash tools/games.sh "26.3 quicktest" "26.3 neoforge" "26.3 forge"
+          if [ ${{ matrix.part }} = gry-loadery ]; then bash tools/games.sh "1.21.4 quicktest" "26.3 neoforge" "26.3 forge"
           elif [ ${{ matrix.part }} = gry-loadery2 ]; then bash tools/games.sh "26.2" "1.21.4 neoforge" "1.20.1 forge"
           else bash tools/games.sh "1.21.4" "1.16.5" "1.12.2" "1.7.10" "1.5.2" "1.0"; fi
       # the tests have downloaded the game

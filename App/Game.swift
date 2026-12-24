@@ -115,7 +115,8 @@ enum Game {
 
     private static func options(_ install: Install, _ launch: Launch, _ own: [String]) -> [String] {
         let ours = Bundle.main.bundleURL.path, own2 = launch.lwjgl2 == true ? ["\(ours)/lwjgl2.jar"] : [], older = launch.natives ?? ""
-        let classes = ["\(natives)/boot.jar"] + own2 + launch.classpath.map { Install.shared.appending(path: $0).path }
+        // objc.jar is apart, for Forge takes nothing from boot.jar
+        let classes = ["\(natives)/boot.jar", "\(natives)/objc.jar"] + own2 + launch.classpath.map { Install.shared.appending(path: $0).path }
         #if targetEnvironment(simulator)
         let check = ["-Dslash.check=skyup.pl"]
         #else
