@@ -75,7 +75,7 @@ final class AppTests: XCTestCase {
             XCTAssertEqual(try ServerStatus.number(&bytes), n)
             XCTAssertTrue(bytes.isEmpty)
         }
-        let json = Data(#"{"version":{"name":"§aPaper 26.3"},"players":{"online":7,"max":100},"favicon":"data:image/png;base64,QU\nJD","description":{"text":"§b§lSky§cUP\n","extra":["x",{"text":"y","color":"#0102fF","italic":true}]}}"#.utf8)
+        let json = Data(##"{"version":{"name":"§aPaper 26.3"},"players":{"online":7,"max":100},"favicon":"data:image/png;base64,QU\nJD","description":{"text":"§b§lSky§cUP\n","extra":["x",{"text":"y","color":"#0102fF","italic":true}]}}"##.utf8)
         let server = try NWListener(using: .tcp)
         server.newConnectionHandler = { c in
             c.start(queue: .main)
