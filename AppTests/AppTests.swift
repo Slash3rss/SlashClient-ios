@@ -4,7 +4,6 @@ import XCTest
 @testable import SlashClient
 
 /// The parts a computer without Xcode cannot check: core.js in iOS's own engine, and a whole download. Needs the internet.
-@MainActor
 private extension OurMod {
     /// Our mod as a file, for the tests that need some mod.
     static func trial() throws -> URL {
@@ -14,6 +13,7 @@ private extension OurMod {
     }
 }
 
+@MainActor
 final class AppTests: XCTestCase {
     func testCoreAnswersAndSaysProblemsInWords() async throws {
         let versions: [String] = try await Core.shared.call("versions")
