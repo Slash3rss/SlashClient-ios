@@ -58,7 +58,7 @@ enum IconLibrary {
     static func list() -> [(file: URL, used: Bool)] {
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
         let used = Set(Profiles.all().compactMap { p -> String? in
-            guard let name = (try? Install.sha1(p.icon)).map({ $0.prefix(16) + ".png" }) else { return nil }
+            guard let name = (try? Install.sha1(p.icon)).map({ "\($0.prefix(16)).png" }) else { return nil }
             let to = folder.appending(path: name)
             if !files.fileExists(atPath: to.path) { try? files.copyItem(at: p.icon, to: to) }
             return name

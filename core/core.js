@@ -529,11 +529,19 @@ var core = (() => {
   /** "1.21.4", "0.9.2+mc1.21" and "26.1-rc1"; null for anything else. */
   function numbers(v) {
     const m = /^(\d+(?:\.\d+)*)(-.+)?$/.exec(v.trim().replace(/^v/, '').split('+')[0]);
-    return m && { parts: m[1].split('.').map(Number), early: !!m[2] };
+    return m && { parts: m[1].split('.').map(Number), early: m[2]?.slice(1) ?? '' };
   }
   function order(a, b) {
     for (let i = 0; i < Math.max(a.parts.length, b.parts.length); i++) { const d = (a.parts[i] ?? 0) - (b.parts[i] ?? 0); if (d) return d; }
-    return b.early - a.early;
+    // what follows the dash, "6.8.6" and "6.9.1" or "rc1" and "rc2", piece by piece with numbers before words; without it a version is newer
+    if (!a.early || !b.early) return b.early.length - a.early.length;
+    const x = a.early.split('.'), y = b.early.split('.'), whole = (s) => /^\d+$/.test(s);
+    for (let i = 0; i < Math.min(x.length, y.length); i++) {
+      if (x[i] === y[i]) continue;
+      if (whole(x[i]) && whole(y[i])) return x[i] - y[i] || 0;
+      return whole(x[i]) ? -1 : whole(y[i]) || x[i] > y[i] ? 1 : -1;
+    }
+    return x.length - y.length;
   }
 
   /** Whether a version is in one of `ranges`; null when that cannot be told, and then nobody is warned. */
@@ -551,7 +559,7 @@ var core = (() => {
       // "1.21.2-" also takes what came before the finished 1.21.2
       const before = rest.endsWith('-'), target = before ? rest.slice(0, -1) : rest, open = /^(.*?)\.[xX*](\..*)?$/.exec(target), to = numbers(open?.[1] ?? target);
       if (!have || !to) { unsure = true; continue; }
-      const c = order(have, to), same = have.parts.join('.') === to.parts.join('.'), below = (...parts) => order(have, { parts, early: false }) < 0;
+      const c = order(have, to), same = have.parts.join('.') === to.parts.join('.'), below = (...parts) => order(have, { parts, early: '' }) < 0;
       const ok = open ? to.parts.every((n, i) => (have.parts[i] ?? 0) === n)
         : op === '>=' ? c >= 0 || before && same : op === '<=' ? c <= 0 : op === '>' ? c > 0 : op === '<' ? c < 0 && !(before && same)
         : op === '~' ? c >= 0 && below(to.parts[0], (to.parts[1] ?? 0) + 1) : op === '^' ? c >= 0 && below(to.parts[0] + 1) : c === 0;

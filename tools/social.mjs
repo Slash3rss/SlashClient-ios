@@ -1,11 +1,12 @@
 // The friends server for the tests: the real one from the SlashClient repository, whose GitHub, Google, Discord and Microsoft
 // are made up here, so nothing goes to them; `code` in the browser's way back is who signs in.
-// node tools/social.mjs <SlashClient>/server <folder for its data> [port]
+// node tools/social.mjs <SlashClient>/server <folder for its data> [port] [seed]; `seed` puts in Notch with a friend, a clan and a
+// community, to have something on the pictures.
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [server, data, port = '8811'] = process.argv.slice(2);
+const [server, data, port = '8811', seed] = process.argv.slice(2);
 const { createApp } = await import(pathToFileURL(resolve(server, 'src/app.ts')).href);
 mkdirSync(data, { recursive: true });
 
@@ -33,4 +34,31 @@ const app = createApp({
   dbFile: join(data, 'social.db'), publicUrl: `http://localhost:${port}`, allowDevLogin: true, loginsPerMinute: 1000, webDir: resolve(server, 'web'),
   oauth: { discord: both, microsoft: both, google: both, github: both }, fetchImpl,
 });
-app.server.listen(Number(port), () => console.log(`http://localhost:${port}`));
+await new Promise((ok) => app.server.listen(Number(port), ok));
+if (seed) {
+  const sign = async (name) => {
+    const send = async (token, path, body = {}) => {
+      const res = await fetch(`http://localhost:${port}${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { Authorization: `Bearer ${token}` }) }, body: JSON.stringify(body) });
+      const j = await res.json();
+      if (!res.ok) throw new Error(`${path}: ${j.error}`);
+      return j;
+    };
+    const { token, user } = await send('', '/v1/auth/dev', { name });
+    return { id: user.id, call: (path, body) => send(token, path, body) };
+  };
+  const notch = await sign('Notch'), ola = await sign('Ola'), kuba = await sign('Kuba');
+  for (const one of [ola, kuba]) await one.call('/v1/friends/requests', { handle: 'Notch' });
+  await notch.call(`/v1/friends/requests/${ola.id}/accept`);
+  await ola.call(`/v1/messages/${notch.id}`, { text: 'Hej! Gramy dziś na SkyUp?' });
+  await notch.call(`/v1/messages/${ola.id}`, { text: 'Jasne, za godzinę' });
+  await ola.call('/v1/waypoints', { to: [notch.id], name: 'Baza', x: 120, y: 64, z: -340, dimension: 'minecraft:overworld', world: 'server:skyup.pl' });
+  await notch.call('/v1/clans', { tag: 'TEST', name: 'Klan testowy' });
+  const { community } = await notch.call('/v1/communities', { name: 'Testowa', tag: '', description: 'Do zrzutów', visibility: 'public', joinMode: 'open' });
+  const { link } = await notch.call(`/v1/communities/${community.id}/links`, { minutes: 1440, uses: 5 });
+  await ola.call(`/v1/communities/links/${link.url.split('/').pop()}/join`);
+  const mine = await (await fetch(`http://localhost:${port}/v1/communities/mine`, { headers: { Authorization: `Bearer ${(await (await fetch(`http://localhost:${port}/v1/auth/dev`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"name":"Ola"}' })).json()).token}` } })).json();
+  const room = `/v1/communities/${community.id}/channels/${mine.communities[0].channels.find((c) => c.canPost).id}/messages`;
+  const { message } = await ola.call(room, { text: 'Cześć wszystkim!' });
+  await notch.call(`${room}/${message.id}/reactions`, { emoji: '🔥', on: true });
+}
+console.log(`http://localhost:${port}`);

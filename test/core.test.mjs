@@ -88,6 +88,13 @@ test('move: which mods get a file for another version', async () => {
   assert.deepEqual([m.fine, m.missing, m.unknown], [['b'], ['d'], ['e']]);
 });
 
+test('modcheck: versions with something after a dash', async () => {
+  const works = async (have, range) => !(await run('modcheck', JSON.stringify([
+    { file: 'a.jar', own: JSON.stringify({ id: 'a', version: '1', depends: { b: range } }), inside: [] },
+    { file: 'b.jar', own: JSON.stringify({ id: 'b', version: have }), inside: [] }]), '26.3')).length;
+  for (const [have, range, yes] of [['26.3-6.9.1', '<=26.3-6.8.6', false], ['26.3-6.10.0', '>26.3-6.9.1', true], ['1.0-rc1', '<1.0-rc2', true], ['26.1-rc1', '>=26.1', false], ['26.1-rc1', '>=26.1-', true]]) assert.equal(await works(have, range), yes, `${have} ${range}`);
+});
+
 test('modcheck: missing, double and unfit mods, and silence where nothing is wrong', async () => {
   const run = load(() => ({}));
   const jar = (file, own, inside = []) => ({ file, own: JSON.stringify(own), inside: inside.map((i) => JSON.stringify(i)) });

@@ -32,7 +32,7 @@ struct PackCard: View {
             Note(o.number.isEmpty ? t("Launcher nie wie, którą wersję masz.", "The launcher does not know which version you have.") : t("Masz wersję \(o.number).", "You have version \(o.number)."))
             if newer?.isEmpty == true { Note(t("To najnowsza wersja.", "This is the newest version."), app.look.light) }
             ForEach(newer ?? []) { b in
-                Primary(t("Aktualizuj do \(b.name) (Minecraft \(game(b)))", "Update to \(b.name) (Minecraft \(game(b)))")) { asked = b }
+                Primary(t("Aktualizuj do ", "Update to ") + b.name + (b.name.contains(game(b)) ? "" : " (Minecraft \(game(b)))")) { asked = b }
             }
             if let progress { ProgressView(value: progress).tint(app.look.accent) }
             if busy { Note(t("Chwila…", "One moment…"), app.look.light) } else {

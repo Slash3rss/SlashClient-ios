@@ -77,9 +77,14 @@ final class Launcher {
             screen = .benchmark
         }
         #if targetEnvironment(simulator)
+        if UserDefaults.standard.string(forKey: "nick") != nil, screen == .wizard { screen = .home }
         // the build on GitHub has no fingers and no account: `simctl launch … -play YES -screen mods -nick Notch`
         let trial = UserDefaults.standard
         if let nick = trial.string(forKey: "nick") { accounts = Accounts([Account(name: nick, uuid: "069a79f444e94726a5befca90e38aaf5", token: "0", refresh: "0", expiresAt: 4e12)]) }
+        #if DEBUG
+        // the server of the tests knows this player (tools/social.mjs), and only a server on this machine signs in by the nick
+        if let nick = trial.string(forKey: "nick"), Social.shared.server.hasPrefix("http://localhost"), !Social.shared.signedIn { try? await Social.shared.signInTest(nick) }
+        #endif
         if let friend = trial.string(forKey: "chat") {
             for _ in 0..<50 where Social.shared.friends.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
             if let f = Social.shared.friends.first(where: { $0.name == friend }) { openChat(f.id, false) }
@@ -88,7 +93,6 @@ final class Launcher {
             for _ in 0..<50 where Social.shared.communities.list.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
             if let c = Social.shared.communities.list.first(where: { $0.name == name }) { openCommunity(c.id) }
         }
-        if trial.string(forKey: "nick") != nil, screen == .wizard { screen = .home }
         if let page = trial.string(forKey: "screen").flatMap(Screen.init) { screen = page }
         if trial.bool(forKey: "play") { await start() }
         #endif

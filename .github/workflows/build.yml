@@ -126,7 +126,7 @@ jobs:
         working-directory: build/slashclient/server
         run: |
           npm ci --omit=dev --no-audit --no-fund
-          nohup node "$GITHUB_WORKSPACE/tools/social.mjs" . "$RUNNER_TEMP/social" > "$RUNNER_TEMP/server.log" 2>&1 &
+          nohup node "$GITHUB_WORKSPACE/tools/social.mjs" . "$RUNNER_TEMP/social" 8811 ${{ matrix.part == 'strony' && 'seed' || '' }} > "$RUNNER_TEMP/server.log" 2>&1 &
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8811/v1/health || { cat "$RUNNER_TEMP/server.log"; exit 1; }
       - name: The app for the pictures
         if: matrix.part == 'strony'
