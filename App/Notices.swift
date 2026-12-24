@@ -10,7 +10,11 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
 
     /// Where a tap leads: "chat", "group", "community", "bug", or nowhere.
     struct Notice: Equatable {
-        var kind = Kind.chat, tag = "", title: String, text: String, place = "", to: [String] = []
+        var kind = Kind.chat
+        var tag = ""
+        let title: String, text: String
+        var place = ""
+        var to: [String] = []
     }
 
     /// For the tests: the last one, also when iOS was never asked to show it.
