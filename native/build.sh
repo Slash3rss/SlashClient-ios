@@ -90,7 +90,8 @@ unzip -p "$work/jna.jar" com/sun/jna/darwin-aarch64/libjnidispatch.jnilib > "$ou
 
 for lib in "$out"/*.dylib "$out"/3*/*.dylib; do
   if vtool -show-build "$lib" | grep -q 'platform MACOS'; then xcrun vtool -set-build-version ios 17.0 27.2 -replace -output "$lib" "$lib"; fi
-  names=(-id "@rpath/$(basename "$lib")")
+  # the window was linked with SDL while that still had a number in its name
+  names=(-id "@rpath/$(basename "$lib")" -change @rpath/libSDL3.0.dylib @rpath/libSDL3.dylib)
   while read -r old; do names+=(-change "$old" "$(sed -E 's#/Versions/[^/]+##' <<< "$old")"); done < <(otool -L "$lib" | sed -nE 's#^[[:space:]]+(/System/.*/Versions/[^ ]+) .*#\1#p')
   xcrun install_name_tool "${names[@]}" "$lib"
   codesign -f -s - "$lib"
@@ -106,4 +107,5 @@ curl -fsSL "$raw/LWJGL/lwjgl3/3.4.3/LICENSE.md" > "$out/licenses/LWJGL.txt"
 curl -fsSL "$raw/libffi/libffi/master/LICENSE" > "$out/licenses/libffi.txt"
 curl -fsSL "$raw/KhronosGroup/SPIRV-Cross/main/LICENSE" > "$out/licenses/SPIRV-Cross.txt"
 curl -fsSL "$raw/google/shaderc/main/LICENSE" > "$out/licenses/shaderc.txt"
+otool -L "$out/libglfw.dylib" | grep -q "@rpath/libSDL3.dylib"
 for lib in "$out"/*.dylib "$out"/3*/*.dylib; do vtool -show-build "$lib" | grep -E 'dylib|platform'; otool -L "$lib" | tail -n +3; done
