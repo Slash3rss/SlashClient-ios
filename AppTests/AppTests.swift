@@ -275,6 +275,10 @@ final class AppTests: XCTestCase {
         for (path, text) in [("mods/moj.jar", "mod"), ("mods/off.jar.disabled", "x"), ("mods/slashclient-hud.jar", "x"), ("config/a/b.json", "{}"), ("saves/Świat/level.dat", "świat"), ("saves/Świat/session.lock", "x"), ("options.txt", "fov:1\npreferredGraphicsBackend:vulkan\n")] { try put(path, text) }
         let bare = Set(try XCTUnwrap(Zip(try await Modpacks.save(p, worlds: false))).names)
         XCTAssertEqual(bare, ["overrides/mods/moj.jar", "overrides/config/a/b.json", "overrides/options.txt", "slashclient.profile.json", "modrinth.index.json"])
+        // what goes to other people
+        try put("config/klucz.json", "{\"token\": \"abcdefgh\"}")
+        XCTAssertEqual(Shares.risky(p), ["config/klucz.json"])
+        XCTAssertEqual(Set(try XCTUnwrap(Zip(try await Modpacks.save(p, worlds: false, without: Shares.risky(p)))).names), ["overrides/mods/moj.jar", "overrides/config/a/b.json", "slashclient.profile.json", "modrinth.index.json"])
         let file = try await Modpacks.save(p, worlds: true)
         XCTAssertEqual(file.lastPathComponent, "Żółw_1.mrpack")
         let made = try await Modpacks.install(file) { _ in }
@@ -282,6 +286,13 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: made.dir.appending(path: "saves/Świat/level.dat"), encoding: .utf8), "świat")
         XCTAssertEqual(try String(contentsOf: made.dir.appending(path: "mods/moj.jar"), encoding: .utf8), "mod")
         XCTAssertEqual(try String(contentsOf: made.dir.appending(path: "options.txt"), encoding: .utf8), "fov:1\n")
+    }
+
+    func testCodes() throws {
+        XCTAssertEqual(["abcd-efgh", " ABCDEFGH ", "Mój profil „X” w SlashClient: ABCD-EFGH", "ABCD-EFG0", "nic"].map(Shares.code), ["ABCDEFGH", "ABCDEFGH", "ABCDEFGH", nil, nil])
+        XCTAssertEqual(Shares.shown("ABCDEFGH"), "ABCD-EFGH")
+        XCTAssertEqual(["{\"password\": \"tajne123\"}", "api_key = abcdef", "https://discord.com/api/webhooks/1/ab"].map(Shares.secret), [true, true, true])
+        XCTAssertEqual(["{\"tokenCount\": \"12345\"}", "password = none", "fov: 90.5", "token: true"].map(Shares.secret), [false, false, false, false])
     }
 
     func testStorageAndLog() throws {

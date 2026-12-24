@@ -172,6 +172,23 @@ final class SocialTests: XCTestCase {
         try await ola.keys.revoke(removed)
         XCTAssertFalse(ola.keys.devices.contains { $0.id == third.key.device })
 
+        // a profile given by a code
+        let file = URL.temporaryDirectory.appending(path: UUID().uuidString), zip = try ZipWriter(file)
+        try zip.put("modrinth.index.json", Data("{}".utf8))
+        try zip.close()
+        let pack = try Data(contentsOf: file), code = try await ala.share(pack, "Żółw & 1+1", "26.3")
+        let shares = try await ala.call("GET", "/v1/profile-shares").list("shares")
+        XCTAssertEqual(shares.map { $0.text("name") }, ["Żółw & 1+1"])
+        let copy = try await ola.shared(code)
+        XCTAssertEqual(try Data(contentsOf: copy), pack)
+
+        // the clan and its news
+        _ = try await ala.call("POST", "/v1/clans", ["tag": "TST", "name": "Klan testowy"])
+        _ = try await ala.call("POST", "/v1/clans/invites", ["handle": "Ola"])
+        let asked = try await ola.call("GET", "/v1/clans/mine").list("invites")
+        XCTAssertEqual(asked.first?.object("clan")?.text("tag"), "TST")
+        try await until("the clan's news") { ola.clanNews > 0 }
+
         // the game's way to all this
         let bridge = Bridge(ola, nil, version: "26.3", mod: "0.9.90")
         try await bridge.open()

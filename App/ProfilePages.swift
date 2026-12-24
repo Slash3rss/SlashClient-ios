@@ -40,6 +40,7 @@ struct ProfilesPage: View {
                     .disabled(app.versions.isEmpty)
                 }
             }
+            Item(sign: Sign.key, title: t("Kody profili", "Profile codes"), note: t("Weź profil od znajomego albo daj mu swój", "Get a friend's profile or give yours")) { app.screen = .codes }
             if packing { Note(t("Pakuję profil…", "Packing the profile…"), app.look.light) }
             if let file {
                 ShareLink(item: file) {

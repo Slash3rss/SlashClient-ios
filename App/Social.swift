@@ -177,7 +177,8 @@ final class Social {
     private(set) var groups: [ChatGroup] = []
     private(set) var typing: Set<String> = []
     /// Grow when something changes there, and the pages ask anew.
-    private(set) var clanNews = 0, partyNews = 0
+    private(set) var clanNews = 0
+    private(set) var partyNews = 0
     private(set) var chat: Chat?
     private(set) var pictures = true
     private(set) var newGroups = true
@@ -261,6 +262,24 @@ final class Social {
     /// A request to the server with the session; what went wrong comes as a SocialError.
     func call(_ method: String, _ path: String, _ body: Json? = nil, auth: Bool = true, who: String? = nil) async throws -> Json { Json.of(try await http(method, path, body?.data, auth: auth, who: who)) }
     func download(_ path: String) async throws -> Data { try await http("GET", path, nil) }
+
+    /// Gives a packed profile a code.
+    func share(_ pack: Data, _ name: String, _ version: String) async throws -> String {
+        var about = URLComponents()
+        about.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "game", value: version), URLQueryItem(name: "loader", value: "fabric")]
+        // a plus would be read as a space
+        let query = (about.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+        return Json.of(try await http("POST", "/v1/profile-shares?" + query, pack, type: "application/x-modrinth-modpack+zip")).object("share")?.text("code") ?? ""
+    }
+
+    /// The profile under a code, as a file; without an account too.
+    func shared(_ code: String) async throws -> URL {
+        let to = URL.temporaryDirectory.appending(path: UUID().uuidString + ".mrpack")
+        do { try await http("GET", "/v1/profile-shares/\(code)/file", nil, auth: false).write(to: to) } catch let e as SocialError where e.status == 404 {
+            throw Problem(t("Nie ma takiego kodu albo już wygasł.", "There is no such code, or it has expired."))
+        }
+        return to
+    }
 
     /// A log for a bug report; without an account too. Gives its id.
     func sendLog(_ log: String) async throws -> String { Json.of(try await http("POST", "/v1/logs", Data(log.utf8), type: "text/plain; charset=utf-8", auth: signedIn)).text("id") }
@@ -872,6 +891,8 @@ private func socialText(_ code: String, _ wait: Int) -> String {
     case "bad_clan_name": t("Nazwa klanu: 3–32 znaki.", "Clan name: 3–32 characters.")
     case "clan_full": t("Klan jest pełny.", "The clan is full.")
     case "clan_chat": t("Członków czatu klanu zmienia się w klanie.", "Members of a clan's chat change in the clan.")
+    case "share_limit": t("Masz już za dużo udostępnionych profili. Usuń któryś kod i spróbuj ponownie.", "You have too many shared profiles already. Delete one of the codes and try again.")
+    case "share_quota": t("Udostępnione profile zajmują już całe miejsce. Usuń któryś kod i spróbuj ponownie.", "Your shared profiles take up all the space. Delete one of the codes and try again.")
     case "too_large": t("Obraz jest za duży.", "The picture is too big.")
     case "image_quota": t("Wysłano dziś za dużo obrazów. Spróbuj jutro.", "Too many pictures sent today. Try tomorrow.")
     case "bad_image": t("Nie udało się otworzyć albo wysłać obrazu.", "The picture could not be opened or sent.")

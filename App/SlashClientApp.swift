@@ -75,6 +75,7 @@ struct Main: View {
         case .cosmetics: CosmeticsPage()
         case .rewards: RewardsPage()
         case .clan: ClanPage()
+        case .codes: SharePage()
         case .chat: ChatPage().id(app.chat?.id)
         case .social: SocialPage()
         case .skin: SkinPage()
