@@ -105,7 +105,7 @@ private final class ButtonView: UILabel {
     var on = false { didSet { paint() } }
 
     private func paint() {
-        backgroundColor = (on ? UIColor(red: 0.23, green: 0.51, blue: 0.96, alpha: 1) : UIColor(red: 0.04, green: 0.05, blue: 0.08, alpha: 1)).withAlphaComponent(0.45) }
+        backgroundColor = (on ? UIColor(red: 0.23, green: 0.51, blue: 0.96, alpha: 1) : UIColor(red: 0.04, green: 0.05, blue: 0.08, alpha: 1)).withAlphaComponent(0.45)
     }
 
     override func drawText(in rect: CGRect) { super.drawText(in: rect.insetBy(dx: bounds.height * 0.09, dy: 0)) }
