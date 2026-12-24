@@ -14,15 +14,32 @@ struct Rank: Identifiable {
     }
 }
 
-/// The logo next to players' nicks, made of squares.
-private struct SlashMark: Shape {
+/// The Slash logo players have next to their nicks: squares cut across the middle, each half moved a little (img/badge.svg on a PC).
+struct SlashMark: Shape {
     private static let squares = ["011110", "110011", "110000", "011110", "000011", "110011", "011110"]
     func path(in r: CGRect) -> Path {
-        let side = r.height / 7
-        return Path { p in
-            for (y, row) in Self.squares.enumerated() { for (x, on) in row.enumerated() where on == "1" { p.addRect(CGRect(x: Double(x) * side, y: Double(y) * side, width: side + 0.2, height: side + 0.2)) } }
-        }
+        Self.logo.applying(CGAffineTransform(scaleX: r.height / 472, y: r.height / 472).translatedBy(x: -308, y: -276))
     }
+    private static let logo: Path = {
+        let all = Path { p in
+            for (y, row) in squares.enumerated() { for (x, on) in row.enumerated() where on == "1" { p.addRect(CGRect(x: 326 + x * 62, y: 295 + y * 62, width: 62, height: 62)) } }
+        }
+        func half(_ by: Double, _ corners: [(Double, Double)]) -> Path {
+            let side = Path { p in
+                p.addLines(corners.map { CGPoint(x: $0.0, y: $0.1) })
+                p.closeSubpath()
+            }
+            return all.intersection(side).offsetBy(dx: by, dy: -by)
+        }
+        var both = half(-9, [(0, 0), (1002.8, 0), (0, 1002.8)])
+        both.addPath(half(9, [(1045.2, 0), (2000, 0), (2000, 2000), (0, 2000), (0, 1045.2)]))
+        return both
+    }()
+    /// For the menus of iOS, which show pictures in their own size and the colour of the text.
+    @MainActor static let picture = UIGraphicsImageRenderer(size: CGSize(width: 13, height: 15)).image { c in
+        c.cgContext.addPath(SlashMark().path(in: CGRect(x: 0, y: 0, width: 13, height: 15)).cgPath)
+        c.cgContext.fillPath()
+    }.withRenderingMode(.alwaysTemplate)
 }
 
 /// A nick with what goes before it: the rank and the clan's tag, as on a PC.

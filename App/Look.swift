@@ -364,6 +364,8 @@ struct Field: View {
 /// A field that opens a short list, like the ones for the profile and the account on a PC.
 struct Pick<Picture: View, Options: View>: View {
     let label: String, value: String
+    /// Our logo after the value: this version has our mod.
+    var mod = false
     @ViewBuilder let picture: Picture
     @ViewBuilder let options: Options
     var body: some View {
@@ -373,12 +375,13 @@ struct Pick<Picture: View, Options: View>: View {
                 HStack(spacing: 8) {
                     picture
                     Text(value).font(.outfit(14, bold: true)).foregroundStyle(Color.ink).lineLimit(1)
+                    if mod { SlashMark().fill(Color.ink).frame(width: 13, height: 15) }
                     Spacer(minLength: 0)
                     Icon(sign: Sign.down, size: 11)
                 }
                 .padding(.horizontal, 12).frame(minHeight: 48).glass(10, fill: .well)
             }
-            .accessibilityLabel("\(label): \(value)")
+            .accessibilityLabel("\(label): \(value)" + (mod ? t(", z modem SlashClient", ", with the SlashClient mod") : ""))
         }
     }
 }

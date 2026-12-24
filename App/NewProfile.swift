@@ -126,11 +126,6 @@ struct Versions: View {
         for i in 0..<max(x.count, y.count) { let d = (i < x.count ? x[i] : 0) - (i < y.count ? y[i] : 0); if d != 0 { return d } }
         return 0
     }
-    /// A menu shows a picture in its own size, so it gets a small one.
-    private static let ours: UIImage? = UIImage(named: "logo").map { logo in
-        let size = CGSize(width: 22, height: 22)
-        return UIGraphicsImageRenderer(size: size).image { _ in logo.draw(in: CGRect(origin: .zero, size: size)) }.withRenderingMode(.alwaysOriginal)
-    }
 
     var body: some View {
         let snapshots = app.versions.filter(Self.snapshot), releases = app.versions.filter { !Self.snapshot($0) }
@@ -144,8 +139,8 @@ struct Versions: View {
                 }
                 Pick(label: "Snapshot", value: chosen) {} options: { ForEach(snapshots.filter { Self.like($0) == line }, id: \.self) { v in Button(v) { pick(v) } } }
             } else {
-                Pick(label: t("Wersja gry", "Game version"), value: chosen) { if modded.contains(chosen) { sign } } options: {
-                    ForEach(modded + others, id: \.self) { v in Button { pick(v) } label: { if modded.contains(v) { Label { Text(v) } icon: { sign } } else { Text(v) } } }
+                Pick(label: t("Wersja gry", "Game version"), value: chosen, mod: modded.contains(chosen)) {} options: {
+                    ForEach(modded + others, id: \.self) { v in Button { pick(v) } label: { if modded.contains(v) { Label { Text(v) } icon: { Image(uiImage: SlashMark.picture).accessibilityLabel(t("z modem SlashClient", "with the SlashClient mod")) } } else { Text(v) } } }
                 }
             }
             if !snapshots.isEmpty {
@@ -157,8 +152,6 @@ struct Versions: View {
             if !note.isEmpty { Note(note) }
         }
     }
-
-    @ViewBuilder private var sign: some View { if let ours = Self.ours { Image(uiImage: ours).accessibilityLabel(t("z modem SlashClient", "with the SlashClient mod")) } }
 
     private var note: String {
         guard !Install.modded(chosen) else { return "" }
