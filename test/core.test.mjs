@@ -294,11 +294,15 @@ test('keys: clashes, names and free keys; other lines stay to the letter', async
   const text = 'fov:0.5\r\nkey_key.modx.map:key.keyboard.k\r\nkey_key.slashclient-hud.zoom:key.keyboard.k\r\nkey_key.jump:key.keyboard.k:NONE\r\nkey_key.sneak:key.keyboard.left.shift\r\nkey_key.debug.x:key.keyboard.j\r\nkey_a:key.keyboard.unknown\r\nkey_b:key.keyboard.unknown\r\n';
   const k = await run('keys', text);
   assert.equal(k.count, 7);
-  assert.deepEqual(k.clashes.map((c) => [c.key, c.actions.map((a) => [a.name, a.mod, a.toName])]), [['K', [['Skok', false, ''], ['slashclient-hud: zoom', true, 'J'], ['modx: map', true, 'H']]]]);
-  assert.deepEqual(k.fixes, { 'key.slashclient-hud.zoom': 'key.keyboard.j', 'key.modx.map': 'key.keyboard.h' });
+  assert.deepEqual(k.clashes.map((c) => [c.key, c.actions.map((a) => [a.name, a.mod, a.toName])]), [['K', [['Skok', false, ''], ['slashclient-hud: zoom', true, ''], ['modx: map', true, 'J']]]]);
+  assert.deepEqual(k.fixes, { 'key.modx.map': 'key.keyboard.j' });
   const moved = await run('moveKeys', text, JSON.stringify(k.fixes));
-  assert.equal(moved, text.replace('modx.map:key.keyboard.k', 'modx.map:key.keyboard.h').replace('zoom:key.keyboard.k', 'zoom:key.keyboard.j'));
+  assert.equal(moved, text.replace('modx.map:key.keyboard.k', 'modx.map:key.keyboard.j'));
   assert.deepEqual((await run('keys', moved)).clashes, []);
+  // C as it is in a real pack: the button on the screen presses it for our zoom, so only the other mod's moves
+  const c = 'key_key.saveToolbarActivator:key.keyboard.c\nkey_key.slashclient-hud.zoom:key.keyboard.c\n';
+  assert.deepEqual((await run('keys', c)).clashes, []);
+  assert.deepEqual(Object.keys((await run('keys', `${c}key_zoomify.key.zoom:key.keyboard.c\n`)).fixes), ['zoomify.key.zoom']);
   assert.equal(await run('moveKeys', 'key_a:key.keyboard.k:SHIFT', '{"a":"key.keyboard.j"}'), 'key_a:key.keyboard.j:NONE');
 });
 

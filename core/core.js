@@ -657,22 +657,23 @@ var core = (() => {
     return (modifier ? `${{ SHIFT: 'Shift', CONTROL: 'Ctrl', ALT: 'Alt' }[modifier] ?? modifier} + ` : '') + name;
   }
 
-  /** The actions of options.txt that share a key. The first of each stays, `to` is a free key for the others; `fixes` are for all at once. `mod` ones may have a better name in their mod's file. */
+  /** The actions of options.txt that share a key. Those of the game and of our mod stay, or else the first one; `to` is a free key for the others; `fixes` are for all at once. `mod` ones may have a better name in their mod's file. */
   function keys(text) {
     const all = [...text.matchAll(/^key_([^:\r\n]+):([^:\s]+)(:\w*)?[ \t]*\r?$/gm)].map((m) => ({ action: m[1], key: m[2], modifier: m[3] && m[3] !== ':NONE' ? m[3].slice(1) : '' })), groups = new Map();
     for (const b of all) if (b.key !== 'key.keyboard.unknown' && !withF3(b.action)) groups.set(`${b.key}|${b.modifier}`, [...groups.get(`${b.key}|${b.modifier}`) ?? [], b]);
     const used = new Set(all.filter((b) => !withF3(b.action)).map((b) => b.key)), free = FREE.filter((k) => !used.has(k)), clashes = [], fixes = {};
     let next = 0;
-    // the buttons on the screen press the usual keys of the game and of our mod, so those two stay where they are
+    // the buttons on the screen press the usual keys of the game and of our mod, so those two stay where they are; they share a few keys on purpose, like C
     const rank = (a) => (isGames(a) ? 0 : a.startsWith('key.slashclient-hud.') ? 1 : 2);
     for (const list of groups.values()) {
       let actions = list.map((b) => b.action);
       if (actions.every(isGames)) actions = actions.filter((a) => !WATCHING.includes(a));
-      if (actions.length < 2) continue;
+      if (actions.length < 2 || actions.every((a) => rank(a) < 2)) continue;
       actions.sort((a, b) => rank(a) - rank(b));
-      for (const a of actions.slice(1)) if (next < free.length) fixes[a] = free[next++];
+      const stay = Math.max(1, actions.filter((a) => rank(a) < 2).length);
+      for (const a of actions.slice(stay)) if (next < free.length) fixes[a] = free[next++];
       clashes.push({ key: keyName(list[0].key, list[0].modifier), actions: actions.map((a, i) => {
-        const parts = a.replace(/^key\./, '').split('.'), to = i && free[i - 1] || '';
+        const parts = a.replace(/^key\./, '').split('.'), to = i >= stay && free[i - stay] || '';
         return { action: a, name: actionOf(a) ? t(...actionOf(a)) : parts.length < 2 ? parts[0] : `${parts[0]}: ${parts.slice(1).join(' ').replace(/[_-]/g, ' ')}`, mod: !isGames(a), to, toName: to && keyName(to) };
       }) });
     }
