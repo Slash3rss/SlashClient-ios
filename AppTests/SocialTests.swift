@@ -30,6 +30,22 @@ final class SocialTests: XCTestCase {
         for (password, why) in v.object("passwords")! { XCTAssertEqual(ChatCrypto.passwordProblem(password) ?? "", why as? String, password) }
     }
 
+    func testFoundGif() throws {
+        let at = "https://media2.giphy.com/media/x/", found: Json = ["id": "x1", "title": "kot  \n \"w\" pudełku", "w": 200, "h": 100, "still": at + "s.gif", "preview": at + "a.gif", "full": at + "f.gif", "mp4": at + "m.mp4", "kind": "gif"]
+        let gif = try XCTUnwrap(Gif("giphy", found))
+        XCTAssertEqual(Gif.less(gif.message), "[GIF] kot \"w\" pudełku")
+        XCTAssertFalse(gif.message.contains("\\/"))
+        XCTAssertEqual(Gif.shown(gif.message)?.url, at + "s.gif")
+        XCTAssertEqual(Gif.shown(gif.message)?.shape, 2)
+        XCTAssertNil(Gif("other", found))
+        XCTAssertNil(Gif("giphy", found.merging(["full": "https://example.com/f.gif"]) { $1 }))
+        // too long with everything: without the film
+        let long = try XCTUnwrap(Gif("giphy", found.merging(["mp4": at + String(repeating: "m", count: 440), "still": at + String(repeating: "s", count: 440), "preview": at + String(repeating: "a", count: 440), "full": at + String(repeating: "f", count: 440)]) { $1 }))
+        XCTAssertLessThanOrEqual(long.message.count, 2000)
+        XCTAssertFalse(long.message.contains("mmmm"))
+        XCTAssertNotNil(Gif.shown(long.message))
+    }
+
     func testAddressesAndGifs() {
         XCTAssertTrue(["skyup.pl", "play.x.pl:25566", "żółw.pl"].allSatisfy(Social.isAddress))
         XCTAssertFalse(["", "--evil", "a b", "x.pl:123456", "x.pl\n"].contains(where: Social.isAddress))
@@ -236,6 +252,23 @@ final class SocialTests: XCTestCase {
         try await until("the community's picture") { ala.communities.room?.posts.last?.picture != nil }
         let shot = try XCTUnwrap(ala.communities.room?.posts.last), bytes = try await ala.picture(XCTUnwrap(shot.picture), "/v1/communities/\(club)/images/")
         XCTAssertNotNil(UIImage(data: bytes))
+
+        // its channels, roles, logo and log
+        try await ala.communities.act("POST", "/\(club)/channels", ["name": "budowle", "readRole": "member", "postRole": "moderator", "readRoles": [String](), "writeRoles": [String]()])
+        try await until("the new channel") { ola.communities.community(club)?.channels.first { $0.name == "budowle" }?.canPost == false }
+        try await ala.communities.act("POST", "/\(club)/roles", ["name": "Budowniczy", "color": "#60a5fa", "permissions": ["pin"]])
+        let given = try XCTUnwrap(ala.communities.community(club)?.givable.first)
+        XCTAssertEqual(given.text("name"), "Budowniczy")
+        try await ala.communities.act("POST", "/\(club)/members/\(o)/custom-role", ["role": given.text("id")])
+        try await until("the role") { ola.communities.community(club)?.can("pin") == true }
+        XCTAssertEqual(ola.communities.community(club)?.givable.count, 0)
+        try await ala.communities.act("POST", "/\(club)/members/\(o)/custom-role", ["role": NSNull()])
+        try await until("the role gone") { ola.communities.community(club)?.can("pin") == false }
+        _ = try await ala.upload("/v1/communities/\(club)/logo", Social.logo(red), "image/png")
+        try await ala.communities.load()
+        XCTAssertEqual(ala.communities.community(club)?.j.has("logo"), true)
+        let log = try await ala.call("GET", "/v1/communities/\(club)/log?limit=50").list("log")
+        XCTAssertTrue(Set(log.map { $0.text("action") }).isSuperset(of: ["channel_create", "role_create", "member_role", "logo"]), "\(log)")
         ala.communities.close()
         ola.communities.close()
 

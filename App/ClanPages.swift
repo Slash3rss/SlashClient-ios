@@ -123,7 +123,17 @@ private struct Clan: View {
             }
         }
         if my == "owner" {
-            // shortcut: the name and the logo are changed in the launcher for a PC or Android, add them here when someone asks
+            Card {
+                Heading(sign: Sign.edit, title: t("Nazwa i logo", "Name and logo"))
+                Field(name: t("Tag (2–5 liter lub cyfr)", "Tag (2–5 letters or digits)"), text: $tag)
+                Field(name: t("Nazwa klanu", "Clan name"), text: $name)
+                if tag != clan.text("tag") || name != title { Primary(t("Zapisz", "Save")) { act("POST", "/rename", ["tag": tag.trimmingCharacters(in: .whitespaces), "name": name.trimmingCharacters(in: .whitespaces)]) }.disabled(tag.isEmpty || name.isEmpty) }
+                LogoButtons(has: clan.has("logo"), path: "/v1/clans/mine/logo") { changed() }
+            }
+            .onAppear {
+                tag = clan.text("tag")
+                name = title
+            }
             Item(sign: Sign.delete, title: t("Usuń klan", "Delete the clan"), note: t("Razem z czatem, dla wszystkich", "With its chat, for everyone")) {
                 sure = Sure(title: t("Usunąć klan „\(title)”?", "Delete the clan “\(title)”?"), text: t("Klan i jego czat znikną dla wszystkich (osób: \(members.count)). Tego nie da się cofnąć.", "The clan and its chat disappear for everyone (people: \(members.count)). This cannot be undone."), yes: t("Usuń", "Delete")) { act("DELETE", "/mine") }
             }

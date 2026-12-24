@@ -42,6 +42,11 @@ struct Community: Identifiable {
     /// Built-in roles this member may give to one with `now`.
     func gives(_ now: String) -> [String] { rank(role) >= 2 && rank(now) < rank(role) ? ["member", "moderator", "admin"].filter { rank($0) < rank(role) && $0 != now } : [] }
     var runs: Bool { rank(role) >= 2 }
+    /// The community's own roles this member may give to others.
+    var givable: [Json] {
+        let own = j.object("customRole")?.text("id") ?? "", place = j.list("roles").first { $0.text("id") == own }?.int("position") ?? 0
+        return can("manageRoles") ? j.list("roles").filter { runs || $0.int("position") < place } : []
+    }
     var links: Bool { runs || can("invite") && role != "member" }
 }
 
@@ -65,12 +70,13 @@ struct Post: Identifiable {
         guard let image, !image.yes("expired"), !image.yes("removed"), image.text("id").range(of: #"^[\w-]{22}\z"#, options: .regularExpression) != nil else { return nil }
         return image.text("id")
     }
+    var gif: (url: String, shape: Double)? { deleted ? nil : Gif.shown(text) }
     var poll: Json? { j.object("poll") }
     var pollOpen: Bool { poll.map { !$0.yes("closed") && ($0.int("endsAt") == 0 || Double($0.int("endsAt")) / 1000 > Date.now.timeIntervalSince1970) } ?? false }
     var votes: [Int] { (poll?["mine"] as? [NSNumber])?.map(\.intValue) ?? [] }
-    var short: String { deleted ? t("Wiadomość usunięta", "Message deleted") : image != nil ? t("Zdjęcie", "Picture") : poll?.text("question") ?? text }
+    var short: String { deleted ? t("Wiadomość usunięta", "Message deleted") : image != nil ? t("Zdjęcie", "Picture") : poll?.text("question") ?? Gif.less(text) }
 
-    func canEdit(_ me: String?, _ time: Int) -> Bool { from == me && !deleted && image == nil && poll == nil && Date.now.timeIntervalSince(at) * 1000 < Double(time) }
+    func canEdit(_ me: String?, _ time: Int) -> Bool { from == me && !deleted && image == nil && poll == nil && gif == nil && Date.now.timeIntervalSince(at) * 1000 < Double(time) }
 
     /// A version pushed to everyone does not say what this player did: kept from the one there was.
     func after(_ old: Post) -> Post {

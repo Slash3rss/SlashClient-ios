@@ -211,7 +211,8 @@ private struct About: View {
 
 struct CommunityPage: View {
     @Environment(Launcher.self) private var app
-    @State private var part = ""
+    /// The build's pictures open a part at once: `-part roles`.
+    @State private var part = UserDefaults.standard.string(forKey: "part") ?? ""
     var body: some View {
         let id = app.room?.community ?? ""
         if let c = Social.shared.communities.community(id) {
@@ -234,6 +235,9 @@ struct CommunityPage: View {
         case "slow": t("Tryb powolny", "Slow mode")
         case "bans": t("Bany", "Bans")
         case "settings": t("Ustawienia społeczności", "Community settings")
+        case "channels": t("Kanały", "Channels")
+        case "roles": t("Role", "Roles")
+        case "log": t("Dziennik moderacji", "Moderation log")
         default: t("O społeczności", "About the community")
         }
     }
@@ -305,7 +309,10 @@ private struct ChannelView: View {
                 if c.links { Button(t("Linki zaproszeń", "Invite links")) { go("links") } }
                 if c.can("slowMode"), ch != nil { Button(t("Tryb powolny", "Slow mode")) { go("slow") } }
                 if c.can("ban") { Button(t("Bany", "Bans")) { go("bans") } }
-                if c.runs { Button(t("Nazwa, opis i serwer", "Name, description and server")) { go("settings") } }
+                if c.can("log") { Button(t("Dziennik moderacji", "Moderation log")) { go("log") } }
+                if c.can("manageChannels") { Button(t("Kanały", "Channels")) { go("channels") } }
+                if c.can("manageRoles") { Button(t("Role", "Roles")) { go("roles") } }
+                if c.runs { Button(t("Nazwa, opis, logo i serwer", "Name, description, logo and server")) { go("settings") } }
             } label: { Icon(sign: Sign.more, color: c.j.int("pending") + c.j.int("reports") > 0 ? .gold : .muted).frame(width: 44, height: 44).contentShape(.rect) }
             .accessibilityLabel(t("Więcej: \(c.name)", "More: \(c.name)"))
         }
@@ -341,7 +348,7 @@ private struct ChannelView: View {
                 ForEach(["👍", "❤️", "😂", "😮", "😢", "🔥", "👎", "🎉", "👏", "🤔", "💀", "✅"], id: \.self) { e in Button(e) { change(p, "POST", "/reactions", ["emoji": e, "on": true]) } }
             }
             if p.canEdit(Social.shared.me?.id, now?.editMs ?? 0) { Button(t("Edytuj", "Edit")) { edited = p.text; editing = p; reply = nil } }
-            if p.image == nil, p.poll == nil { Button(t("Kopiuj", "Copy")) { UIPasteboard.general.string = p.text } }
+            if p.image == nil, p.poll == nil, p.gif == nil { Button(t("Kopiuj", "Copy")) { UIPasteboard.general.string = p.text } }
             if c.can("pin") { Button(p.pinned ? t("Odepnij", "Unpin") : t("Przypnij", "Pin")) { change(p, "POST", "/pin", ["pinned": !p.pinned]) } }
             if p.pollOpen, mine || c.can("pin") { Button(t("Zakończ ankietę", "End the poll")) { change(p, "POST", "/poll/close", nil) } }
             if mine || removes {
@@ -377,6 +384,7 @@ private struct ChannelView: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
+                if editing == nil { GifButton { say(now, key, $0) } }
                 if all.limits.int("imageBytes") > 0, editing == nil {
                     PhotosPicker(selection: $photo, matching: .images) { Icon(sign: Sign.picture, color: .muted, size: 17).frame(width: 44, height: 46).contentShape(.rect) }.accessibilityLabel(t("Wyślij zdjęcie", "Send a picture"))
                 }
@@ -406,7 +414,7 @@ private struct ChannelView: View {
                 var body: Json = ["text": text]
                 if let reply { body["replyTo"] = reply.id }
                 try await all.send(now, body)
-                app.drafts[key] = nil
+                if !text.hasPrefix("[GIF]") { app.drafts[key] = nil }
                 reply = nil
             }
         }
@@ -445,7 +453,7 @@ private struct PostView<Options: View>: View {
                 Text([p.name, role.isEmpty || role == "member" ? "" : roleName(role), own].filter { !$0.isEmpty }.joined(separator: " · ")).font(.outfit(12, bold: true)).foregroundStyle(app.look.light)
             }
             if let r = p.j.object("replyTo") {
-                Text(r.yes("deleted") || !r.has("author") ? t("Wiadomość niedostępna", "Message not available") : (r.object("author")?.text("name") ?? "") + ": " + r.text("text"))
+                Text(r.yes("deleted") || !r.has("author") ? t("Wiadomość niedostępna", "Message not available") : (r.object("author")?.text("name") ?? "") + ": " + Gif.less(r.text("text")))
                     .font(.outfit(12)).foregroundStyle(Color.muted).lineLimit(2).padding(8).glass(8, fill: .well)
             }
             content
@@ -457,7 +465,7 @@ private struct PostView<Options: View>: View {
         if p.deleted { Text(t("Wiadomość usunięta", "Message deleted")).foregroundStyle(Color.faint) } else if let poll = p.poll { votes(poll) } else if let id = p.picture {
             let w = p.image?.int("w") ?? 0, h = p.image?.int("h") ?? 0
             ChatPicture(id: id, shape: w > 0 && h > 0 ? Double(w) / Double(h) : 1) { try await Social.shared.picture(id, "/v1/communities/\(p.community)/images/") }
-        } else if p.image != nil { Text(t("Zdjęcia już nie ma", "The picture is gone")).foregroundStyle(Color.faint) } else { Text(linked(p.text)) }
+        } else if p.image != nil { Text(t("Zdjęcia już nie ma", "The picture is gone")).foregroundStyle(Color.faint) } else if let gif = p.gif { GifPicture(gif: gif) } else { Text(linked(p.text)) }
     }
 
     private var reactions: some View {
@@ -496,7 +504,6 @@ private struct PostView<Options: View>: View {
 
 // ---- people, and what the moderators and the founder look after
 
-/// shortcut: channels, roles, the logo and the moderation log are managed in the launcher for a PC or Android, add them here when someone asks
 private struct Part: View {
     @Environment(Launcher.self) private var app
     let c: Community, channel: String, part: String, close: () -> Void
@@ -534,6 +541,9 @@ private struct Part: View {
             case "slow": slow
             case "bans": bans
             case "settings": settings
+            case "channels": ChannelList(c: c)
+            case "roles": RoleList(c: c)
+            case "log": ModerationLog(c: c)
             default: about
             }
         }
@@ -599,9 +609,12 @@ private struct Part: View {
 
     @ViewBuilder private func options(_ m: Json, _ p: Person) -> some View {
         let gives = c.gives(m.text("role")), mutes = c.can("mute", m), kicks = c.can("kick", m), bans = c.can("ban", m), at = "/members/" + p.id
-        if !gives.isEmpty || mutes || kicks || bans {
+        let own = m.object("customRole")?.text("id") ?? "", roles = c.can("manageRoles", m) ? c.givable.filter { $0.text("id") != own } : []
+        if !gives.isEmpty || mutes || kicks || bans || !roles.isEmpty {
             Menu {
                 ForEach(gives, id: \.self) { r in Button(t("Rola: ", "Role: ") + roleName(r)) { act("POST", at + "/role", ["role": r]) } }
+                ForEach(roles.map { ($0.text("id"), $0.text("name")) }, id: \.0) { id, name in Button(t("Własna rola: ", "Own role: ") + name) { act("POST", at + "/custom-role", ["role": id]) } }
+                if !own.isEmpty, c.can("manageRoles", m) { Button(t("Zdejmij własną rolę", "Take the own role away")) { act("POST", at + "/custom-role", ["role": NSNull()]) } }
                 if mutes {
                     if future(m.int("mutedUntil")) { Button(t("Zdejmij wyciszenie", "Unmute")) { act("POST", at + "/mute", ["minutes": 0]) } } else {
                         ForEach([5, 60, 1440, 10080], id: \.self) { n in Button(t("Wycisz: ", "Mute: ") + life(n)) { act("POST", at + "/mute", ["minutes": n]) } }
@@ -746,6 +759,10 @@ private struct Part: View {
 
     @ViewBuilder private var settings: some View {
         Card { About(community: c, yes: t("Zapisz", "Save")) { act("POST", "/settings", $0, t("Zapisano.", "Saved.")) } }
+        Card {
+            Heading(sign: Sign.picture, title: "Logo")
+            LogoButtons(has: c.j.has("logo"), path: "/v1/communities/\(c.id)/logo") { try await all.load() }
+        }
         Card {
             Heading(sign: Sign.servers, title: t("Serwer społeczności", "The community's server"))
             Field(name: t("Adres (puste: bez serwera)", "Address (empty: no server)"), text: $address).textInputAutocapitalization(.never).onAppear { address = c.server }

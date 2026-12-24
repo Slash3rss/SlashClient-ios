@@ -77,6 +77,7 @@ struct Main: View {
         case .clan: ClanPage()
         case .codes: SharePage()
         case .news: NewsPage()
+        case .wizard: Wizard()
         case .communities: CommunitiesPage()
         case .community: CommunityPage()
         case .chat: ChatPage().id(app.chat?.id)

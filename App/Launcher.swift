@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news }
+    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard }
 
     var screen = Screen.home
     private(set) var accounts = Keychain.load()
@@ -62,6 +62,7 @@ final class Launcher {
         Social.shared.start()
         ended = await Game.lastEnd()
         await attempt { versions = try await Core.shared.call("versions") }
+        if accounts.all.isEmpty, !UserDefaults.standard.bool(forKey: "wizardDone") { screen = .wizard }
         #if targetEnvironment(simulator)
         // the build on GitHub has no fingers and no account: `simctl launch … -play YES -screen mods -nick Notch`
         let trial = UserDefaults.standard
@@ -74,6 +75,7 @@ final class Launcher {
             for _ in 0..<50 where Social.shared.communities.list.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
             if let c = Social.shared.communities.list.first(where: { $0.name == name }) { openCommunity(c.id) }
         }
+        if trial.string(forKey: "nick") != nil, screen == .wizard { screen = .home }
         if let page = trial.string(forKey: "screen").flatMap(Screen.init) { screen = page }
         if trial.bool(forKey: "play") { await start() }
         #endif
@@ -91,7 +93,7 @@ final class Launcher {
     // ---- the account
 
     func signIn() {
-        screen = .accounts
+        if screen != .wizard { screen = .accounts }
         signingIn?.cancel()
         signingIn = Task {
             await attempt {

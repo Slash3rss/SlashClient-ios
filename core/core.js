@@ -28,7 +28,8 @@ var core = (() => {
   }
 
   async function get(url) {
-    const { status, body } = await json({ url });
+    // a phone's connection often drops for a moment, and asking again changes nothing on the other side
+    const { status, body } = await json({ url }).catch(() => json({ url }));
     if (status !== 200) throw new Error(`${status} ${url}`);
     return body;
   }

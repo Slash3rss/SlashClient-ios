@@ -3,7 +3,6 @@ import UniformTypeIdentifiers
 
 struct AccountsPage: View {
     @Environment(Launcher.self) private var app
-    @Environment(\.openURL) private var openURL
     @State private var leaving: Account?
 
     var body: some View {
@@ -26,29 +25,38 @@ struct AccountsPage: View {
                     }
                 }
             }
-            if let code = app.code {
-                Card {
-                    Heading(sign: Sign.key, title: t("Zaloguj się", "Sign in"))
-                    Text(code.user).font(.outfit(32, bold: true)).foregroundStyle(Color.gold).textSelection(.enabled)
-                    Note(t("Skopiujemy kod i otworzymy stronę Microsoftu. Wklej kod, zaloguj się i wróć tutaj.", "We will copy the code and open Microsoft's page. Paste the code, sign in and come back here."))
-                    Primary(t("Skopiuj i otwórz", "Copy and open")) {
-                        UIPasteboard.general.string = code.user
-                        if let page = URL(string: code.page) { openURL(page) }
-                    }
-                    Small(t("Anuluj", "Cancel"), .muted) { app.cancelSignIn() }
-                }
-            } else {
-                Card {
-                    Heading(sign: Sign.user, title: t("Konto Microsoft", "Microsoft account"))
-                    Note(app.account == nil ? t("Oficjalne logowanie. Potrzebne jest konto, na którym masz Minecrafta.", "The official sign-in. You need the account that owns Minecraft.") : t("Możesz mieć kilka kont i przełączać się między nimi.", "You can have a few accounts and switch between them."))
-                    Primary(t("Zaloguj przez Microsoft", "Sign in with Microsoft")) { app.signIn() }
-                }
-            }
+            SignIn()
         }
         .alert(t("Usunąć konto z telefonu?", "Remove the account from the phone?"), isPresented: Binding($leaving), presenting: leaving) { a in
             Button(t("Usuń z telefonu", "Remove"), role: .destructive) { app.signOut(a) }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
         } message: { _ in Text(t("Światy i ustawienia zostają. Żeby znów grać na tym koncie, trzeba się będzie zalogować.", "Worlds and settings stay. To play on this account again you will have to sign in.")) }
+    }
+}
+
+/// Signing in with Microsoft, or the code to type on its page.
+struct SignIn: View {
+    @Environment(Launcher.self) private var app
+    @Environment(\.openURL) private var openURL
+    var body: some View {
+        if let code = app.code {
+            Card {
+                Heading(sign: Sign.key, title: t("Zaloguj się", "Sign in"))
+                Text(code.user).font(.outfit(32, bold: true)).foregroundStyle(Color.gold).textSelection(.enabled)
+                Note(t("Skopiujemy kod i otworzymy stronę Microsoftu. Wklej kod, zaloguj się i wróć tutaj.", "We will copy the code and open Microsoft's page. Paste the code, sign in and come back here."))
+                Primary(t("Skopiuj i otwórz", "Copy and open")) {
+                    UIPasteboard.general.string = code.user
+                    if let page = URL(string: code.page) { openURL(page) }
+                }
+                Small(t("Anuluj", "Cancel"), .muted) { app.cancelSignIn() }
+            }
+        } else {
+            Card {
+                Heading(sign: Sign.user, title: t("Konto Microsoft", "Microsoft account"))
+                Note(app.account == nil ? t("Oficjalne logowanie. Potrzebne jest konto, na którym masz Minecrafta.", "The official sign-in. You need the account that owns Minecraft.") : t("Możesz mieć kilka kont i przełączać się między nimi.", "You can have a few accounts and switch between them."))
+                Primary(t("Zaloguj przez Microsoft", "Sign in with Microsoft")) { app.signIn() }
+            }
+        }
     }
 }
 
@@ -85,6 +93,7 @@ struct SettingsPage: View {
             }
             Item(sign: Sign.storage, title: t("Pamięć telefonu", "Phone storage"), note: t("Ile miejsca zajmuje gra i co można usunąć", "How much space the game takes and what can go")) { app.screen = .storage }
             BugReport()
+            Item(sign: Sign.undo, title: t("Kreator pierwszego uruchomienia", "First start guide"), note: t("Przejdź go jeszcze raz", "Go through it again")) { app.screen = .wizard }
             Item(sign: Sign.licences, title: t("Licencje", "Licences"), note: t("Programy innych autorów w tej aplikacji", "Other authors' programs in this app")) { app.screen = .licences }
         }
     }
@@ -105,18 +114,26 @@ struct Line: View {
     }
 }
 
-struct PhonePage: View {
+struct PairingCard: View {
     @Environment(Launcher.self) private var app
     @State private var picking = false
+    var body: some View {
+        Card {
+            Heading(sign: Sign.key, title: t("Plik parowania", "Pairing file"))
+            Note(t("Bez JIT Java jest dziesiątki razy za wolna. GRAJ włącza go samo, gdy jest plik parowania i włączony VPN. Pliku parowania nikomu nie wysyłaj.", "Without JIT Java is tens of times too slow. PLAY turns it on by itself when there is a pairing file and the VPN is on. Never send the pairing file to anyone."))
+            Line(what: t("Plik", "File"), value: app.paired ? t("jest", "ready") : t("brak", "missing"))
+            Primary(app.paired ? t("Zmień plik", "Change the file") : t("Wybierz plik", "Pick the file")) { picking = true }
+        }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { app.takePairing($0) }
+    }
+}
+
+struct PhonePage: View {
+    @Environment(Launcher.self) private var app
 
     var body: some View {
         Page(title: t("Telefon i JIT", "Phone and JIT")) {
-            Card {
-                Heading(sign: Sign.key, title: t("Plik parowania", "Pairing file"))
-                Note(t("Bez JIT Java jest dziesiątki razy za wolna. GRAJ włącza go samo, gdy jest plik parowania i włączony VPN. Pliku parowania nikomu nie wysyłaj.", "Without JIT Java is tens of times too slow. PLAY turns it on by itself when there is a pairing file and the VPN is on. Never send the pairing file to anyone."))
-                Line(what: t("Plik", "File"), value: app.paired ? t("jest", "ready") : t("brak", "missing"))
-                Primary(app.paired ? t("Zmień plik", "Change the file") : t("Wybierz plik", "Pick the file")) { picking = true }
-            }
+            PairingCard()
             Card {
                 Heading(sign: Sign.phone, title: t("Ten telefon", "This phone"))
                 Line(what: "iOS", value: UIDevice.current.systemVersion)
@@ -131,7 +148,6 @@ struct PhonePage: View {
                 if !app.testResult.isEmpty { Line(what: t("Wynik", "Result"), value: app.testResult) }
             }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { app.takePairing($0) }
     }
 }
 

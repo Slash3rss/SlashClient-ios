@@ -410,6 +410,7 @@ struct ChatPage: View {
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
+                if editing == nil { GifButton { say(id, group, $0) }.disabled(busy) }
                 if social.pictures, editing == nil {
                     PhotosPicker(selection: $photo, matching: .images) { Icon(sign: Sign.picture, color: .muted, size: 17).frame(width: 44, height: 46).contentShape(.rect) }.disabled(busy).accessibilityLabel(t("Wyślij zdjęcie", "Send a picture"))
                 }
@@ -446,7 +447,8 @@ struct ChatPage: View {
         Task {
             do {
                 try await Social.shared.send(id, group, text, open: open)
-                app.drafts[id] = nil
+                // a GIF goes by itself: what was being typed stays
+                if !text.hasPrefix("[GIF]") { app.drafts[id] = nil }
             } catch is NoKeys { plain = text } catch { app.message = error.localizedDescription }
             busy = false
         }
@@ -464,7 +466,7 @@ private struct Bubble: View {
             if m.deleted { Text(t("Wiadomość usunięta", "Message deleted")).foregroundStyle(Color.faint) } else if let invite = m.invite { invitation(invite) } else if let id = m.picture {
                 ChatPicture(id: id, shape: m.w > 0 && m.h > 0 ? Double(m.w) / Double(m.h) : 1) { try await Social.shared.picture(id) }
             } else if let gif = m.gif {
-                AsyncImage(url: Social.shared.gif(gif.url)) { $0.resizable() } placeholder: { Color.well }.aspectRatio(gif.shape, contentMode: .fit).frame(width: 220).clipShape(.rect(cornerRadius: 8)).accessibilityLabel("GIF")
+                GifPicture(gif: gif)
             } else { Text(linked(m.text)).foregroundStyle(m.unreadable ? Color.muted : Color.ink) }
             Text([m.at.formatted(date: .omitted, time: .shortened), m.edited && !m.deleted ? t("edytowano", "edited") : "", !m.sealed && !m.deleted && m.invite == nil ? t("bez szyfrowania", "not encrypted") : "", mine && !group && m.read ? t("przeczytano", "read") : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.outfit(11)).foregroundStyle(Color.faint)

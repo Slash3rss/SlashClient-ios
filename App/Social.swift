@@ -116,13 +116,7 @@ struct Message: Identifiable, @unchecked Sendable {
     var event: Json? { raw.object("event") }
     var invite: Json? { raw.object("invite") }
 
-    /// The GIF a message carries and its shape; only from the two providers the launcher for a PC trusts.
-    var gif: (url: String, shape: Double)? {
-        guard sealed, !unreadable, !deleted, text.hasPrefix("[GIF]"), let at = text.range(of: "\nslashgif:") else { return nil }
-        let j = Json.of(Data(text[at.upperBound...].utf8)), url = j.text("s").isEmpty ? j.text("a") : j.text("s")
-        guard url.range(of: #"^https://((media\d?|i)\.giphy\.com|(media\d?|c)\.tenor\.com)/[^\s"<>\\]+$"#, options: .regularExpression) != nil, j.int("w") > 0, j.int("h") > 0 else { return nil }
-        return (url, min(4, max(0.3, Double(j.int("w")) / Double(j.int("h")))))
-    }
+    var gif: (url: String, shape: Double)? { sealed && !unreadable && !deleted ? Gif.shown(text) : nil }
 }
 
 /// The open conversation.
@@ -567,6 +561,8 @@ final class Social {
     /// The longer side and the JPEG quality of pictures to send.
     @ObservationIgnored private var look = (side: 1920, quality: 90)
     @ObservationIgnored private var gifProxy = false
+    /// Whose GIFs the server searches; nil when it has none.
+    private(set) var gifs: String?
 
     /// What the server lets players do now, and how big pictures may be.
     private func loadFeatures() async throws {
@@ -574,7 +570,9 @@ final class Social {
         if let p = j.object("pictures") { look = (min(3840, max(640, p.int("maxSide"))), min(100, max(50, p.int("quality")))) }
         pictures = !f.has("chatImages") || f.yes("chatImages")
         newGroups = !f.has("groups") || f.yes("groups")
-        gifProxy = (try? await call("GET", "/v1/gifs", auth: false))?.yes("proxy") ?? false
+        let g = try? await call("GET", "/v1/gifs", auth: false)
+        gifProxy = g?.yes("proxy") ?? false
+        gifs = g?.yes("enabled") == true ? g?.text("provider") : nil
     }
 
     /// Through our server when it offers that, so GIPHY and Tenor do not see players' addresses.
@@ -583,6 +581,12 @@ final class Social {
         var allowed = CharacterSet.alphanumerics
         allowed.insert(charactersIn: "-._~")
         return URL(string: "\(server)/v1/gifs/media?u=\(url.addingPercentEncoding(withAllowedCharacters: allowed) ?? "")")
+    }
+
+    func findGifs(_ kind: String, _ query: String, _ from: String) async throws -> ([Gif], String) {
+        func encoded(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "" }
+        let j = try await call("GET", "/v1/gifs/search?kind=\(kind)&q=\(encoded(String(query.trimmingCharacters(in: .whitespaces).prefix(50))))&pos=\(encoded(from))")
+        return (j.list("results").compactMap { Gif(j.text("provider"), $0) }, j.text("next"))
     }
 
     func face(_ p: Person) -> URL? {
@@ -847,6 +851,14 @@ final class Social {
         return (image, jpeg)
     }
 
+    /// The middle of a picture as a logo: 64 by 64, as the server takes it.
+    static func logo(_ data: Data) throws -> Data {
+        guard let image = Gallery.small(data, 256), image.size.width > 0, image.size.height > 0 else { throw Problem(t("Nie udało się odczytać tego zdjęcia.", "This picture could not be read.")) }
+        let format = UIGraphicsImageRendererFormat(), by = 64 / min(image.size.width, image.size.height), w = image.size.width * by, h = image.size.height * by
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64), format: format).pngData { _ in image.draw(in: CGRect(x: (64 - w) / 2, y: (64 - h) / 2, width: w, height: h)) }
+    }
+
     /// Pictures opened lately, so scrolling does not download them again.
     @ObservationIgnored private let images = { let c = NSCache<NSString, NSData>(); c.totalCostLimit = 32 << 20; return c }()
 
@@ -949,6 +961,8 @@ private func socialText(_ code: String, _ wait: Int) -> String {
     case "bad_reaction": t("Tej reakcji nie można dodać.", "This reaction cannot be added.")
     case "too_many_reactions": t("Pod tą wiadomością jest już najwięcej różnych reakcji.", "This message has as many different reactions as it can.")
     case "too_many_pins": t("W tym kanale przypięto już najwięcej wiadomości. Najpierw odepnij którąś.", "This channel has as many pinned messages as it can. Unpin one first.")
+    case "gifs_unavailable", "gifs_disabled": t("GIF-y są teraz wyłączone.", "GIFs are off now.")
+    case "gifs_failed": t("Nie udało się wczytać GIF-ów. Spróbuj za chwilę.", "GIFs could not be loaded. Try again in a moment.")
     case "too_many_channels": t("Ta społeczność ma już najwięcej kanałów. Usuń któryś.", "This community has as many channels as it can. Delete one.")
     case "bad_channel_name": t("Nazwa kanału: 2–24 znaki – litery, cyfry, - i _.", "Channel name: 2–24 characters – letters, digits, - and _.")
     case "channel_taken": t("Kanał o tej nazwie już jest.", "There is a channel with this name already.")
