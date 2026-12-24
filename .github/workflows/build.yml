@@ -4,7 +4,7 @@ name: Build
 # with the player's own Apple account. No Mac and no Apple account are needed here.
 on:
   push:
-    paths-ignore: ["java/**", .github/workflows/java.yml]
+    paths-ignore: ["java/**", .github/workflows/java.yml, "native/gl/**", .github/workflows/gl.yml]
   workflow_dispatch:
 
 permissions:

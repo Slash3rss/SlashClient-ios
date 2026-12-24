@@ -1,0 +1,45 @@
+name: OpenGL
+
+# OpenGL for the older versions of the game. It takes minutes to build and rarely changes, so the app takes it from the cache.
+on:
+  push:
+    paths: ["native/gl/**", .github/workflows/gl.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gl:
+    name: OpenGL dla iPhone'a
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v7
+      - run: bash native/gl/build.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gl
+          path: build/gl
+      # the same code runs on the runner's own chip once it is marked as made for Macs
+      - name: Draw with it on this Mac
+        run: |
+          mkdir build/mac && cd build/mac
+          xcrun vtool -set-build-version macos 14.0 27.2 -replace -output libslashgl.dylib ../gl/libslashgl.dylib
+          cp ../native/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib .
+          codesign -f -s - libslashgl.dylib libMoltenVK.dylib
+          xcrun -sdk macosx clang -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
+          ZINK_DEBUG=validation ./test 10
+      - name: Draw with it in the simulator
+        if: ${{ !cancelled() }}
+        run: |
+          SIM=$(xcrun simctl list devices available -j | jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"][] | select(.name == "iPhone 17") | .udid')
+          xcrun simctl boot "$SIM" && xcrun simctl bootstatus "$SIM" > /dev/null
+          mkdir build/sim && cd build/sim
+          xcrun vtool -set-build-version iossim 17.0 27.2 -replace -output libslashgl.dylib ../gl/libslashgl.dylib
+          lipo -thin arm64 ../native/MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64_x86_64-simulator/MoltenVK.framework/MoltenVK -output libMoltenVK.dylib
+          codesign -f -s - libslashgl.dylib libMoltenVK.dylib
+          xcrun -sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
+          xcrun simctl spawn "$SIM" "$PWD/test" 10
