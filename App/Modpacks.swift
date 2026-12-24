@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// What a modpack is made of, as core.js read it; `parts` are the folders in it with files of its own.
-private struct Pack: Decodable { struct File: Decodable, Sendable { let path, url, sha1, project: String; let size: Int64 }; let version, name: String; let files: [File], hands: [Hand], parts: [String] }
+private struct Pack: Decodable { struct File: Decodable, Sendable { let path, url, sha1, project: String; let size: Int64 }; let version, loader, name: String; let files: [File], hands: [Hand], parts: [String] }
 
 /// A file whose author lets players take it only from CurseForge's page.
 struct Hand: Codable, Identifiable, Equatable, Sendable { let project, title, name, page, folder, sha1: String; var id: String { folder + "/" + name } }
@@ -57,7 +57,7 @@ enum Modpacks {
             try remember(stage, o)
         }
         try Hands.save(stage, pack.hands)
-        return try Profiles.adopt(pack.name, pack.version)
+        return try Profiles.adopt(pack.name, pack.version, pack.loader)
     }
 
     /// Another version of the pack in the same profile. Worlds, the game's settings, the list of servers and what the player added
@@ -88,7 +88,9 @@ enum Modpacks {
                 for old in [to, closed] { try? files.removeItem(at: old) }
                 try files.moveItem(at: stage.appending(path: path), to: away ? closed : to)
             }
-            let now = try Profiles.toVersion(p, pack.version)
+            var next = p
+            if p.loader != pack.loader { (next.loader, next.loaderVersion) = (pack.loader, "") }
+            let now = try Profiles.toVersion(next, pack.version)
             try Mods.learn(now, known)
             try remember(now, PackOrigin(project: from.project, title: from.title, id: from.id, number: from.number, at: from.at, files: paths.sorted()))
             try Hands.save(now, pack.hands.filter { !files.fileExists(atPath: now.dir.appending(path: $0.id).path) })
@@ -186,7 +188,7 @@ enum Modpacks {
             let data = try Data(contentsOf: one.file, options: .mappedIfSafe)
             return ["path": one.path, "sha1": try Install.sha1(one.file), "sha512": SHA512.hash(data: data).map { String(format: "%02x", $0) }.joined(), "size": data.count]
         }
-        let saved: Saved = try await Core.shared.call("savedPack", p.name, p.version, String(decoding: JSONSerialization.data(withJSONObject: list), as: UTF8.self))
+        let saved: Saved = try await Core.shared.call("savedPack", p.name, p.version, String(decoding: JSONSerialization.data(withJSONObject: list), as: UTF8.self), p.loads)
         let name = p.name.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)).joined(separator: "_"), to = folder.appending(path: name + ".mrpack")
         let zip = try ZipWriter(to)
         func pack(_ file: URL, _ path: String) throws {
@@ -206,7 +208,7 @@ enum Modpacks {
         }
         if files.fileExists(atPath: p.icon.path) { try pack(p.icon, ".slashclient/icon.png") }
         let parts = ["mods", "resourcepacks", "shaderpacks", "config", "settings"] + (without == nil ? ["options", "servers"] : []) + (worlds ? ["worlds"] : [])
-        try zip.put("slashclient.profile.json", (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": "fabric", "loaderVersion": p.loaderVersion, "icon": files.fileExists(atPath: p.icon.path) ? "custom" : "", "hud": true] as Json).data)
+        try zip.put("slashclient.profile.json", (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": p.loaderName.lowercased(), "loaderVersion": p.loaderVersion, "icon": files.fileExists(atPath: p.icon.path) ? "custom" : "", "hud": true] as Json).data)
         try zip.put("modrinth.index.json", Data(saved.index.utf8))
         try zip.close()
         return to

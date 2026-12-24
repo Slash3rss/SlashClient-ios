@@ -188,12 +188,12 @@ struct ModsPage: View {
     private var place: Profile? { kind == .datapacks ? world.map { Mods.within(profile, $0) } : kind == .packs ? SharedPacks.of(profile) : profile }
     private var about: String {
         switch kind {
-        case .mods: t("Mody z profilu „\(profile.name)” (Minecraft \(profile.version), Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “\(profile.name)” (Minecraft \(profile.version), Fabric). Mods written only for computers may not start on a phone.")
+        case .mods: t("Mody z profilu „\(profile.name)” (Minecraft \(profile.version), \(profile.loaderName)). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “\(profile.name)” (Minecraft \(profile.version), \(profile.loaderName)). Mods written only for computers may not start on a phone.")
         case .packs: t("Paczki zasobów z profilu „\(profile.name)”. Włączysz je w grze: Opcje, Paczki zasobów.", "Resource packs of the profile “\(profile.name)”. Turn them on in the game: Options, Resource Packs.")
         case .shaders: t("Shadery wymagają moda Iris z zakładki „Mody” i mocnego telefonu; nie każdy zadziała. Włączysz je w opcjach grafiki w grze.", "Shaders need the Iris mod from the “Mods” tab and a strong phone; not every one will work. Turn them on in the game's video settings.")
         case .datapacks: world == nil ? t("Datapack instaluje się do wybranego świata, a w tym profilu nie ma jeszcze żadnego. Najpierw stwórz świat w grze.", "A datapack is installed into a chosen world, and this profile has none yet. Create a world in the game first.")
             : t("Datapack instaluje się do wybranego świata i zadziała, gdy znowu go otworzysz.", "A datapack is installed into a chosen world and works when you open it again.")
-        case .modpacks: t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric work. Big packs written for computers may not start on a phone.")
+        case .modpacks: t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica i Quilta. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric and Quilt work. Big packs written for computers may not start on a phone.")
         }
     }
 

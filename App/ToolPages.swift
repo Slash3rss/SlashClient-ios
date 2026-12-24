@@ -36,8 +36,8 @@ struct IconShelf: View {
     private func look() { all = IconLibrary.list() }
 }
 
-/// Which version of Fabric runs the mods: the launcher's own, or one the player needs for a mod.
-struct LoaderVersion: View {
+/// What runs the mods, Fabric or Quilt, and which version of it: the launcher's own, or one the player needs for a mod.
+struct LoaderChoice: View {
     @Environment(Launcher.self) private var app
     @Binding var p: Profile
     @State private var all: [String] = []
@@ -46,18 +46,25 @@ struct LoaderVersion: View {
 
     var body: some View {
         Card {
-            Pick(label: t("Wersja Fabrica", "Fabric version"), value: p.loaderVersion.isEmpty ? usual : p.loaderVersion) {} options: {
-                Button(usual) { set("") }
-                ForEach(all, id: \.self) { v in Button(v) { set(v) } }
+            Heading(sign: Sign.mods, title: t("Co uruchamia mody", "What runs the mods"))
+            Chips(options: [("", "Fabric"), ("quilt", "Quilt")], chosen: p.loader) { set($0, "") }
+            if !p.loader.isEmpty { Note(t("Quilt uruchamia też mody dla Fabrica, także mod SlashClient. Do nowej wersji gry przychodzi później niż Fabric.", "Quilt also runs mods for Fabric, the SlashClient mod too. It comes to a new version of the game later than Fabric.")) }
+            Pick(label: t("Wersja", "Version"), value: p.loaderVersion.isEmpty ? usual : p.loaderVersion) {} options: {
+                Button(usual) { set(p.loader, "") }
+                ForEach(all, id: \.self) { v in Button(v) { set(p.loader, v) } }
             }
-            if !p.loaderVersion.isEmpty { Note(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć. Pliki gry dla tej wersji pobiorą się przy następnym GRAJ.", "With an older version newer mods, the SlashClient mod too, may not start. The game's files for this version are downloaded at the next PLAY.")) }
+            if !p.loaderVersion.isEmpty { Note(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć.", "With an older version newer mods, the SlashClient mod too, may not start.")) }
+            if !p.loads.isEmpty { Note(t("Brakujące pliki pobiorą się przy następnym GRAJ.", "Files that are missing are downloaded at the next PLAY.")) }
         }
-        .task(id: p.version) { all = (try? await Core.shared.call("loaders", p.version)) ?? [] }
+        .task(id: p.version + p.loader) {
+            all = []
+            all = (try? await Core.shared.call("loaders", p.version, p.loader.isEmpty ? "" : "quilt-")) ?? []
+        }
     }
 
-    private func set(_ v: String) {
+    private func set(_ loader: String, _ version: String) {
         var new = p
-        new.loaderVersion = v
+        (new.loader, new.loaderVersion) = (loader, version)
         app.talk { p = try Profiles.save(new) }
     }
 }

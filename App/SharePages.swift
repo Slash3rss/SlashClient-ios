@@ -58,7 +58,7 @@ enum Shares {
         defer { try? FileManager.default.removeItem(at: file) }
         let data = try Data(contentsOf: file, options: .mappedIfSafe)
         try fits(data, max)
-        return (try await Social.shared.share(data, p.name, p.version), kept)
+        return (try await Social.shared.share(data, p.name, p.version, p.loaderName.lowercased()), kept)
     }
 }
 

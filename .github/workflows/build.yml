@@ -197,7 +197,7 @@ jobs:
       # the tests have downloaded the game
       - name: The game in the simulator
         if: ${{ !cancelled() && matrix.part == 'testy' }}
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: |
           app=$(xcrun simctl get_app_container "$SIM" pl.slashclient.launcher data)/Documents
           xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -play YES
@@ -210,6 +210,19 @@ jobs:
           cat "$app/java.log"
           head -150 "$app"/java-crash.log "$app"/*/crash-reports/* 2>/dev/null || true
           tail -5 "$app"/*/logs/latest.log
+          # the same profile with Quilt: it gets past its own checks of the mods, and our mod is among them
+          folder=$(dirname "$(dirname "$(ls -t "$app"/*/logs/latest.log | head -1)")")
+          echo '{"name":"Minecraft 26.3","version":"26.3","loader":"quilt"}' > "$folder/profile.json"
+          xcrun simctl terminate "$SIM" pl.slashclient.launcher || true
+          mv "$folder/logs/latest.log" "$folder/logs/fabric.log"
+          xcrun simctl launch "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -play YES
+          for i in $(seq 1 15); do
+            sleep 10
+            grep -q 'Render thread' "$folder/logs/latest.log" 2>/dev/null && break
+          done
+          cp "$folder/logs/latest.log" build/quilt.log || cp "$app/java.log" build/quilt.log
+          head -80 build/quilt.log
+          grep -q 'Quilt Loader' build/quilt.log && grep -q slashclient build/quilt.log && grep -q 'Render thread' build/quilt.log
       - uses: actions/upload-artifact@v7
         if: always() && matrix.part != 'ipa'
         with:

@@ -258,7 +258,7 @@ enum Bugs {
         let screen = UIScreen.main.nativeBounds.size
         let mods = Mods.list(p, .mods).filter(\.on).prefix(400).map { "\($0.name) \($0.version)".trimmingCharacters(in: .whitespaces) }
         let details: Json = [
-            "launcher": version, "game": p.version, "loader": "Fabric", "java": "25", "memory": "\(Settings.memory) MB", "os": "iOS \(UIDevice.current.systemVersion), \(model)", "cpu": "Apple", "gpu": "Apple",
+            "launcher": version, "game": p.version, "loader": p.loaderName, "java": "25", "memory": "\(Settings.memory) MB", "os": "iOS \(UIDevice.current.systemVersion), \(model)", "cpu": "Apple", "gpu": "Apple",
             "ram": "\(Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded(.up))) GB", "screen": "\(Int(screen.height))×\(Int(screen.width))", "mods": Array(mods),
         ]
         // an older server, or one taking no reports: the page opens with the log alone

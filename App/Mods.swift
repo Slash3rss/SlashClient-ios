@@ -82,7 +82,7 @@ enum Mods {
         guard let zip = Zip(file) else { return nil }
         switch kind {
         case .mods:
-            guard let json = zip.read("fabric.mod.json") else { return nil }
+            guard let json = saidBy(zip) else { return nil }
             // some mods write it with line breaks inside texts, which the game forgives; then the file's name has to do
             let about = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any]
             return Mod(file: file, mod: about?["id"] as? String ?? plain.lowercased(), name: about?["name"] as? String ?? plain, version: about?["version"] as? String ?? "")
@@ -93,9 +93,25 @@ enum Mods {
         }
     }
 
+    /// What a mod says about itself in Fabric's way. One only for Quilt says the same in its own, and that is written anew.
+    private static func saidBy(_ zip: Zip) -> Data? {
+        if let json = zip.read("fabric.mod.json") { return json }
+        guard let q = zip.read("quilt.mod.json").map(Json.of)?.object("quilt_loader") else { return nil }
+        func ids(_ key: String) -> [String] {
+            (q[key] as? [Any] ?? []).compactMap { one -> String? in
+                let j = one as? Json
+                // with the group before it, as "org.quiltmc:qsl"
+                return j?.yes("optional") == true ? nil : (one as? String ?? j?.text("id"))?.components(separatedBy: ":").last
+            }
+        }
+        // shortcut: which versions it needs is left to Quilt; read them when players hit it
+        let needs = Dictionary(ids("depends").map { ($0, "*") }) { a, _ in a }
+        return (["id": q.text("id"), "name": q.object("metadata")?.text("name") ?? q.text("id"), "version": q.text("version"), "provides": ids("provides"), "depends": needs] as Json).data
+    }
+
     /// The mods that this one does not start without, by their own names.
     static func needs(_ m: Mod) -> Set<String> {
-        guard let json = Zip(m.file)?.read("fabric.mod.json") else { return [] }
+        guard let json = Zip(m.file).flatMap(saidBy) else { return [] }
         return Set((Json.of(json).object("depends") ?? [:]).keys)
     }
 
@@ -122,6 +138,7 @@ enum Mods {
     /// Puts a checked file in the profile, in place of any older one of the same mod and of `old`. Returns its Mod.id.
     @discardableResult
     private static func put(_ p: Profile, _ kind: Kind, _ part: URL, _ mod: Mod, _ name: String, old: String? = nil) throws -> String {
+        if kind == .mods, p.loader.isEmpty, Zip(part)?.names.contains("fabric.mod.json") == false { throw notOne(kind) }
         let files = FileManager.default, folder = p.dir.appending(path: kind.folder)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         let here = list(p, kind), before = here.filter { $0.id == old || kind == .mods && $0.mod == mod.mod }, others = here.filter { !before.contains($0) }.map(\.id)
@@ -251,12 +268,12 @@ enum Mods {
     static func check(_ p: Profile) async throws -> [Trouble] {
         let files = FileManager.default
         let jars: [Jar] = list(p, .mods).filter(\.on).compactMap { m in
-            guard let zip = Zip(m.file), let own = zip.read("fabric.mod.json") else { return nil }
+            guard let zip = Zip(m.file), let own = saidBy(zip) else { return nil }
             let inside: [String] = zip.names.filter { $0.hasPrefix("META-INF/jars/") && $0.hasSuffix(".jar") }.compactMap { name in
                 let part = files.temporaryDirectory.appending(path: UUID().uuidString)
                 defer { try? files.removeItem(at: part) }
                 try? zip.extract(name, to: part)
-                return Zip(part)?.read("fabric.mod.json").map { String(decoding: $0, as: UTF8.self) }
+                return Zip(part).flatMap(saidBy).map { String(decoding: $0, as: UTF8.self) }
             }
             return Jar(file: m.id, own: String(decoding: own, as: UTF8.self), inside: inside)
         }

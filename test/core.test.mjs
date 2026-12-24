@@ -100,6 +100,24 @@ test('a chosen Fabric: its files, and why a too old one does not start', async (
   assert.match(await run('ended', log, '0.19.0'), /Domyślna|Default/);
 });
 
+test('Quilt: its own list, the newest finished version, and words when a game has none', async () => {
+  const at = 'https://meta.quiltmc.org/v3/versions/loader/', one = (v) => ({ loader: { version: v } }), list = ['0.20.0-beta.9', '0.30.1', '0.31.0-beta.2', '0.30.2', '0.20.0'].map(one);
+  const quilt = { mainClass: 'Quilt', libraries: [{ name: 'org.quiltmc:quilt-loader:0.30.2', url: 'https://maven.quiltmc.org/repository/release/' }] };
+  const known = internet({ [`${at}26.3`]: list, [`${at}26.3/0.30.2/profile/json`]: quilt });
+  const run = load((rq) => (rq.url.includes('/0.30.1/profile') ? { status: 404 } : known(rq)));
+  assert.deepEqual(await run('loaders', '26.3', 'quilt-'), ['0.31.0-beta.2', '0.30.2', '0.30.1', '0.20.0', '0.20.0-beta.9']);
+  const { launch, files } = await run('plan', '26.3', 'quilt-');
+  assert.equal(launch.main, 'Quilt');
+  assert.ok(launch.classpath.some((p) => p.endsWith('quilt-loader-0.30.2.jar')) && !launch.classpath.some((p) => p.includes('fabric-loader')));
+  assert.ok(files.some((f) => f.path.startsWith('mods/fabric-api-')));
+  await assert.rejects(run('plan', '26.3', 'quilt-0.30.1'), /Quilt nie ma/);
+  const log = 'Mod x requires version 0.19.3 or later of fabricloader, but only wrong versions are present\nException in thread';
+  assert.match(await run('ended', log, 'quilt-0.20.0'), /nowszego Quilta/);
+  const { index } = await run('savedPack', 'x', '26.3', '[]', 'quilt-');
+  assert.equal(JSON.parse(index).dependencies['quilt-loader'], '0.30.2');
+  assert.equal((await run('pack', index)).loader, 'quilt');
+});
+
 test('modcheck: versions with something after a dash', async () => {
   const run = load(() => ({}));
   const works = async (have, range) => !(await run('modcheck', JSON.stringify([
@@ -244,7 +262,7 @@ test('pack: what to download, and why a pack cannot be used', async () => {
   const one = (path, url, more) => ({ path, downloads: ['http://x/a', url], hashes: { sha1 }, fileSize: 5, ...more });
   const index = (more) => JSON.stringify({ name: ' Paczka ', dependencies: { minecraft: '26.3', 'fabric-loader': '0.20.1' }, files: [], ...more });
   assert.deepEqual(await core('pack', index({ files: [one('mods\\a.jar', cdn + 'AbC/versions/1/a.jar'), one('mods/api.jar', cdn + 'P7dR8mSH/versions/1/b.jar'), one('mods/s.jar', 'https://x/s', { env: { client: 'unsupported' } }), one('config/c', 'https://x/c'), one('profile.json', 'https://x/p')] })),
-    { version: '26.3', name: 'Paczka', files: [{ path: 'mods/a.jar', url: cdn + 'AbC/versions/1/a.jar', sha1: 'a'.repeat(40), project: 'AbC', size: 5 }, { path: 'config/c', url: 'https://x/c', sha1: 'a'.repeat(40), project: '', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
+    { version: '26.3', loader: '', name: 'Paczka', files: [{ path: 'mods/a.jar', url: cdn + 'AbC/versions/1/a.jar', sha1: 'a'.repeat(40), project: 'AbC', size: 5 }, { path: 'config/c', url: 'https://x/c', sha1: 'a'.repeat(40), project: '', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
   await assert.rejects(core('pack', index({ files: [one('../a', 'https://x/a')] })), /bad file/);
   await assert.rejects(core('pack', 'x'), /To nie jest paczka/);
   await assert.rejects(core('pack', index({ dependencies: { minecraft: '1.21.1', 'fabric-loader': '1' } })), /dla Minecrafta 1\.21\.1/);
@@ -257,7 +275,7 @@ test('a saved profile: links to what Modrinth has, and it opens again', async ()
   const core = load(({ body }) => (assert.deepEqual(JSON.parse(body).hashes, [a, b]), { body: { [a]: { files: [{ url, hashes: { sha1: a } }] } } }));
   const { linked, index } = await core('savedPack', 'Mój', '26.3', files);
   assert.deepEqual(linked, ['mods/a.jar']);
-  assert.deepEqual(await core('pack', index), { version: '26.3', name: 'Mój', files: [{ path: 'mods/a.jar', url, sha1: a, project: 'AbC', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
+  assert.deepEqual(await core('pack', index), { version: '26.3', loader: '', name: 'Mój', files: [{ path: 'mods/a.jar', url, sha1: a, project: 'AbC', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
   assert.deepEqual((await load(() => ({ status: 500 }))('savedPack', 'x', '26.3', files)).linked, []);
 });
 

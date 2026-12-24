@@ -215,7 +215,9 @@ struct ProfileOptions: View {
             }
             GameFiles(p: p)
             IconShelf(profile: p)
-            LoaderVersion(p: $p)
+            LoaderChoice(p: $p)
+                // these two save it on their own, and PLAY has to know
+                .onChange(of: p) { if app.profile.key == p.key { app.profile = p } }
             JavaOptions(p: $p)
         }
         .disabled(busy || app.progress != nil || app.starting)

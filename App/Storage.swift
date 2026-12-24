@@ -48,13 +48,14 @@ struct Storage: Sendable {
         var keep: Set<String> = []
         var seen: Set<String> = []
         for p in profiles where !p.deleted {
-            let version = p.version, loader = p.loaderVersion
-            guard seen.insert(version + " " + loader).inserted else { continue }
+            let install = Install(profile: p)
+            guard seen.insert(install.mark).inserted else { continue }
             // one that was never downloaded whole has nothing here to lose but time
-            guard Install(profile: Profile(dir: Install.shared, version: version, name: "", loaderVersion: loader)).launch != nil else { continue }
-            guard let plan: Plan = try? await Core.shared.call("plan", version, loader), let index = try? String(contentsOf: Install.shared.appending(path: plan.index), encoding: .utf8),
+            guard let launch = install.launch else { continue }
+            guard let plan: Plan = try? await Core.shared.call("plan", p.version, p.loads), let index = try? String(contentsOf: Install.shared.appending(path: plan.index), encoding: .utf8),
                   let sounds: [GameFile] = try? await Core.shared.call("objects", index) else { return nil }
-            keep.formUnion((plan.files + sounds).map(\.path) + [Install.mark(version, loader)])
+            // what it starts with now stays too: a newer Quilt can be out already
+            keep.formUnion((plan.files + sounds).map(\.path) + [install.mark] + launch.classpath)
         }
         return keep
     }
@@ -76,7 +77,7 @@ struct StoragePage: View {
         Page(title: t("Pamięć telefonu", "Phone storage"), back: { app.screen = .settings }) {
             if let s {
                 Card {
-                    Line(what: t("Gra i Fabric", "The game and Fabric"), value: text(s.game))
+                    Line(what: t("Gra z Fabricem i Quiltem", "The game with Fabric and Quilt"), value: text(s.game))
                     Line(what: t("Światy", "Worlds"), value: text(s.worlds))
                     Line(what: t("Kopie światów", "Copies of worlds"), value: text(s.copies))
                     Line(what: t("Mody i paczki", "Mods and packs"), value: text(s.mods))

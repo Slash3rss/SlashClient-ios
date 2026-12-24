@@ -12,8 +12,13 @@ struct Profile: Identifiable, Equatable {
     var weak = ""
     /// The player's own options for Java, as they were typed (JavaArgs).
     var java = ""
-    /// Fabric's version, when a mod needs another than the launcher's own; empty: that one.
+    /// What loads the mods: empty is Fabric, or "quilt".
+    var loader = ""
+    /// Its version, when a mod needs another than the launcher's own; empty: that one.
     var loaderVersion = ""
+    /// Both as core.js takes them.
+    var loads: String { loader.isEmpty ? loaderVersion : loader + "-" + loaderVersion }
+    var loaderName: String { loader.isEmpty ? "Fabric" : "Quilt" }
     /// The game's settings and servers (Sync) and the folder of resource packs (SharedPacks) common with other profiles.
     var shared = false, packs = false
 
@@ -29,7 +34,7 @@ enum Profiles {
     nonisolated(unsafe) static var root = URL.documentsDirectory
     private static var folder: URL { root.appending(path: "Profile") }
     // the same fields as in the launcher for Android
-    private struct Saved: Codable { var name, version: String; var deleted: Bool?; var account, weak, java, loaderVersion: String?; var shared, packs: Bool? }
+    private struct Saved: Codable { var name, version: String; var deleted: Bool?; var account, weak, java, loader, loaderVersion: String?; var shared, packs: Bool? }
 
     /// Every profile on the phone, removed ones too.
     static func all() -> [Profile] {
@@ -46,8 +51,8 @@ enum Profiles {
         let saved = (try? Data(contentsOf: dir.appending(path: "profile.json"))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         guard let version = saved?.version ?? version else { return nil }
         // it becomes a part of an address and of a file's name
-        let loader = saved?.loaderVersion ?? ""
-        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "", java: saved?.java ?? "", loaderVersion: loader.wholeMatch(of: /[\w.+-]+/) == nil ? "" : loader, shared: saved?.shared ?? false, packs: saved?.packs ?? false)
+        let number = saved?.loaderVersion ?? ""
+        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "", java: saved?.java ?? "", loader: saved?.loader == "quilt" ? "quilt" : "", loaderVersion: number.wholeMatch(of: /[\w.+-]+/) == nil ? "" : number, shared: saved?.shared ?? false, packs: saved?.packs ?? false)
     }
 
     /// The one to play. A new player gets one with the version whose game is known to work.
@@ -67,7 +72,7 @@ enum Profiles {
     @discardableResult
     static func save(_ p: Profile) throws -> Profile {
         try FileManager.default.createDirectory(at: p.dir, withIntermediateDirectories: true)
-        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted, account: p.account, weak: p.weak, java: p.java, loaderVersion: p.loaderVersion, shared: p.shared, packs: p.packs)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
+        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted, account: p.account, weak: p.weak, java: p.java, loader: p.loader, loaderVersion: p.loaderVersion, shared: p.shared, packs: p.packs)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
         return p
     }
 
@@ -84,13 +89,13 @@ enum Profiles {
     static var stage: URL { folder.appending(path: ".part") }
 
     /// Makes a profile out of what is in `stage`.
-    static func adopt(_ name: String, _ version: String) throws -> Profile {
+    static func adopt(_ name: String, _ version: String, _ loader: String = "") throws -> Profile {
         // a second copy, or a file taken in twice, gets a number, so they can be told apart
         let wanted = named(name, version), taken = Set(all().map(\.name))
         let free = taken.contains(wanted) ? (2...).lazy.map { "\(wanted) \($0)" }.first { !taken.contains($0) }! : wanted
-        let made = try save(Profile(dir: stage, version: version, name: free)), dir = next()
+        let made = try save(Profile(dir: stage, version: version, name: free, loader: loader)), dir = next()
         try FileManager.default.moveItem(at: stage, to: dir)
-        return Profile(dir: dir, version: version, name: made.name)
+        return Profile(dir: dir, version: version, name: made.name, loader: loader)
     }
 
     /// nil takes the picture away.
@@ -108,7 +113,7 @@ enum Profiles {
         defer { try? files.removeItem(at: stage) }
         try files.createDirectory(at: stage, withIntermediateDirectories: true)
         for name in try files.contentsOfDirectory(atPath: p.dir.path) where !left.contains(name) { try files.copyItem(at: p.dir.appending(path: name), to: stage.appending(path: name)) }
-        var made = try adopt(p.name + t(" (kopia)", " (copy)"), p.version)
+        var made = try adopt(p.name + t(" (kopia)", " (copy)"), p.version, p.loader)
         made.account = p.account
         made.weak = p.weak
         made.java = p.java

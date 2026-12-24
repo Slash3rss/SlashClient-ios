@@ -96,7 +96,7 @@ final class Launcher {
             if let c = Social.shared.communities.list.first(where: { $0.name == name }) { openCommunity(c.id) }
         }
         if let page = trial.string(forKey: "screen").flatMap(Screen.init) { screen = page }
-        if trial.bool(forKey: "play") { await start() }
+        if trial.bool(forKey: "play") { if ready { await start() } else { await download() } }
         #endif
     }
 

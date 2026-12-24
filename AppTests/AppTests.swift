@@ -94,6 +94,34 @@ final class AppTests: XCTestCase {
         XCTAssertGreaterThan(real.most, 0)
     }
 
+    func testQuilt() async throws {
+        let plan: Plan = try await Core.shared.call("plan", "26.3", "quilt-")
+        XCTAssertTrue(plan.launch.main.hasPrefix("org.quiltmc."), plan.launch.main)
+        let old = Profiles.root
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            try? FileManager.default.removeItem(at: Profiles.root)
+            Profiles.root = old
+        }
+        var p = try Profiles.create("Quilt", "26.3")
+        let file = Profiles.root.appending(path: "own.jar"), zip = try ZipWriter(file)
+        let said = #"{"schema_version":1,"quilt_loader":{"group":"a.b","id":"own","version":"1.2","metadata":{"name":"Own"},"depends":["quilt_loader",{"id":"a.b:lib","versions":">=1"},{"id":"maybe","optional":true}]}}"#
+        try zip.put("quilt.mod.json", Data(said.utf8))
+        try zip.close()
+        // Fabric cannot run it
+        XCTAssertThrowsError(try Mods.add(p, .mods, file))
+        p.loader = "quilt"
+        try Profiles.save(p)
+        XCTAssertEqual(Profiles.all().map(\.loads), ["quilt-"])
+        try Mods.add(p, .mods, file)
+        let mod = try XCTUnwrap(Mods.list(p, .mods).first)
+        XCTAssertEqual([mod.mod, mod.name, mod.version], ["own", "Own", "1.2"])
+        XCTAssertEqual(Mods.needs(mod), ["quilt_loader", "lib"])
+        let troubles = try await Mods.check(p)
+        XCTAssertEqual(troubles.map(\.missing), ["lib"])
+        XCTAssertEqual(try Profiles.duplicate(p, worlds: false).loader, "quilt")
+    }
+
     func testServerList() async throws {
         let list: [Server] = try await Core.shared.call("servers")
         XCTAssertGreaterThan(list.count, 100)

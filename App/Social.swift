@@ -287,23 +287,23 @@ final class Social {
     func download(_ path: String) async throws -> Data { try await http("GET", path, nil) }
 
     /// What the server writes down about a packed profile.
-    private func about(_ name: String, _ version: String, _ more: [URLQueryItem] = []) -> String {
+    private func about(_ name: String, _ version: String, _ loader: String, _ more: [URLQueryItem] = []) -> String {
         var about = URLComponents()
-        about.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "game", value: version), URLQueryItem(name: "loader", value: "fabric")] + more
+        about.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "game", value: version), URLQueryItem(name: "loader", value: loader)] + more
         // a plus would be read as a space
         return "?" + (about.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
     }
     private static let packType = "application/x-modrinth-modpack+zip"
 
     /// Gives a packed profile a code.
-    func share(_ pack: Data, _ name: String, _ version: String) async throws -> String {
-        try await upload("/v1/profile-shares" + about(name, version), pack, Self.packType).object("share")?.text("code") ?? ""
+    func share(_ pack: Data, _ name: String, _ version: String, _ loader: String = "fabric") async throws -> String {
+        try await upload("/v1/profile-shares" + about(name, version, loader), pack, Self.packType).object("share")?.text("code") ?? ""
     }
 
     /// Puts a packed profile on the account; gives the version it has there now.
     func keep(_ pack: Data, _ p: Profile, _ link: CloudLink, _ force: Bool) async throws -> Int {
         let more = [URLQueryItem(name: "device", value: UIDevice.current.model), URLQueryItem(name: "base", value: String(link.revision))] + (force ? [URLQueryItem(name: "force", value: "1")] : [])
-        return Json.of(try await http("PUT", "/v1/cloud-profiles/" + link.id + about(p.name, p.version, more), pack, type: Self.packType)).object("profile")?.int("revision") ?? 0
+        return Json.of(try await http("PUT", "/v1/cloud-profiles/" + link.id + about(p.name, p.version, p.loaderName.lowercased(), more), pack, type: Self.packType)).object("profile")?.int("revision") ?? 0
     }
 
     /// The profile under a code, as a file; without an account too.

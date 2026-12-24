@@ -128,19 +128,41 @@ var core = (() => {
   /** Mojang's libraries that Java on an iPhone can use: those for macOS, without their native parts, which iOS does not load. For the bridge to a Mac's menus see boot/. */
   const wanted = (l) => !/:(natives-|osx-|linux-)/.test(l.name) && !l.name.startsWith('ca.weblite:java-objc-bridge:') && (!l.rules || l.rules.some((r) => r.action === 'allow' && (!r.os || r.os.name === 'osx')));
 
-  /** Fabric's versions for a version of the game, the newest first. */
-  async function loaders(version) {
-    return (await get(`https://meta.fabricmc.net/v2/versions/loader/${version}`)).map((l) => l.loader.version).filter((v) => /^[\w.+-]+$/.test(v)).slice(0, 40);
+  // what loads the mods: Fabric's version, '' for the launcher's own, and for Quilt 'quilt-' with its version or without one for the newest
+  const ofQuilt = (loader) => loader.startsWith('quilt-'), numberOf = (loader) => loader.replace(/^quilt-/, '');
+  const metaOf = (loader) => (ofQuilt(loader) ? 'https://meta.quiltmc.org/v3/versions/loader' : 'https://meta.fabricmc.net/v2/versions/loader');
+
+  /** The versions of Fabric or Quilt for a version of the game, the newest first. */
+  async function loaders(version, loader = '') {
+    const all = (await get(`${metaOf(loader)}/${version}`)).map((l) => l.loader.version).filter((v) => /^[\w.+-]+$/.test(v));
+    // Quilt lists them in no order
+    if (ofQuilt(loader)) all.sort((a, b) => order(numbers(b), numbers(a)));
+    return all.slice(0, 40);
   }
 
-  /** `loader`: Fabric's version the player chose, else ours. Every file of a version except its sounds and languages, which are listed in the file at `index` (see `objects`). */
+  /** Quilt's newest finished version. The older ones do not start our mod, so when this one is not ready for a new game yet, none is. */
+  async function newestQuilt(version) {
+    const all = await loaders(version, 'quilt-');
+    return all.find((v) => !v.includes('-')) ?? all[0];
+  }
+
+  /** What Fabric or Quilt adds to a version of the game. */
+  async function modLoader(version, loader) {
+    if (!ofQuilt(loader)) return get(`${metaOf(loader)}/${version}/${loader || LOADER}/profile/json`);
+    try { return await get(`${metaOf(loader)}/${version}/${numberOf(loader) || await newestQuilt(version)}/profile/json`); } catch (e) {
+      if (!e.message.startsWith('404 ')) throw e;
+      throw new Problem(t(`Quilt nie ma jeszcze takiej wersji dla Minecrafta ${version}. W ustawieniach profilu wybierz Fabric albo inną wersję gry.`, `Quilt has no such version for Minecraft ${version} yet. In the profile's settings choose Fabric or another version of the game.`));
+    }
+  }
+
+  /** Every file of a version except its sounds and languages, which are listed in the file at `index` (see `objects`). */
   async function plan(version, loader = '') {
     const api = VERSIONS[version];
     if (!api) throw new Problem(t(`Minecraft ${version} jeszcze nie działa na iPhonie.`, `Minecraft ${version} does not work on an iPhone yet.`));
     const manifest = await get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
     const [game, fabric] = await Promise.all([
       get(manifest.versions.find((v) => v.id === version).url),
-      get(`https://meta.fabricmc.net/v2/versions/loader/${version}/${loader || LOADER}/profile/json`),
+      modLoader(version, loader),
     ]);
     const apiUrl = `https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/${api}/fabric-api-${api}.jar`;
     const client = game.downloads.client, index = `assets/indexes/${game.assetIndex.id}.json`;
@@ -248,7 +270,12 @@ var core = (() => {
   const BREAKS = new RegExp(`${MOD} is incompatible with [^\\n]+? of ${OTHER}, yet`, 'gi');
 
   function explain(log, pinned) {
-    if (pinned && [...log.matchAll(NEEDS)].some((m) => ['fabricloader', 'fabric-loader'].includes(m[4] ?? m[5]))) return t('Mody potrzebują nowszego Fabrica niż ten, który masz wybrany. Wejdź w Profile, otwórz ustawienia tego profilu i ustaw wersję Fabrica na „Domyślna”.', 'The mods need a newer Fabric than the one you chose. Go to Profiles, open the settings of this profile and set the Fabric version to “Default”.');
+    // Quilt says it in its own way
+    const old = /requires version [^\n]+ of (?:fabricloader|quilt_loader), but only wrong versions? /.test(log) || [...log.matchAll(NEEDS)].some((m) => ['fabricloader', 'fabric-loader'].includes(m[4] ?? m[5]));
+    if (numberOf(pinned) && old) {
+      const name = ofQuilt(pinned) ? 'Quilt' : 'Fabric', of = `${name}a`;
+      return t(`Mody potrzebują nowszego ${of} niż ten, który masz wybrany. Wejdź w Profile, otwórz ustawienia tego profilu i ustaw jego wersję na „Domyślna”.`, `The mods need a newer ${name} than the one you chose. Go to Profiles, open the settings of this profile and set its version to “Default”.`);
+    }
     const mods = [...new Set([
       ...[...log.matchAll(NEEDS)].map(missing),
       ...[...log.matchAll(BREAKS)].map(([, mod, name, , bare]) => t(`Mody „${mod}” i „${name ?? bare}” nie działają razem. Usuń jeden z nich.`, `The mods “${mod}” and “${name ?? bare}” do not work together. Delete one of them.`)),
@@ -276,8 +303,9 @@ var core = (() => {
 
   // ---- Modrinth
 
-  // what the app calls it -> its type and loader there, and how its files end
-  const KINDS = { mods: ['mod', 'fabric', '.jar'], packs: ['resourcepack', 'minecraft', '.zip'], shaders: ['shader', 'iris', '.zip'], datapacks: ['datapack', 'datapack', '.zip'], modpacks: ['modpack', 'fabric', '.mrpack'] };
+  // what the app calls it -> its type and loaders there, and how its files end
+  // shortcut: a Quilt profile is offered Fabric's mods only, and nearly every mod for Quilt is also one; ask for both when somebody misses one
+  const KINDS = { mods: ['mod', ['fabric'], '.jar'], packs: ['resourcepack', ['minecraft'], '.zip'], shaders: ['shader', ['iris'], '.zip'], datapacks: ['datapack', ['datapack'], '.zip'], modpacks: ['modpack', ['fabric', 'quilt'], '.mrpack'] };
   const FABRIC_API = 'P7dR8mSH', MODRINTH = 'https://api.modrinth.com/v2', asked = (list) => encodeURIComponent(JSON.stringify(list));
 
   async function modrinth(path, body) {
@@ -291,8 +319,8 @@ var core = (() => {
 
   async function search(query, kind, version, offset, site = '') {
     if (site === 'curse') return curseSearch(query, kind, version, offset);
-    const [type, loader] = KINDS[kind], facets = [[`project_type:${type}`], games(kind, version).map((g) => `versions:${g}`)];
-    if (kind === 'mods' || kind === 'modpacks') facets.push([`categories:${loader}`]);
+    const [type, those] = KINDS[kind], facets = [[`project_type:${type}`], games(kind, version).map((g) => `versions:${g}`)];
+    if (kind === 'mods' || kind === 'modpacks') facets.push(those.map((l) => `categories:${l}`));
     const { hits } = await modrinth(`/search?query=${encodeURIComponent(query)}&facets=${asked(facets)}&limit=20&offset=${Number(offset)}&index=${query.trim() ? 'relevance' : 'downloads'}`);
     return hits.filter((h) => h.project_id !== FABRIC_API).map((h) => ({ project: h.project_id, title: h.title, text: h.description ?? '', icon: h.icon_url ?? '', downloads: h.downloads ?? 0 }));
   }
@@ -313,7 +341,7 @@ var core = (() => {
   function builds(project, kind, version) {
     if (isCurse(project)) return curseBuilds(project, kind, games(kind, version));
     if (!/^[\w-]+$/.test(project)) throw new Error(`bad project ${project}`);
-    return modrinth(`/project/${project}/version?game_versions=${asked(games(kind, version))}&loaders=${asked([KINDS[kind][1]])}`);
+    return modrinth(`/project/${project}/version?game_versions=${asked(games(kind, version))}&loaders=${asked(KINDS[kind][1])}`);
   }
 
   const versionsOf = async (project, kind, version) => (await builds(project, kind, version)).map((v) => shown(v, games(kind, version)));
@@ -355,7 +383,7 @@ var core = (() => {
     for (const [i, step] of steps.entries()) {
       const these = all.filter((h) => now[h] && (now[h].version_type ?? 'release') === step);
       if (!these.length) continue;
-      const fresh = await modrinth('/version_files/update', { hashes: these, algorithm: 'sha1', loaders: [KINDS[kind][1]], game_versions: [version], version_types: steps.slice(0, i + 1) });
+      const fresh = await modrinth('/version_files/update', { hashes: these, algorithm: 'sha1', loaders: KINDS[kind][1], game_versions: [version], version_types: steps.slice(0, i + 1) });
       for (const h of these) if (fresh[h] && fresh[h].id !== now[h].id) out.push({ ...extra(fresh[h], kind), replaces: h });
     }
     // those Modrinth does not know, which came from CurseForge: `from` is hash -> project there
@@ -431,7 +459,7 @@ var core = (() => {
   /** A pack from CurseForge (its manifest.json) written like Modrinth's index of a pack, and the files the player has to get alone. */
   async function cursePack(m) {
     const wanted = (m.files ?? []).filter((f) => f.required !== false), loader = (m.minecraft.modLoaders ?? []).find((l) => l.primary) ?? m.minecraft.modLoaders?.[0];
-    const index = { name: m.name, dependencies: { minecraft: m.minecraft.version, ...(loader?.id?.startsWith('fabric-') ? { 'fabric-loader': loader.id.slice(7) } : {}) }, files: [] }, hands = [];
+    const index = { name: m.name, dependencies: { minecraft: m.minecraft.version, ...(/^(fabric|quilt)-/.test(loader?.id) ? { [loader.id.replace(/-.*/, '-loader')]: loader.id.replace(/^\w+-/, '') } : {}) }, files: [] }, hands = [];
     // before anything is asked of CurseForge
     runs(index.dependencies);
     if (!wanted.length) return { index, hands };
@@ -473,7 +501,7 @@ var core = (() => {
     for (const types of [['release'], ['release', 'beta', 'alpha']]) {
       const left = known.filter((h) => !fine.includes(h) && !ready.some((r) => r.replaces === h));
       if (!left.length) break;
-      const fresh = await modrinth('/version_files/update', { hashes: left, algorithm: 'sha1', loaders: [KINDS.mods[1]], game_versions: [to], version_types: types });
+      const fresh = await modrinth('/version_files/update', { hashes: left, algorithm: 'sha1', loaders: KINDS.mods[1], game_versions: [to], version_types: types });
       for (const h of left) if (fresh[h]) ready.push({ ...extra(fresh[h], 'mods'), replaces: h });
     }
     const missing = known.filter((h) => !fine.includes(h) && !ready.some((r) => r.replaces === h)), curses = JSON.parse(from);
@@ -487,7 +515,7 @@ var core = (() => {
   // ---- whether the mods of a profile fit each other, before the game is started (modcheck.ts of the launcher for a PC)
 
   // the game, the loader and what the launcher adds by itself; Fabric API is a few dozen mods called fabric-something
-  const BUILT_IN = /^(minecraft|java|fabricloader|fabric-loader|mixinextras|fabric|fabric-api|slashclient[-_]hud|fabric-[\w-]+-v\d+|fabric-api-base|)$/;
+  const BUILT_IN = /^(minecraft|java|fabricloader|fabric-loader|mixinextras|fabric|fabric-api|slashclient[-_]hud|fabric-[\w-]+-v\d+|fabric-api-base|quilt_\w+|quilted_fabric_api|qsl|)$/;
 
   /** `list` (JSON): each jar's name, its own fabric.mod.json and those of the mods packed inside it. `missing` is the id of a mod to add; `off` (JSON): ids of those the player has switched off. */
   function modcheck(list, game, off = '[]') {
@@ -593,7 +621,7 @@ var core = (() => {
   function runs(needs) {
     const version = needs.minecraft;
     if (!(version in VERSIONS)) throw new Problem(t(`Ta paczka jest dla Minecrafta ${version}. Na iPhonie działają: ${Object.keys(VERSIONS).join(', ')}.`, `This pack is for Minecraft ${version}. An iPhone runs: ${Object.keys(VERSIONS).join(', ')}.`));
-    if (!needs['fabric-loader']) throw new Problem(t('Na iPhonie działają na razie tylko paczki dla Fabrica.', 'Only packs for Fabric work on an iPhone for now.'));
+    if (!needs['fabric-loader'] && !needs['quilt-loader']) throw new Problem(t('Na iPhonie działają na razie tylko paczki dla Fabrica i Quilta.', 'Only packs for Fabric and Quilt work on an iPhone for now.'));
   }
 
   // ---- the player's own options for Java
@@ -1055,11 +1083,11 @@ var core = (() => {
       if ([FABRIC_API, CURSE_FABRIC_API].includes(project) || ['profile.json', 'modrinth.json', 'modpack.json', 'manual.json'].includes(path)) continue;
       files.push({ path, url, sha1, project, size: f.fileSize ?? 0 });
     }
-    return { version, name: String(index.name ?? '').trim().slice(0, 40), files, hands, parts };
+    return { version, loader: index.dependencies['fabric-loader'] ? '' : 'quilt', name: String(index.name ?? '').trim().slice(0, 40), files, hands, parts };
   }
 
   /** The list for a profile saved to a file: what Modrinth has goes in as links, and the rest the app packs whole. */
-  async function savedPack(name, version, list) {
+  async function savedPack(name, version, list, loader = '') {
     const files = JSON.parse(list);
     let known = {};
     // without a connection the pack just carries everything
@@ -1070,7 +1098,7 @@ var core = (() => {
     });
     return {
       linked: links.map((l) => l.path),
-      index: JSON.stringify({ formatVersion: 1, game: 'minecraft', versionId: '1.0.0', name, summary: t('Profil wyeksportowany z SlashClient', 'Profile exported from SlashClient'), files: links, dependencies: { minecraft: version, 'fabric-loader': LOADER } }, null, 2),
+      index: JSON.stringify({ formatVersion: 1, game: 'minecraft', versionId: '1.0.0', name, summary: t('Profil wyeksportowany z SlashClient', 'Profile exported from SlashClient'), files: links, dependencies: { minecraft: version, ...(ofQuilt(loader) ? { 'quilt-loader': numberOf(loader) || await newestQuilt(version) } : { 'fabric-loader': loader || LOADER }) } }, null, 2),
     };
   }
 
