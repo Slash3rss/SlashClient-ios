@@ -155,15 +155,20 @@ struct Tiles: View {
 private struct ComeBack: View {
     @Environment(Launcher.self) private var app
     @State private var place: LastPlace?
+    @State private var picture: UIImage?
     var body: some View {
         VStack {
             if let place, app.player != nil, app.ready, !app.starting, app.progress == nil {
-                Item(sign: place.sign, title: t("Wróć do gry", "Back to the game"), note: place.words) { app.play(place.arguments) }.padding(.top, 8)
+                Item(sign: place.sign, title: t("Wróć do gry", "Back to the game"), note: place.words, picture: picture) { app.play(place.arguments) }.padding(.top, 8)
             }
         }
         .task(id: "\(app.profile.id) \(app.playing)") {
             let dir = app.profile.dir
-            place = await Task.detached { LastPlace.of(dir) }.value
+            let now = await Task.detached { LastPlace.of(dir) }.value
+            if now != place { picture = nil }
+            place = now
+            // no answer from the server this time: the icon from before stays
+            if let found = await now?.picture(dir), !Task.isCancelled { picture = found }
         }
     }
 }

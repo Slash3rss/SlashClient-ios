@@ -332,6 +332,16 @@ jobs:
           done
           cp "$folder/logs/latest.log" build/plain.log || cp "$app/java.log" build/plain.log
           head -60 build/plain.log
+          # "Back to the game": the world played last, then the server
+          xcrun simctl terminate "$SIM" pl.slashclient.launcher || true
+          mkdir -p "$folder/saves/Moja wyspa" && touch "$folder/saves/Moja wyspa/level.dat"
+          cp App/Assets.xcassets/grass.imageset/grass.png "$folder/saves/Moja wyspa/icon.png"
+          for one in swiat serwer; do
+            [ $one = serwer ] && rm -r "$folder/saves/Moja wyspa" && printf '[12:00:00] [Render thread/INFO]: Connecting to skyup.pl, 25565\n' > "$folder/logs/latest.log"
+            xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -nick Notch -screen home -summary NO -calm YES
+            sleep 12
+            perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl io "$SIM" screenshot "build/wroc-$one.png" || true
+          done
           grep -q 'Render thread' build/plain.log && ! grep -qi 'fabric' build/plain.log
           grep -q 'Quilt Loader' build/quilt.log && grep -q slashclient build/quilt.log && grep -q 'Render thread' build/quilt.log
       - uses: actions/upload-artifact@v7

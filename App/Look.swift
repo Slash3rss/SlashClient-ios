@@ -215,11 +215,15 @@ struct Heading: View {
 struct Item: View {
     @Environment(Launcher.self) private var app
     let sign: String, title: String, note: String
+    /// In place of the sign, when there is one.
+    var picture: UIImage? = nil
     let action: () -> Void
     var body: some View {
         Button(action: action) {
             HStack(spacing: 16) {
-                Icon(sign: sign, color: app.look.light, size: 18).frame(width: 22)
+                if let picture { Image(uiImage: picture).resizable().interpolation(.none).frame(width: 36, height: 36).clipShape(.rect(cornerRadius: 8)).accessibilityHidden(true) } else {
+                    Icon(sign: sign, color: app.look.light, size: 18).frame(width: 22)
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.outfit(16, bold: true))
                     if !note.isEmpty { Text(note).font(.outfit(13)).foregroundStyle(Color.muted) }

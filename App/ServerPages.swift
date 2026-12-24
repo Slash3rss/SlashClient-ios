@@ -45,6 +45,18 @@ private struct Live {
     }
 }
 
+extension LastPlace {
+    /// The server's own icon, or the picture the game made of the world.
+    @MainActor func picture(_ dir: URL) async -> UIImage? {
+        switch self {
+        case .server(let ip):
+            await Lives.shared.ask(ip)
+            return Lives.shared.all[ip]?.icon
+        case .world(let name): return UIImage(contentsOfFile: dir.appending(path: "saves/\(name)/icon.png").path)
+        }
+    }
+}
+
 /// Only a server's own page says these; `bars` are players on average, for the last 1, 7 and 30 days.
 private struct More: Decodable { let views, record: Int; let since: String; let bars: [String: [Double]]; let reviews: [Review] }
 private struct Review: Decodable { let user, picture, text, date: String; let rating: Int }
