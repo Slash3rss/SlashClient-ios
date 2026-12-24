@@ -65,6 +65,11 @@ final class AppTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 4)
     }
 
+    func testHelperRuns() async throws {
+        let answer = try await Phone.testHelper()
+        XCTAssertTrue(answer.contains("→"), answer)
+    }
+
     // ---- touch buttons
 
     /// Writes down what the game would get.

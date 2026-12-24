@@ -2,3 +2,4 @@
 #include "Java.h"
 #include "Input.h"
 #include "Dns.h"
+#import "Helper.h"

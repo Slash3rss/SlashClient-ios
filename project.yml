@@ -23,6 +23,8 @@ targets:
       - path: build/natives # made by native/build.sh
         type: folder
         buildPhase: resources
+    dependencies:
+      - target: Helper
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: pl.slashclient.launcher
       # the game runs on the main thread, where iOS gives 1 MB of stack unless the app asks for more; a debug build would ask in the wrong file
@@ -37,8 +39,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.6.1"
-        CFBundleVersion: "8"
+        CFBundleShortVersionString: "0.7.0"
+        CFBundleVersion: "9"
         CFBundleLocalizations: [pl, en]
         UILaunchScreen: {}
         # without it SDL refuses to let the game hold the mouse, and the touch buttons cannot tell a world from a menu
@@ -50,6 +52,26 @@ targets:
         LSSupportsOpeningDocumentsInPlace: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  # a second process inside the app; the share sheet never shows it
+  Helper:
+    type: app-extension
+    platform: iOS
+    sources: [Helper]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: pl.slashclient.launcher.Helper
+      PRODUCT_NAME: Helper
+      TARGETED_DEVICE_FAMILY: "1,2"
+    info:
+      path: build/Helper-Info.plist
+      properties:
+        CFBundleDisplayName: SlashClient
+        CFBundleShortVersionString: "0.7.0"
+        CFBundleVersion: "9"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.services
+          NSExtensionPrincipalClass: Helper
+          NSExtensionAttributes:
+            NSExtensionActivationRule: FALSEPREDICATE
   AppTests:
     type: bundle.unit-test
     platform: iOS

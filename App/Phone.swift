@@ -77,6 +77,19 @@ enum Phone {
     /// Runs code the app made itself, the way Java would: StikDebug prepares the memory and leaves, then the code is written and run.
     @MainActor static func testJIT() async throws -> String { try await withStikDebug(tryCode) }
 
+    /// Only whether the phone installs and starts our second process, which is to turn JIT on in place of StikDebug.
+    @MainActor static func testHelper() async throws -> String {
+        try await withCheckedThrowingContinuation { done in
+            helper_ask(["pid": Int(getpid())]) { answer, problem in
+                if let pid = answer?["pid"] as? Int, answer?["host"] as? Int == Int(getpid()), pid != Int(getpid()) {
+                    done.resume(returning: t("pomocnik działa", "the helper works") + " (\(getpid()) → \(pid))")
+                } else {
+                    done.resume(throwing: Problem(t("Pomocnik nie działa: ", "The helper does not work: ") + (problem ?? "\(answer ?? [:])")))
+                }
+            }
+        }
+    }
+
     @MainActor static func testJava() async throws -> String {
         try mayStartJava()
         return try await withStikDebug { listening() ? tryJava(asks: true) : nil }

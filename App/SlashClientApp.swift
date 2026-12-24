@@ -42,6 +42,7 @@ struct Home: View {
             if !versions.isEmpty, !versions.contains(version) { version = versions[0] }
             #if targetEnvironment(simulator)
             // the build on GitHub has no fingers and no account: `simctl launch … -play YES`
+            print("helper:", (try? await Phone.testHelper()) ?? "does not work")
             if UserDefaults.standard.bool(forKey: "play") { await play() }
             #endif
         }
@@ -110,6 +111,7 @@ struct Home: View {
             LabeledContent("JIT", value: debugged ? t("włączony", "on") : t("wyłączony", "off"))
             Button(t("Sprawdź JIT", "Test JIT")) { Task { await test(Phone.testJIT) } }.disabled(testing)
             Button(t("Sprawdź Javę", "Test Java")) { Task { await test(Phone.testJava) } }.disabled(testing)
+            Button(t("Sprawdź pomocnika", "Test the helper")) { Task { await test(Phone.testHelper) } }.disabled(testing)
             if testing { Text(t("Czekam na StikDebug…", "Waiting for StikDebug…")) }
             if !testResult.isEmpty { LabeledContent(t("Wynik", "Result"), value: testResult).textSelection(.enabled) }
             LabeledContent(t("Pamięć dla gry", "Memory for the game"), value: "\(memory) MB")
