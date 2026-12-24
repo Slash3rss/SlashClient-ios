@@ -16,7 +16,10 @@ for one in "$@"; do
   perl -e 'alarm shift; exec @ARGV' 240 xcrun simctl bootstatus "$SIM" -b > /dev/null
   echo "===== $name"
   begin=$SECONDS good=
-  sim launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -calm YES -summary NO -profile "$folder" -play YES ${more:+-quicktest YES}
+  # a simulator that has just been turned on may not answer the first time
+  for again in 1 2; do
+    sim launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -calm YES -summary NO -profile "$folder" -play YES ${more:+-quicktest YES} && break
+  done
   # the quick test says its result itself and closes the game
   seen='Created: .*(blocks|gui)|Sound engine started|SoundSystem'
   [ -n "$more" ] && seen='quick test ends'
