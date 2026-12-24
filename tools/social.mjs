@@ -52,6 +52,10 @@ if (seed) {
   await ola.call(`/v1/messages/${notch.id}`, { text: 'Hej! Gramy dziś na SkyUp?' });
   await notch.call(`/v1/messages/${ola.id}`, { text: 'Jasne, za godzinę' });
   await ola.call('/v1/waypoints', { to: [notch.id], name: 'Baza', x: 120, y: 64, z: -340, dimension: 'minecraft:overworld', world: 'server:skyup.pl' });
+  await ola.call('/v1/me/popular', {
+    content: [['modrinth', 'AANobbMI'], ['modrinth', 'mOgUt4GM'], ['curseforge', '238222']].map(([source, id]) => ({ source, id, type: 'mod', loader: 'fabric', gameVersion: '26.3' })),
+    servers: [{ address: 'skyup.pl', at: Date.now() }],
+  });
   await notch.call('/v1/clans', { tag: 'TEST', name: 'Klan testowy' });
   const { community } = await notch.call('/v1/communities', { name: 'Testowa', tag: '', description: 'Do zrzutów', visibility: 'public', joinMode: 'open' });
   const { link } = await notch.call(`/v1/communities/${community.id}/links`, { minutes: 1440, uses: 5 });

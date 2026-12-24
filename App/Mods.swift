@@ -65,6 +65,11 @@ enum Mods {
     /// A world as the place where files go, for datapacks.
     static func within(_ p: Profile, _ world: URL) -> Profile { Profile(dir: world, version: p.version, name: p.name) }
 
+    /// These projects as a search shows them, without those that are gone.
+    static func named(_ projects: [String]) async throws -> [Found] {
+        try await Core.shared.call("named", String(decoding: JSONEncoder().encode(projects), as: UTF8.self))
+    }
+
     static func list(_ p: Profile, _ kind: Kind) -> [Mod] {
         guard kind != .modpacks else { return [] }
         let folder = p.dir.appending(path: kind.folder)

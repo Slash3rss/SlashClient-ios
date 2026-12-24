@@ -289,9 +289,11 @@ test('CurseForge: files as Modrinth has them, those to get by hand, a pack, and 
     if (path === '/mods') return { body: { data: b.modIds.map((i) => mods[i]) } };
     if (path?.startsWith('/mods/search')) return { body: { data: [mods[1], { id: 306612, name: 'Fabric API' }] } };
     if (one) return { body: { data: one[2] ? files.filter((f) => f.modId === Number(one[1])) : mods[one[1]] } };
+    if (url.includes('/projects?ids=')) return { body: [{ id: 'AANobbMI', title: 'Sodium', description: 'Fast', icon_url: null, downloads: 7 }] };
     return { body: {} }; // Modrinth knows none
   });
   assert.deepEqual(await run('search', 'x', 'mods', '26.3', '0', 'curse'), [{ project: 'cf:1', title: 'One', text: 's', icon: '', downloads: 3 }]);
+  assert.deepEqual((await run('named', '["cf:2","AANobbMI","cf:99","gone1234"]')).map((f) => [f.project, f.title]), [['cf:2', 'Two'], ['AANobbMI', 'Sodium']]);
   const got = await run('pick', 'cf:1', 'mods', '26.3', '[]', '1');
   assert.deepEqual(got.map((f) => [f.project, f.url]), [['cf:1', 'https://f/1'], ['cf:2', '']]);
   assert.equal(got[1].page, 'https://www.curseforge.com/minecraft/mc-mods/two/download/2');

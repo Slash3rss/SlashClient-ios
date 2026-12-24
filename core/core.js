@@ -424,10 +424,21 @@ var core = (() => {
     const q = query.trim(), one = games(kind, version);
     const found = await curse(`/mods/search?classId=${SECTIONS[kind]}&sortField=${q ? 2 : 6}&sortOrder=desc&pageSize=20&index=${Number(offset)}${q ? `&searchFilter=${encodeURIComponent(q.slice(0, 100))}` : ''}`
       + `${one.length === 1 ? `&gameVersion=${encodeURIComponent(one[0])}` : ''}${kind === 'mods' ? '&modLoaderType=4' : ''}${slug ? `&slug=${encodeURIComponent(slug)}` : ''}`);
-    return found.map((m) => {
-      const icon = m.logo?.thumbnailUrl || m.logo?.url || '';
-      return { project: `cf:${m.id}`, title: m.name, text: m.summary ?? '', icon: icon.startsWith('https://media.forgecdn.net/') ? icon : '', downloads: Math.round(m.downloadCount ?? 0) };
-    }).filter((f) => f.project !== CURSE_FABRIC_API);
+    return found.map(curseFound).filter((f) => f.project !== CURSE_FABRIC_API);
+  }
+
+  function curseFound(m) {
+    const icon = m.logo?.thumbnailUrl || m.logo?.url || '';
+    return { project: `cf:${m.id}`, title: m.name, text: m.summary ?? '', icon: icon.startsWith('https://media.forgecdn.net/') ? icon : '', downloads: Math.round(m.downloadCount ?? 0) };
+  }
+
+  /** These projects as a search shows them, in the same order, without those that are gone. */
+  async function named(projects) {
+    const all = JSON.parse(projects), curseIds = all.filter(isCurse).map((p) => Number(p.slice(3))), ids = all.filter((p) => !isCurse(p));
+    // without one of the sites there is still what the other has
+    const [ours, theirs] = await Promise.all([ids.length ? modrinth(`/projects?ids=${asked(ids)}`).catch(() => []) : [], curseBulk('/mods', 'modIds', curseIds).catch(() => [])]);
+    const found = [...ours.map((p) => ({ project: p.id, title: p.title, text: p.description ?? '', icon: p.icon_url ?? '', downloads: p.downloads ?? 0 })), ...theirs.filter(Boolean).map(curseFound)];
+    return all.flatMap((p) => found.find((f) => f.project === p) ?? []);
   }
 
   /** A file as Modrinth describes a version; one without an address has no files. */
@@ -1146,7 +1157,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, loaders, keys, moveKeys, joined, configProblem, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  const api = { servers, server: serverMore, search, named, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, loaders, keys, moveKeys, joined, configProblem, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

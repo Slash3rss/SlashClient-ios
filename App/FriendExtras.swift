@@ -290,26 +290,16 @@ struct Popular: Identifiable {
 }
 
 /// The first few, and a tap for all of them.
-struct PopularCard<Tools: View>: View {
-    let list: [Popular], note: (Popular) -> String
-    @ViewBuilder let tools: (Popular) -> Tools
+struct PopularCard<One: Identifiable, Row: View>: View {
+    let list: [One]
+    @ViewBuilder let row: (One) -> Row
     @State private var all = false
     private static var few: Int { 3 }
     var body: some View {
         if !list.isEmpty {
             Card {
                 Heading(sign: Sign.friends, title: t("Popularne wśród znajomych", "Popular among friends"))
-                ForEach(all ? list : Array(list.prefix(Self.few))) { p in
-                    HStack(spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(p.name).font(.outfit(15, bold: true)).lineLimit(1)
-                            Text(note(p)).font(.outfit(13)).foregroundStyle(Color.muted).lineLimit(2)
-                        }
-                        Spacer(minLength: 0)
-                        tools(p)
-                    }
-                    .frame(minHeight: 48)
-                }
+                ForEach(all ? list : Array(list.prefix(Self.few))) { row($0) }
                 if list.count > Self.few { Small(all ? t("Pokaż mniej", "Show fewer") : t("Pokaż wszystkie (\(list.count))", "Show all (\(list.count))"), .muted) { all.toggle() } }
             }
         }

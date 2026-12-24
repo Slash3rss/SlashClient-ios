@@ -174,6 +174,8 @@ struct ModsPage: View {
     @State private var picked: URL?
     @State private var choosing: Found?
     @State private var popular: [Popular] = []
+    /// The same as the sites show them: our server knows only their numbers.
+    @State private var named: [Found] = []
     // grows when the list of files to get by hand may have changed
     @State private var hands = 0
     // nil until the player asks, and again after a change of the mods
@@ -216,8 +218,8 @@ struct ModsPage: View {
             if let place, kind != .modpacks { HandsCard(place: place, done: reload).id(hands) }
             if own && kind != .modpacks { if place != nil { installed } } else {
                 if text.isEmpty {
-                    PopularCard(list: liked, note: { $0.who }) { p in
-                        if place != nil { Tool(sign: Sign.add, name: t("Dodaj: \(p.name)", "Add: \(p.name)"), color: app.look.light) { add(project: p.key) }.disabled(busy || app.progress != nil) }
+                    PopularCard(list: liked.compactMap { p in named.first { $0.project == p.key } }) { f in
+                        result(f, who: popular.first { $0.key == f.project }?.who ?? "")
                     }
                 }
                 search
@@ -228,6 +230,10 @@ struct ModsPage: View {
         .onChange(of: kind) { fresh = nil; found = nil; marked = nil; reload() }
         .onChange(of: curse) { found = nil }
         .task { popular = Popular.content(await Popular.ask()) }
+        .task(id: liked.map(\.key)) {
+            let keys = liked.map(\.key)
+            if !keys.isEmpty, let new = try? await Mods.named(keys) { named = new }
+        }
         // the kind and the site too: another one is another search
         .task(id: text + kind.rawValue + (curse ? "+" : "")) {
             // waits until the player stops typing
@@ -406,12 +412,14 @@ struct ModsPage: View {
         }
     }
 
-    private func result(_ f: Found) -> some View {
+    /// `who` of the friends uses it.
+    private func result(_ f: Found, who: String = "") -> some View {
         HStack(spacing: 12) {
             AsyncImage(url: URL(string: f.icon)) { $0.resizable() } placeholder: { Color.well }.frame(width: 44, height: 44).clipShape(.rect(cornerRadius: 8)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(f.title).font(.outfit(15, bold: true)).lineLimit(1)
                 Text(f.text).font(.outfit(13)).foregroundStyle(Color.muted).lineLimit(2)
+                if !who.isEmpty { Text(t("Używają: ", "Used by: ") + who).font(.outfit(13)).foregroundStyle(app.look.light).lineLimit(1) }
             }
             Spacer(minLength: 0)
             if place != nil {

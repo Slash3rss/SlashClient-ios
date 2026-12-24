@@ -46,9 +46,18 @@ struct ServersPage: View {
                     Pick(label: t("Kolejność", "Order"), value: sorts[sort]) {} options: { ForEach(0..<3, id: \.self) { i in Button(sorts[i]) { sort = i } } }
                 }
                 if query.isEmpty {
-                    PopularCard(list: popular, note: { t("Grają: ", "Playing: ") + $0.who }) { p in
-                        if let s = list?.first(where: { $0.ip.lowercased() == p.key.lowercased() }) { Tool(sign: Sign.list, name: t("Pokaż: \(p.name)", "Show: \(p.name)")) { open = s } }
-                        Tool(sign: Sign.play, name: t("Dołącz: \(p.name)", "Join: \(p.name)"), color: app.look.light) { app.join(p.key) }
+                    PopularCard(list: popular) { p in
+                        let s = list?.first { $0.ip.lowercased() == p.key.lowercased() }, name = s?.name ?? p.name
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(name).font(.outfit(15, bold: true)).lineLimit(1)
+                                Text(t("Grają: ", "Playing: ") + p.who).font(.outfit(13)).foregroundStyle(Color.muted).lineLimit(2)
+                            }
+                            Spacer(minLength: 0)
+                            if let s { Tool(sign: Sign.list, name: t("Pokaż: \(name)", "Show: \(name)")) { open = s } }
+                            Tool(sign: Sign.play, name: t("Dołącz: \(name)", "Join: \(name)"), color: app.look.light) { app.join(p.key) }
+                        }
+                        .frame(minHeight: 48)
                     }
                 }
                 if trouble { Note(t("Nie udało się pobrać listy serwerów. Sprawdź internet i odśwież.", "The server list could not be loaded. Check your connection and refresh."), .bad) } else if list == nil {
