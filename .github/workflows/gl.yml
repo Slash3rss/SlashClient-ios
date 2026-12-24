@@ -42,15 +42,4 @@ jobs:
           codesign -f -s - libslashgl.dylib libMoltenVK.dylib
           xcrun -sdk macosx clang -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
           ./test 10
-      - name: Draw with it in the simulator
-        if: ${{ !cancelled() && steps.made.outcome == 'success' }}
-        timeout-minutes: 8
-        run: |
-          SIM=$(xcrun simctl list devices available -j | jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"][] | select(.name == "iPhone 17") | .udid')
-          xcrun simctl boot "$SIM" && xcrun simctl bootstatus "$SIM" > /dev/null
-          mkdir build/sim && cd build/sim
-          xcrun vtool -set-build-version iossim 17.0 27.2 -replace -output libslashgl.dylib ../gl/libslashgl.dylib
-          lipo -thin arm64 ../native/MoltenVK/MoltenVK/dynamic/MoltenVK.xcframework/ios-arm64_x86_64-simulator/MoltenVK.framework/MoltenVK -output libMoltenVK.dylib
-          codesign -f -s - libslashgl.dylib libMoltenVK.dylib
-          xcrun -sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
-          xcrun simctl spawn "$SIM" "$PWD/test" 10
+      # not in the simulator: its Metal has neither a base vertex nor textures over buffers, which every phone has

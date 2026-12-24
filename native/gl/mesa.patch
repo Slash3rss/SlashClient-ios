@@ -21,6 +21,28 @@ index 2a31f89..c858306 100644
    else
      prog_flex = [find_program('flex', 'lex', required : needs_flex_bison, disabler : true)]
    endif
+diff --git a/src/gallium/drivers/zink/nir_to_spirv/spirv_builder.c b/src/gallium/drivers/zink/nir_to_spirv/spirv_builder.c
+index e2a49ee..94d585e 100644
+--- a/src/gallium/drivers/zink/nir_to_spirv/spirv_builder.c
++++ b/src/gallium/drivers/zink/nir_to_spirv/spirv_builder.c
+@@ -22,6 +22,7 @@
+  */
+ 
+ #include "spirv_builder.h"
++#include "util/detect_os.h"
+ 
+ #include "util/macros.h"
+ #include "util/set.h"
+@@ -200,6 +201,9 @@ void
+ spirv_builder_emit_name(struct spirv_builder *b, SpvId target,
+                         const char *name)
+ {
++   /* names from the game's shaders, like "sampler", can be words of Metal's language */
++   if (DETECT_OS_APPLE)
++      return;
+    size_t pos = b->debug_names.num_words;
+    spirv_buffer_prepare(&b->debug_names, b->mem_ctx, 2);
+    spirv_buffer_emit_word(&b->debug_names, SpvOpName);
 diff --git a/src/gallium/drivers/zink/zink_device_info.py b/src/gallium/drivers/zink/zink_device_info.py
 index 0af02cc..1594957 100644
 --- a/src/gallium/drivers/zink/zink_device_info.py
