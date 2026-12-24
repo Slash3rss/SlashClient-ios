@@ -127,7 +127,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [testy, strony, gry-loadery, gry-starsze, ipa]
+        part: [testy, strony, gry-loadery, gry-loadery2, gry-starsze, ipa]
     runs-on: xcode-27
     timeout-minutes: 60
     env:
@@ -288,7 +288,8 @@ jobs:
         timeout-minutes: 45
         run: |
           xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
-          if [ ${{ matrix.part }} = gry-loadery ]; then bash tools/games.sh "26.3 quicktest" "26.3 neoforge" "26.3 forge" "26.2" "1.21.4 neoforge" "1.20.1 forge"
+          if [ ${{ matrix.part }} = gry-loadery ]; then bash tools/games.sh "26.3 quicktest" "26.3 neoforge" "26.3 forge"
+          elif [ ${{ matrix.part }} = gry-loadery2 ]; then bash tools/games.sh "26.2" "1.21.4 neoforge" "1.20.1 forge"
           else bash tools/games.sh "1.21.4" "1.16.5" "1.12.2" "1.7.10" "1.5.2" "1.0"; fi
       # the tests have downloaded the game
       - name: The game in the simulator
