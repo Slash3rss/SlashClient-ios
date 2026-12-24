@@ -87,7 +87,7 @@ static int old(CAMetalLayer* window) {
     TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
     if (only) {  // one small piece at a time, to see which one the graphics chip gives up on
         static const char* names[] = {"", "clear", "triangles", "triangles, color array", "triangles, one color", "squares, one color", "textured triangles", "textured squares", "textured squares, alpha test", "squares, color array",
-            "textured triangles, color array", "textured with a shader", "textured with a shader, divided", "textured into a texture", "textured, the picture sent before", "textured, one pixel", "textured, color of the picture alone", "textured, no array, one place"};
+            "textured triangles, color array", "textured with a shader", "textured with a shader, divided", "textured into a texture", "textured, the picture sent before", "textured, one pixel", "textured, color of the picture alone", "textured, no array, one place", "textured with a shader, gl_TexCoord"};
         float at[] = {0, 360, 320, 360, 320, 0, 0, 360, 320, 0, 0, 0}, four[] = {0, 360, 320, 360, 320, 0, 0, 0};
         float uv[] = {0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0}, uv4[] = {0, 1, 1, 1, 1, 0, 0, 0};
         unsigned char color[24];
@@ -101,6 +101,8 @@ static int old(CAMetalLayer* window) {
         Viewport(0, 0, 640, 360); Disable(GL_DEPTH_TEST);
         ClearColor(0, 0, 1, 1); Clear(GL_COLOR_BUFFER_BIT);
         if (only == 14) { pixel(1, 1, a); Finish(); }
+        if (only == 18) UseProgram(program("#version 120\nvoid main() { gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex; gl_TexCoord[0] = gl_MultiTexCoord0; gl_FrontColor = gl_Color; }",
+            "#version 120\nuniform sampler2D t; void main() { gl_FragColor = texture2D(t, gl_TexCoord[0].xy) * gl_Color; }"));
         if (only == 11 || only == 12) UseProgram(program("#version 120\nvarying vec4 uv; void main() { gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex; uv = gl_MultiTexCoord0; }",
             only == 11 ? "#version 120\nuniform sampler2D t; varying vec4 uv; void main() { gl_FragColor = texture2D(t, uv.xy) * vec4(1.0, 0.5, 0.0, 1.0); }"
                        : "#version 120\nuniform sampler2D t; varying vec4 uv; void main() { gl_FragColor = texture2DProj(t, uv) * vec4(1.0, 0.5, 0.0, 1.0); }"));

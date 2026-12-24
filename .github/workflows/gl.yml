@@ -45,12 +45,19 @@ jobs:
           perl -e 'alarm shift; exec @ARGV' 90 ./test 10 || {
             first=
             try() { perl -e 'alarm shift; exec @ARGV' 8 ./test 0 $1 > one.log 2>&1 && ok=1 || ok=; grep -E "only|FAIL|HANG|error:" one.log | cut -c1-200 || true; }
-            for i in $(seq 1 17); do try $i; [ -z "$ok" ] && [ -z "$first" ] && first=$i; done
+            for i in $(seq 1 18); do try $i; [ -z "$ok" ] && [ -z "$first" ] && first=$i; done
             echo "== the first that fails: ${first:-none}"
             [ -n "$first" ] || exit 1
-            for with in MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0 MVK_CONFIG_FAST_MATH_ENABLED=0 MVK_CONFIG_USE_MTLHEAP=0 MVK_CONFIG_SYNCHRONOUS_QUEUE_SUBMITS=0 ZINK_DEBUG=compact ZINK_DEBUG=noreorder ZINK_DEBUG=nogeneral ZINK_DESCRIPTORS=lazy; do
-              echo "== $with"; (export "$with"; try $first)
+            for i in $first 11 17 18; do
+              echo "== shaders of $i"; mkdir dump$i
+              ZINK_DEBUG=nir MVK_CONFIG_SHADER_DUMP_DIR=$PWD/dump$i perl -e 'alarm shift; exec @ARGV' 8 ./test 0 $i > nir$i.log 2>&1 || true
+              ls dump$i; tail -n +1 dump$i/*.metal || true
             done
-            for i in $first 11; do echo "== shaders of $i"; MVK_CONFIG_LOG_LEVEL=4 MVK_CONFIG_DEBUG=1 perl -e 'alarm shift; exec @ARGV' 8 ./test 0 $i 2>&1 | cut -c1-240 | tail -420 || true; done
+            tar czf ../dumps.tgz dump* nir*
             exit 1; }
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: gl-dumps
+          path: build/dumps.tgz
       # not in the simulator: its Metal has neither a base vertex nor textures over buffers, which every phone has
