@@ -19,7 +19,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: node --test
+      # Node gives each address of a server only a quarter of a second, which is sometimes too little here
+      - run: node --network-family-autoselection-attempt-timeout=3000 --test
         env:
           LIVE: '1'
 
@@ -47,7 +48,7 @@ jobs:
 
   app:
     name: Aplikacja na iPhone'a
-    needs: [core, mod]
+    needs: mod
     runs-on: xcode-27
     timeout-minutes: 45
     env:
