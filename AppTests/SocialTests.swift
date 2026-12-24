@@ -173,10 +173,10 @@ final class SocialTests: XCTestCase {
         XCTAssertFalse(ola.keys.devices.contains { $0.id == third.key.device })
 
         // a profile given by a code
-        let file = URL.temporaryDirectory.appending(path: UUID().uuidString), zip = try ZipWriter(file)
+        let packed = URL.temporaryDirectory.appending(path: UUID().uuidString), zip = try ZipWriter(packed)
         try zip.put("modrinth.index.json", Data("{}".utf8))
         try zip.close()
-        let pack = try Data(contentsOf: file), code = try await ala.share(pack, "Żółw & 1+1", "26.3")
+        let pack = try Data(contentsOf: packed), code = try await ala.share(pack, "Żółw & 1+1", "26.3")
         let shares = try await ala.call("GET", "/v1/profile-shares").list("shares")
         XCTAssertEqual(shares.map { $0.text("name") }, ["Żółw & 1+1"])
         let copy = try await ola.shared(code)
