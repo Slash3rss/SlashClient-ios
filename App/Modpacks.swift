@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What a modpack is made of, as core.js read it.
@@ -51,5 +52,46 @@ enum Modpacks {
         }
         try Mods.settle(Profile(dir: stage, version: pack.version, name: ""), Dictionary(pack.files.filter { !$0.project.isEmpty }.map { ($0.project, $0.path) }) { a, _ in a })
         return try Profiles.adopt(pack.name, pack.version)
+    }
+
+    private struct Saved: Decodable { let linked: [String], index: String }
+
+    /// The profile as one file, which the launcher for a PC and for Android open too. Accounts are never in it.
+    static func save(_ p: Profile, worlds: Bool) async throws -> URL {
+        let files = FileManager.default, folder = files.temporaryDirectory.appending(path: "export")
+        try? files.removeItem(at: folder)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        // mods that are off, and those every launcher of ours adds by itself, stay home
+        let content = ["mods", "resourcepacks", "shaderpacks"].flatMap { d in ((try? files.contentsOfDirectory(at: p.dir.appending(path: d), includingPropertiesForKeys: nil)) ?? []).map { (path: d + "/" + $0.lastPathComponent, file: $0) } }
+            .filter { one in let name = one.file.lastPathComponent; return !name.hasPrefix(".") && !name.hasSuffix(".disabled") && !name.hasPrefix("slashclient-hud") && !name.hasPrefix("fabric-api-") }
+        let whole = content.filter { !$0.file.hasDirectoryPath }
+        let list: [Json] = try whole.map { one in
+            let data = try Data(contentsOf: one.file, options: .mappedIfSafe)
+            return ["path": one.path, "sha1": try Install.sha1(one.file), "sha512": SHA512.hash(data: data).map { String(format: "%02x", $0) }.joined(), "size": data.count]
+        }
+        let saved: Saved = try await Core.shared.call("savedPack", p.name, p.version, String(decoding: JSONSerialization.data(withJSONObject: list), as: UTF8.self))
+        let name = p.name.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters)).joined(separator: "_"), to = folder.appending(path: name + ".mrpack")
+        let zip = try ZipWriter(to)
+        func pack(_ file: URL, _ path: String) throws {
+            if file.hasDirectoryPath {
+                for one in try files.contentsOfDirectory(at: file, includingPropertiesForKeys: nil) { try pack(one, path + "/" + one.lastPathComponent) }
+            } else if file.lastPathComponent != "session.lock" { try autoreleasepool { try zip.put("overrides/" + path, Data(contentsOf: file, options: .mappedIfSafe)) } }
+        }
+        for one in content where !saved.linked.contains(one.path) { try pack(one.file, one.path) }
+        for name in ["config", "defaultconfigs", "servers.dat"] + (worlds ? ["saves"] : []) {
+            let file = p.dir.appending(path: name)
+            var folder: ObjCBool = false
+            if files.fileExists(atPath: file.path, isDirectory: &folder) { try pack(URL(filePath: file.path, directoryHint: folder.boolValue ? .isDirectory : .notDirectory), name) }
+        }
+        // Vulkan is this phone's need, a PC picks for itself
+        if let options = try? String(contentsOf: Install(profile: p).options, encoding: .utf8) {
+            try zip.put("overrides/options.txt", Data(options.components(separatedBy: "\n").filter { !$0.hasPrefix("preferredGraphicsBackend:") }.joined(separator: "\n").utf8))
+        }
+        if files.fileExists(atPath: p.icon.path) { try pack(p.icon, ".slashclient/icon.png") }
+        let parts = ["mods", "resourcepacks", "shaderpacks", "config", "options", "servers", "settings"] + (worlds ? ["worlds"] : [])
+        try zip.put("slashclient.profile.json", (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": "fabric", "loaderVersion": "", "icon": files.fileExists(atPath: p.icon.path) ? "custom" : "", "hud": true] as Json).data)
+        try zip.put("modrinth.index.json", Data(saved.index.utf8))
+        try zip.close()
+        return to
     }
 }

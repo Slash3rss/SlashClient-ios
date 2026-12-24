@@ -345,6 +345,22 @@ var core = (() => {
     return { version, name: String(index.name ?? '').trim().slice(0, 40), files };
   }
 
+  /** The list for a profile saved to a file: what Modrinth has goes in as links, and the rest the app packs whole. */
+  async function savedPack(name, version, list) {
+    const files = JSON.parse(list);
+    let known = {};
+    // without a connection the pack just carries everything
+    try { if (files.length) known = await modrinth('/version_files', { hashes: files.map((f) => f.sha1), algorithm: 'sha1' }); } catch { /* as above */ }
+    const links = files.flatMap((f) => {
+      const url = known[f.sha1]?.files?.find((x) => x.hashes?.sha1 === f.sha1)?.url;
+      return url?.startsWith('https://') ? [{ path: f.path, hashes: { sha1: f.sha1, sha512: f.sha512 }, env: { client: 'required', server: 'required' }, downloads: [url], fileSize: f.size }] : [];
+    });
+    return {
+      linked: links.map((l) => l.path),
+      index: JSON.stringify({ formatVersion: 1, game: 'minecraft', versionId: '1.0.0', name, summary: t('Profil wyeksportowany z SlashClient', 'Profile exported from SlashClient'), files: links, dependencies: { minecraft: version, 'fabric-loader': LOADER } }, null, 2),
+    };
+  }
+
   // ---- servers, from the owner's list (api.slash3rss.dev)
 
   const LIST = 'https://api.slash3rss.dev';
@@ -389,7 +405,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, versionsOf, pick, pack, updates, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

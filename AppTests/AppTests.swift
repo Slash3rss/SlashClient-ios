@@ -262,6 +262,39 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(Profiles.all(), [made])
     }
 
+    func testProfileToAFile() async throws {
+        let kept = Profiles.root, files = FileManager.default
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: Profiles.root); Profiles.root = kept }
+        let p = try Profiles.create("Żółw/1", "26.3")
+        func put(_ path: String, _ text: String) throws {
+            let file = p.dir.appending(path: path)
+            try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: file)
+        }
+        for (path, text) in [("mods/moj.jar", "mod"), ("mods/off.jar.disabled", "x"), ("mods/slashclient-hud.jar", "x"), ("config/a/b.json", "{}"), ("saves/Świat/level.dat", "świat"), ("saves/Świat/session.lock", "x"), ("options.txt", "fov:1\npreferredGraphicsBackend:vulkan\n")] { try put(path, text) }
+        let bare = Set(try XCTUnwrap(Zip(try await Modpacks.save(p, worlds: false))).names)
+        XCTAssertEqual(bare, ["overrides/mods/moj.jar", "overrides/config/a/b.json", "overrides/options.txt", "slashclient.profile.json", "modrinth.index.json"])
+        let file = try await Modpacks.save(p, worlds: true)
+        XCTAssertEqual(file.lastPathComponent, "Żółw_1.mrpack")
+        let made = try await Modpacks.install(file) { _ in }
+        XCTAssertEqual(made.name, "Żółw/1")
+        XCTAssertEqual(try String(contentsOf: made.dir.appending(path: "saves/Świat/level.dat"), encoding: .utf8), "świat")
+        XCTAssertEqual(try String(contentsOf: made.dir.appending(path: "mods/moj.jar"), encoding: .utf8), "mod")
+        XCTAssertEqual(try String(contentsOf: made.dir.appending(path: "options.txt"), encoding: .utf8), "fov:1\n")
+    }
+
+    func testStorageAndLog() throws {
+        let files = FileManager.default, shared = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? files.removeItem(at: shared) }
+        for path in ["libraries/a.jar", "libraries/old.jar", "assets/objects/aa/1", "versions/26.3/ready", "swiat.txt"] {
+            try files.createDirectory(at: shared.appending(path: path).deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("x".utf8).write(to: shared.appending(path: path))
+        }
+        XCTAssertEqual(Set(Storage.unneeded(["libraries/a.jar", "versions/26.3/ready"], in: shared).map(\.file.lastPathComponent)), ["old.jar", "1"])
+        XCTAssertEqual(Bugs.clean("--accessToken eyJhbGc.abc-1.x_y, accessToken: abc -Dslashclient.bridgeKey=qwe ok"), "--accessToken [token], accessToken: [token] -Dslashclient.bridgeKey=[token] ok")
+    }
+
     private func XCTAssertThrowsErrorAsync(_ work: @autoclosure () async throws -> Profile) async {
         do { _ = try await work(); XCTFail("no error") } catch {}
     }

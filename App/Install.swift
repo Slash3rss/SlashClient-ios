@@ -16,7 +16,7 @@ struct Install {
     var launch: Launch? { (try? Data(contentsOf: marker)).flatMap { try? JSONDecoder().decode(Launch.self, from: $0) } }
     /// A new profile of a version that is here already still lacks the Fabric API and our mod.
     var ready: Bool { launch != nil && FileManager.default.fileExists(atPath: hud.path) }
-    private var hud: URL { dir.appending(path: "mods/slashclient-hud.jar") }
+    var hud: URL { dir.appending(path: "mods/slashclient-hud.jar") }
     var options: URL { dir.appending(path: "options.txt") }
 
     private func place(_ file: GameFile) -> URL { (file.path.hasPrefix("mods/") ? dir : Self.shared).appending(path: file.path) }

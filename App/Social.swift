@@ -260,6 +260,9 @@ final class Social {
     func call(_ method: String, _ path: String, _ body: Json? = nil, auth: Bool = true, who: String? = nil) async throws -> Json { Json.of(try await http(method, path, body?.data, auth: auth, who: who)) }
     func download(_ path: String) async throws -> Data { try await http("GET", path, nil) }
 
+    /// A log for a bug report; without an account too. Gives its id.
+    func sendLog(_ log: String) async throws -> String { Json.of(try await http("POST", "/v1/logs", Data(log.utf8), type: "text/plain; charset=utf-8", auth: signedIn)).text("id") }
+
     // ---- the session
 
     /// Signs in as the Minecraft player, or links that player to the account signed in already. The phone "joins" a random

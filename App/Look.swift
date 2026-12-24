@@ -25,6 +25,7 @@ enum Sign {
     static let update = "\u{f021}", stats = "\u{f080}", console = "\u{f120}", key = "\u{f084}", phone = "\u{f3cf}"
     static let worlds = "\u{f7a2}", gallery = "\u{f302}", backup = "\u{f187}", export = "\u{f56e}", play = "\u{f04b}", datapack = "\u{f1b3}", modpack = "\u{f466}", list = "\u{f03a}"
     static let servers = "\u{f233}", skin = "\u{f553}", cape = "\u{f6fa}", copy = "\u{f0c5}", web = "\u{f0ac}", chat = "\u{f086}", vote = "\u{f164}", star = "\u{f005}", link = "\u{f0c1}", licences = "\u{f24e}", picture = "\u{f03e}", more = "\u{f142}"
+    static let storage = "\u{f0a0}", bug = "\u{f188}"
     static let friends = "\u{f500}", group = "\u{f0c0}", invite = "\u{f234}", block = "\u{f05e}", send = "\u{f1d8}", close = "\u{f00d}", signOut = "\u{f2f5}"
 }
 

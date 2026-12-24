@@ -82,3 +82,36 @@ struct Zip {
         return got == e.size ? out : nil
     }
 }
+
+/// Writes a zip. Files go in as they are, for what is big here (mods, worlds, pictures) is packed already.
+final class ZipWriter {
+    private let out: FileHandle
+    private var list = Data(), at = 0, count = 0
+
+    init(_ file: URL) throws {
+        guard FileManager.default.createFile(atPath: file.path, contents: nil) else { throw CocoaError(.fileWriteUnknown) }
+        out = try FileHandle(forWritingTo: file)
+    }
+
+    private static func number(_ n: Int, _ bytes: Int) -> Data { Data((0..<bytes).map { UInt8(truncatingIfNeeded: n >> (8 * $0)) }) }
+
+    func put(_ name: String, _ data: Data) throws {
+        let title = Data(name.utf8)
+        // shortcut: no zip64, so up to 4 GB and 65 thousand files, write it when players have such worlds
+        guard at + data.count + title.count + 100 < 0xFFFF_FFFF, count < 0xFFFE else { throw Problem(t("Za dużo plików na jeden plik ZIP (ponad 4 GB). Zapisz profil bez światów.", "Too much for one ZIP file (over 4 GB). Save the profile without worlds.")) }
+        var sum = crc32(0, nil, 0)
+        data.withUnsafeBytes { if let from = $0.bindMemory(to: UInt8.self).baseAddress { sum = crc32(sum, from, UInt32(data.count)) } }
+        // names in UTF-8, no packing, 1 January 1980
+        let about = Self.number(20, 2) + Self.number(0x0800, 2) + Self.number(0, 2) + Self.number(0, 2) + Self.number(0x21, 2) + Self.number(Int(sum), 4) + Self.number(data.count, 4) + Self.number(data.count, 4) + Self.number(title.count, 2) + Self.number(0, 2)
+        try out.write(contentsOf: Self.number(0x0403_4b50, 4) + about + title)
+        try out.write(contentsOf: data)
+        list += Self.number(0x0201_4b50, 4) + Self.number(20, 2) + about + Self.number(0, 2) + Self.number(0, 2) + Self.number(0, 2) + Self.number(0, 4) + Self.number(at, 4) + title
+        at += 30 + title.count + data.count
+        count += 1
+    }
+
+    func close() throws {
+        try out.write(contentsOf: list + Self.number(0x0605_4b50, 4) + Self.number(0, 4) + Self.number(count, 2) + Self.number(count, 2) + Self.number(list.count, 4) + Self.number(at, 4) + Self.number(0, 2))
+        try out.close()
+    }
+}

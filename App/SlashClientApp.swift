@@ -71,6 +71,7 @@ struct Main: View {
         case .gallery: GalleryPage()
         case .servers: ServersPage()
         case .friends: FriendsPage()
+        case .storage: StoragePage()
         case .chat: ChatPage().id(app.chat?.id)
         case .social: SocialPage()
         case .skin: SkinPage()

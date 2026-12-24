@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences }
+    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage }
 
     var screen = Screen.home
     private(set) var accounts = Keychain.load()

@@ -13,6 +13,9 @@ struct ProfilesPage: View {
     @State private var problem: String?
     @State private var copied: Profile?
     @State private var pictured: Profile?
+    @State private var saved: Profile?
+    @State private var file: URL?
+    @State private var packing = false
     @State private var picking = false
 
     var body: some View {
@@ -37,6 +40,18 @@ struct ProfilesPage: View {
                     .disabled(app.versions.isEmpty)
                 }
             }
+            if packing { Note(t("Pakuję profil…", "Packing the profile…"), app.look.light) }
+            if let file {
+                ShareLink(item: file) {
+                    HStack(spacing: 12) {
+                        Icon(sign: Sign.share, color: app.look.light)
+                        Text(t("Zapisz lub wyślij: \(file.lastPathComponent)", "Save or send: \(file.lastPathComponent)"))
+                        Spacer(minLength: 0)
+                    }
+                    .padding(16).frame(minHeight: 48).glass()
+                }
+                Note(t("Plik otworzysz w SlashClient na komputerze, Androidzie i iPhonie (Mody → Modpacki). Są w nim ustawienia modów, więc nie wysyłaj go obcym, jeśli jakiś mod trzyma w nich hasło.", "The file opens in SlashClient on a PC, Android and iPhone (Mods → Modpacks). It holds the mods' settings, so do not send it to strangers if some mod keeps a password there."))
+            }
             ForEach(all.filter { !$0.deleted }) { p in
                 let on = p == app.profile
                 Card {
@@ -58,6 +73,7 @@ struct ProfilesPage: View {
                             Button(t("Zmień obrazek", "Change the picture")) { pictured = p; picking = true }
                             if FileManager.default.fileExists(atPath: p.icon.path) { Button(t("Usuń obrazek", "Remove the picture")) { attempt { try Profiles.setIcon(p, nil) } } }
                             Button(t("Zrób kopię profilu", "Make a copy of the profile")) { copied = p }
+                            Button(t("Zapisz do pliku", "Save to a file")) { saved = p }.disabled(packing)
                             Button(t("Usuń", "Remove"), role: .destructive) { attempt { try Profiles.delete(p) } }
                         } label: { Icon(sign: Sign.more, color: .muted).frame(width: 44, height: 44).contentShape(.rect) }
                         .accessibilityLabel(t("Opcje: \(p.name)", "Options: \(p.name)"))
@@ -93,6 +109,11 @@ struct ProfilesPage: View {
             Button(t("Bez światów", "Without worlds")) { attempt { _ = try Profiles.duplicate(p, worlds: false) } }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
         } message: { _ in Text(t("Nowy profil z tymi samymi modami i ustawieniami.", "A new profile with the same mods and settings.")) }
+        .alert(t("Zapisz profil do pliku", "Save the profile to a file"), isPresented: Binding($saved), presenting: saved) { p in
+            Button(t("Ze światami", "With worlds")) { pack(p, true) }
+            Button(t("Bez światów", "Without worlds")) { pack(p, false) }
+            Button(t("Anuluj", "Cancel"), role: .cancel) {}
+        } message: { _ in Text(t("Mody, paczki i ustawienia w jednym pliku .mrpack. Kont w nim nie ma.", "Mods, packs and settings in one .mrpack file. Accounts are not in it.")) }
         // not under a download or a game that is starting
         .disabled(app.progress != nil || app.starting)
         .alert(t("Zmień nazwę", "Rename"), isPresented: Binding($renamed), presenting: renamed) { p in
@@ -107,6 +128,15 @@ struct ProfilesPage: View {
             Text(t("Światy, mody i ustawienia profilu „\(p.name)” znikną z telefonu. Tego nie da się cofnąć.", "The worlds, mods and settings of “\(p.name)” will be gone from the phone. This cannot be undone."))
         }
         .alert(t("Nie udało się", "It did not work"), isPresented: Binding($problem)) {} message: { Text(problem ?? "") }
+    }
+
+    private func pack(_ p: Profile, _ worlds: Bool) {
+        packing = true
+        file = nil
+        Task {
+            do { file = try await Task.detached { try await Modpacks.save(p, worlds: worlds) }.value } catch { problem = error.localizedDescription }
+            packing = false
+        }
     }
 
     private func attempt(_ work: () throws -> Void) {

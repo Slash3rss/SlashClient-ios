@@ -83,6 +83,8 @@ struct SettingsPage: View {
                 Switch(title: t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), on: $app.seasonal)
                 Switch(title: t("Ogranicz animacje", "Fewer animations"), on: $app.calm)
             }
+            Item(sign: Sign.storage, title: t("Pamięć telefonu", "Phone storage"), note: t("Ile miejsca zajmuje gra i co można usunąć", "How much space the game takes and what can go")) { app.screen = .storage }
+            BugReport()
             Item(sign: Sign.licences, title: t("Licencje", "Licences"), note: t("Programy innych autorów w tej aplikacji", "Other authors' programs in this app")) { app.screen = .licences }
         }
     }
@@ -165,6 +167,64 @@ struct StatsPage: View {
     }
 }
 
+/// A report of what went wrong: written on the website, with the game's log and the phone's details added here.
+enum Bugs {
+    /// The last game's words without session tokens, which must not leave the phone with a shared log.
+    static func log() -> String {
+        clean(String(decoding: ((try? Data(contentsOf: .documentsDirectory.appending(path: "java.log"), options: .mappedIfSafe)) ?? Data()).suffix(900_000), as: UTF8.self))
+    }
+
+    static func clean(_ log: String) -> String {
+        log.replacingOccurrences(of: #"eyJ[\w-]+\.[\w.-]+"#, with: "[token]", options: .regularExpression)
+            .replacingOccurrences(of: #"(?i)(accessToken["'=:, ]+)[^\s,"']+"#, with: "$1[token]", options: .regularExpression)
+            .replacingOccurrences(of: #"(slashclient\.bridgeKey=)[^\s,"']+"#, with: "$1[token]", options: .regularExpression)
+    }
+
+    /// Leaves the log and the details on the server and gives the website's address, where the player writes the rest.
+    @MainActor static func start(_ p: Profile) async throws -> URL {
+        let s = Social.shared, log = log(), version = "iOS " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
+        let id = log.isEmpty ? "" : try await s.sendLog(log)
+        let screen = UIScreen.main.nativeBounds.size
+        let mods = Mods.list(p, .mods).filter(\.on).prefix(400).map { "\($0.name) \($0.version)".trimmingCharacters(in: .whitespaces) }
+        let details: Json = [
+            "launcher": version, "game": p.version, "loader": "Fabric", "java": "25", "memory": "\(Settings.memory) MB", "os": "iOS \(UIDevice.current.systemVersion), \(model)", "cpu": "Apple", "gpu": "Apple",
+            "ram": "\(Int((Double(ProcessInfo.processInfo.physicalMemory) / 1_073_741_824).rounded(.up))) GB", "screen": "\(Int(screen.height))×\(Int(screen.width))", "mods": Array(mods),
+        ]
+        // an older server, or one taking no reports: the page opens with the log alone
+        let draft = (try? await s.call("POST", "/v1/bugs/drafts", ["logId": id, "details": details], auth: false))?.text("id") ?? ""
+        var page = URLComponents(string: s.server + "/zgloszenia")!
+        page.queryItems = [("nowe", "1"), ("wersja", version), ("log", id), ("szkic", draft)].filter { !$0.1.isEmpty }.map { URLQueryItem(name: $0.0, value: $0.1) }
+        return page.url!
+    }
+
+    /// Like "iPhone18,3".
+    private static var model: String {
+        var about = utsname()
+        uname(&about)
+        return withUnsafeBytes(of: about.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+    }
+}
+
+struct BugReport: View {
+    @Environment(Launcher.self) private var app
+    @Environment(\.openURL) private var openURL
+    @State private var asking = false
+    @State private var busy = false
+    var body: some View {
+        Item(sign: Sign.bug, title: busy ? t("Przygotowuję…", "Preparing…") : t("Zgłoś błąd", "Report a bug"), note: t("Z logiem gry, na stronie SlashClient", "With the game's log, on SlashClient's website")) { asking = true }.disabled(busy)
+            .alert(t("Zgłosić błąd?", "Report a bug?"), isPresented: $asking) {
+                Button(t("Dalej na stronie", "Go on to the website")) {
+                    busy = true
+                    Task {
+                        do { openURL(try await Bugs.start(app.profile)) } catch { app.message = error.localizedDescription }
+                        busy = false
+                    }
+                }
+                Button(t("Anuluj", "Cancel"), role: .cancel) {}
+            } message: { Text(t("Na serwer SlashClient trafi log ostatniej gry (są w nim nick, adresy serwerów i czat), lista modów oraz model telefonu. Potem otworzy się strona, na której opiszesz problem.", "The last game's log (it holds the nick, servers' addresses and the chat), the list of mods and the phone's model go to SlashClient's server. Then a website opens, where you describe the problem.")) }
+    }
+}
+
 /// What the game last said.
 struct ConsolePage: View {
     @State private var lines: [String] = []
@@ -178,7 +238,7 @@ struct ConsolePage: View {
             HStack(spacing: 4) {
                 Field(name: t("Szukaj w logu", "Search the log"), text: $query)
                 Tool(sign: Sign.undo, name: t("Wczytaj ponownie", "Load again")) { read() }
-                if !lines.isEmpty { ShareLink(item: Self.file) { Icon(sign: Sign.share, color: .muted).frame(width: 44, height: 44) }.accessibilityLabel(t("Udostępnij log", "Share the log")) }
+                if !lines.isEmpty { ShareLink(item: Bugs.log(), preview: SharePreview("java.log")) { Icon(sign: Sign.share, color: .muted).frame(width: 44, height: 44) }.accessibilityLabel(t("Udostępnij log", "Share the log")) }
             }
             if shown.isEmpty { Note(lines.isEmpty ? t("Log pojawi się po uruchomieniu gry.", "The log appears after the game was started.") : t("Nic nie pasuje.", "Nothing matches.")) } else {
                 Note(t("Najnowsze na górze.", "The newest first."))

@@ -185,6 +185,16 @@ test('pack: what to download, and why a pack cannot be used', async () => {
   await assert.rejects(core('pack', index({ dependencies: { minecraft: '26.3', neoforge: '1' } })), /tylko paczki dla Fabrica/);
 });
 
+test('a saved profile: links to what Modrinth has, and it opens again', async () => {
+  const a = 'a'.repeat(40), b = 'b'.repeat(40), url = 'https://cdn.modrinth.com/data/AbC/versions/1/a.jar';
+  const files = JSON.stringify([{ path: 'mods/a.jar', sha1: a, sha512: 'x', size: 5 }, { path: 'mods/b.jar', sha1: b, sha512: 'y', size: 6 }]);
+  const core = load(({ body }) => (assert.deepEqual(JSON.parse(body).hashes, [a, b]), { body: { [a]: { files: [{ url, hashes: { sha1: a } }] } } }));
+  const { linked, index } = await core('savedPack', 'Mój', '26.3', files);
+  assert.deepEqual(linked, ['mods/a.jar']);
+  assert.deepEqual(await core('pack', index), { version: '26.3', name: 'Mój', files: [{ path: 'mods/a.jar', url, sha1: a, project: 'AbC', size: 5 }] });
+  assert.deepEqual((await load(() => ({ status: 500 }))('savedPack', 'x', '26.3', files)).linked, []);
+});
+
 test('servers: only real addresses, and a page with averages', async () => {
   const now = Date.now(), at = (h) => new Date(now - h * 36e5).toISOString();
   const core = load(({ url }) => ({ status: url.endsWith('/reviews') ? 500 : 200, body: JSON.stringify(
