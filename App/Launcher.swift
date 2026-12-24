@@ -4,13 +4,17 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, skin, accounts, settings, phone, console, licences }
+    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences }
 
     var screen = Screen.home
     private(set) var accounts = Keychain.load()
     var account: Account? { accounts.chosen }
     /// Grows when a skin changes, so the heads on the screen are drawn again.
     var skinChanges = 0
+    /// The conversation on the page `chat`.
+    private(set) var chat: (id: String, group: Bool)?
+    /// What was typed and not sent, by conversation.
+    var drafts: [String: String] = [:]
     private(set) var code: DeviceCode?
     private(set) var versions: [String] = []
     var profile = Profiles.current() { didSet { ready = Install(profile: profile).ready } }
@@ -54,12 +58,17 @@ final class Launcher {
             Phone.testRunning = false
             testResult = t("nie działa: iOS zamknął aplikację", "does not work: iOS closed the app")
         }
+        Social.shared.start()
         ended = await Game.lastEnd()
         await attempt { versions = try await Core.shared.call("versions") }
         #if targetEnvironment(simulator)
         // the build on GitHub has no fingers and no account: `simctl launch … -play YES -screen mods -nick Notch`
         let trial = UserDefaults.standard
         if let nick = trial.string(forKey: "nick") { accounts = Accounts([Account(name: nick, uuid: "069a79f444e94726a5befca90e38aaf5", token: "0", refresh: "", expiresAt: 4e12)]) }
+        if let friend = trial.string(forKey: "chat") {
+            for _ in 0..<50 where Social.shared.friends.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            if let f = Social.shared.friends.first(where: { $0.name == friend }) { openChat(f.id, false) }
+        }
         if let page = trial.string(forKey: "screen").flatMap(Screen.init) { screen = page }
         if trial.bool(forKey: "play") { await start() }
         #endif
@@ -72,7 +81,7 @@ final class Launcher {
         paired = Pairing.saved != nil
     }
 
-    func back() { screen = .home }
+    func back() { screen = screen == .chat || screen == .social ? .friends : .home }
 
     // ---- the account
 
@@ -114,6 +123,29 @@ final class Launcher {
         guard new != accounts else { return }
         try Keychain.save(new)
         accounts = new
+    }
+
+    // ---- friends
+
+    func openChat(_ id: String, _ group: Bool) {
+        chat = (id, group)
+        screen = .chat
+    }
+
+    /// Straight to a server, with the profile chosen now.
+    func join(_ server: String) {
+        screen = .home // it shows the download and the start
+        play(["--quickPlayMultiplayer", server])
+    }
+
+    /// Work with the friends server; what went wrong is said to the player.
+    func talk(_ done: String? = nil, _ work: @escaping () async throws -> Void) {
+        Task {
+            do {
+                try await work()
+                if let done { message = done }
+            } catch { message = error.localizedDescription }
+        }
     }
 
     /// The same account with a session that still works.

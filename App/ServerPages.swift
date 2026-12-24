@@ -142,8 +142,7 @@ private struct ServerPage: View {
                     Note(t("Serwer nie podaje, że działa z Minecraftem \(app.profile.version). Może nie wpuścić.", "The server does not say it works with Minecraft \(app.profile.version). It may not let you in."), .gold)
                 }
                 Primary(t("GRAJ", "PLAY")) {
-                    app.screen = .home // it shows the download and the start
-                    app.play(["--quickPlayMultiplayer", s.ip])
+                    app.join(s.ip)
                 }
                 .disabled(app.starting || app.progress != nil)
             }

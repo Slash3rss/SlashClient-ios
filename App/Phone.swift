@@ -4,24 +4,41 @@ import Security
 import UIKit
 
 /// The account, in the phone's Keychain.
+struct Vault {
+    let load: () throws -> Data?
+    let save: (Data?) throws -> Void
+
+    /// Only on this phone: not in a backup and not on the player's other devices.
+    static func phone(_ name: String) -> Vault {
+        #if targetEnvironment(simulator)
+        // the build on GitHub is not signed, and iOS then has no Keychain for it
+        let file = URL.documentsDirectory.appending(path: name + ".json")
+        return Vault { try? Data(contentsOf: file) } save: { data in if let data { try data.write(to: file, options: .atomic) } else { try? FileManager.default.removeItem(at: file) } }
+        #else
+        let item: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: name]
+        func check(_ status: OSStatus) throws { if status != errSecSuccess { throw Problem(t("iPhone nie zapisał danych konta (\(status)).", "The iPhone did not save the account's data (\(status)).")) } }
+        return Vault {
+            var found: CFTypeRef?
+            let status = SecItemCopyMatching(item.merging([kSecReturnData: true]) { $1 } as CFDictionary, &found)
+            if status == errSecItemNotFound { return nil }
+            try check(status)
+            return found as? Data
+        } save: { data in
+            guard let data else { SecItemDelete(item as CFDictionary); return }
+            let new: [CFString: Any] = [kSecValueData: data, kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+            var status = SecItemUpdate(item as CFDictionary, new as CFDictionary)
+            if status == errSecItemNotFound { status = SecItemAdd(item.merging(new) { $1 } as CFDictionary, nil) }
+            try check(status)
+        }
+        #endif
+    }
+}
+
+/// Everyone signed in with Microsoft.
 enum Keychain {
-    private static let item: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: "account"]
-
-    static func load() -> Accounts {
-        var found: CFTypeRef?
-        let query = item.merging([kSecReturnData: true]) { $1 }
-        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let data = found as? Data else { return Accounts() }
-        return Accounts(saved: data)
-    }
-
-    static func save(_ accounts: Accounts) throws {
-        guard !accounts.all.isEmpty else { SecItemDelete(item as CFDictionary); return }
-        // only on this phone: not in a backup and not on the player's other devices
-        let new: [CFString: Any] = [kSecValueData: try JSONEncoder().encode(accounts), kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        var status = SecItemUpdate(item as CFDictionary, new as CFDictionary)
-        if status == errSecItemNotFound { status = SecItemAdd(item.merging(new) { $1 } as CFDictionary, nil) }
-        guard status == errSecSuccess else { throw Problem(t("iPhone nie zapisał konta (\(status)).", "The iPhone did not save the account (\(status)).")) }
-    }
+    private static let vault = Vault.phone("account")
+    static func load() -> Accounts { (try? vault.load()).map(Accounts.init(saved:)) ?? Accounts() }
+    static func save(_ accounts: Accounts) throws { try vault.save(accounts.all.isEmpty ? nil : JSONEncoder().encode(accounts)) }
 }
 
 // not in Apple's public headers, but in every iOS: what the system thinks of a process's signature

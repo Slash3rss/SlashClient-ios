@@ -1,0 +1,161 @@
+import XCTest
+@testable import SlashClient
+
+final class SocialTests: XCTestCase {
+    /// Against what the PC's own code sealed.
+    func testChatEncryption() throws {
+        let v = Json.of(try Data(contentsOf: XCTUnwrap(Bundle(for: Self.self).url(forResource: "chat-vectors", withExtension: "json"))))
+        func key(_ name: String) -> DeviceKey { let j = v.object(name)!; return DeviceKey(device: j.text("device"), publicKey: j.text("publicKey"), privateKey: j.text("privateKey")) }
+        let ala = key("ala"), ola = key("ola"), other = key("other"), text = v.text("text"), aad = v.text("aad"), sealed = v.text("sealed"), x = v.object("extra")!
+        for own in [ala, ola] { XCTAssertEqual(ChatCrypto.openWithKey(sealed, try XCTUnwrap(ChatCrypto.messageKey(sealed, own, aad)), aad), text) }
+        XCTAssertNil(ChatCrypto.messageKey(sealed, other, aad))
+        XCTAssertNil(ChatCrypto.messageKey(sealed, ola, "u1|u3"), "another conversation")
+        XCTAssertNil(ChatCrypto.messageKey("e2e1:AAAA", ola, aad))
+        XCTAssertEqual(ChatCrypto.senderKey(sealed), ala.publicKey)
+        XCTAssertEqual(ChatCrypto.envelopeDevices(sealed), [ala.device, ola.device])
+        XCTAssertEqual(ChatCrypto.fingerprint(ala.publicKey), v.text("fingerprint"))
+        XCTAssertEqual(ChatCrypto.messageKey(sealed, other, aad, ExtraWrap(by: x.text("by"), pub: x.text("pub"), iv: x.text("iv"), ct: x.text("ct"))), Data(base64Encoded: v.text("key")))
+        // the picture
+        let k = try XCTUnwrap(ChatCrypto.parseKey(v.text("imageText")))
+        XCTAssertEqual(try ChatCrypto.openImage(Data(base64Encoded: v.text("blob"))!, k), Data(base64Encoded: v.text("picture")))
+        XCTAssertNil(ChatCrypto.parseKey("{\"v\":1}"))
+        // the key's backup
+        let blob = v.text("backup")
+        XCTAssertEqual(try ChatCrypto.openBackup(blob, v.text("password"), v.text("account")), ala)
+        XCTAssertThrowsError(try ChatCrypto.openBackup(blob, "Zazolc 2026", v.text("account"))) { XCTAssertEqual($0 as? ChatCrypto.Refused, .init(why: "wrong_password")) }
+        var huge = Json.of(Data(blob.utf8))
+        huge["N"] = 1 << 24
+        XCTAssertThrowsError(try ChatCrypto.openBackup(String(decoding: huge.data, as: UTF8.self), "x", "u1")) { XCTAssertEqual($0 as? ChatCrypto.Refused, .init(why: "bad_backup")) }
+        XCTAssertEqual(try ChatCrypto.openBackup(ChatCrypto.sealBackup(ola, "Haslo 12345", "u1", n: 1 << 14), "Haslo 12345", "u1"), ola)
+        for (password, why) in v.object("passwords")! { XCTAssertEqual(ChatCrypto.passwordProblem(password) ?? "", why as? String, password) }
+    }
+
+    func testAddressesAndGifs() {
+        XCTAssertTrue(["skyup.pl", "play.x.pl:25566", "żółw.pl"].allSatisfy(Social.isAddress))
+        XCTAssertFalse(["", "--evil", "a b", "x.pl:123456", "x.pl\n"].contains(where: Social.isAddress))
+        func gif(_ url: String, sealed: Bool = true) -> String? {
+            Message(raw: ["id": 1], text: "[GIF] kot\nslashgif:" + String(decoding: (["w": 200, "h": 100, "a": url] as Json).data, as: UTF8.self), sealed: sealed, unreadable: false, picture: nil, w: 0, h: 0).gif?.url
+        }
+        XCTAssertEqual(gif("https://media2.giphy.com/x.gif"), "https://media2.giphy.com/x.gif")
+        XCTAssertNil(gif("https://media.giphy.com.example.com/x.gif"))
+        XCTAssertNil(gif("https://media2.giphy.com/x.gif", sealed: false))
+    }
+
+    /// Two players, and one of them on three devices, on a friends server that runs only for this test.
+    @MainActor func testFriendsAndChat() async throws {
+        guard let server = ProcessInfo.processInfo.environment["SERVER"] else { throw XCTSkip("no test server") }
+        final class Box: @unchecked Sendable { var data: Data? }
+        func phone() -> Social {
+            let box = Box()
+            return Social(vault: Vault { box.data } save: { box.data = $0 }, server: server)
+        }
+        func until(_ what: String, _ line: UInt = #line, _ yes: () -> Bool) async throws {
+            for _ in 0..<200 {
+                if yes() { return }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            XCTFail("Waited for: " + what, line: line)
+            throw CancellationError()
+        }
+        // Ala stays on this phone, for the pictures of the pages
+        let ala = Social(vault: .phone("social"), server: server), ola = phone()
+        defer { ala.stop(); ola.stop() }
+        try await ala.signInTest("Ala")
+        try await ola.signInTest("Ola")
+        try await until("the connections and the keys") { ala.connected && ola.connected && ala.keys.supported && ola.keys.supported }
+        let a = try XCTUnwrap(ala.me?.id), o = try XCTUnwrap(ola.me?.id)
+
+        let already = try await ala.invite("Ola")
+        XCTAssertFalse(already)
+        try await until("the invitation") { ola.incoming.map(\.name) == ["Ala"] }
+        try await ola.accept(ola.incoming[0])
+        try await until("each other") { ala.friends.first?.offline == false && ola.friends.first?.offline == false }
+
+        // words, sealed on the way
+        try await ala.openChat(o, false)
+        try await ala.send(o, false, "Zażółć gęślą jaźń 🎮")
+        try await until("the unread one") { ola.friends[0].unread == 1 && ola.unread == 1 }
+        try await ola.openChat(a, false)
+        XCTAssertEqual(ola.chat?.messages.last?.text, "Zażółć gęślą jaźń 🎮")
+        XCTAssertEqual(ola.chat?.messages.last?.sealed, true)
+        XCTAssertTrue(ChatCrypto.isEncrypted(try XCTUnwrap(ola.chat?.messages.last?.raw.text("text"))))
+        let mine = try XCTUnwrap(ala.chat?.messages.last), chat = try XCTUnwrap(ala.chat)
+        XCTAssertTrue(chat.canEdit(mine, a))
+        XCTAssertFalse(chat.canEdit(mine, o))
+        try await ala.edit(chat, mine, "Poprawione")
+        try await until("the change") { ola.chat?.messages.last?.text == "Poprawione" && ola.chat?.messages.last?.edited == true }
+        ola.type(to: a)
+        try await until("typing") { ala.typing == [o] }
+
+        // a picture
+        let red = UIGraphicsImageRenderer(size: CGSize(width: 90, height: 60)).pngData { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 90, height: 60)) }
+        try await ola.sendPicture(a, false, red)
+        try await until("the picture") { ala.chat?.messages.last?.picture != nil }
+        let last = try XCTUnwrap(ala.chat?.messages.last), got = try await ala.picture(try XCTUnwrap(last.picture))
+        XCTAssertEqual(UIImage(data: got)?.size.width, CGFloat(last.w))
+        XCTAssertEqual(Double(last.w) / Double(last.h), 1.5)
+        try await ala.send(o, false, "Do usunięcia")
+        try await until("the one to delete") { ola.chat?.messages.last?.text == "Do usunięcia" }
+        try await ala.delete(XCTUnwrap(ala.chat), XCTUnwrap(ala.chat?.messages.last))
+        try await until("the deletion") { ola.chat?.messages.last?.deleted == true }
+        do {
+            try await ala.send(o, false, "  ")
+            XCTFail("an empty message")
+        } catch { XCTAssertEqual((error as? SocialError)?.code, "empty") }
+
+        // a group
+        let group = try await ala.newGroup("Ekipa", [o])
+        try await until("the group") { ola.groups.map(\.name) == ["Ekipa"] }
+        try await ala.openChat(group, true)
+        XCTAssertEqual(ala.chat?.cannotRead, [])
+        try await ala.send(group, true, "Cześć wszystkim")
+        try await until("the group's message") { ola.groups[0].unread == 1 }
+        try await ola.openChat(group, true)
+        XCTAssertEqual(ola.chat?.messages.last?.text, "Cześć wszystkim")
+
+        // a second device reads the history once the first one says yes
+        let second = phone()
+        defer { second.stop() }
+        try await second.signInTest("Ola")
+        try await until("the question about the new device") { ola.keys.pending.count == 1 && second.keys.supported }
+        try await second.openChat(a, false)
+        XCTAssertEqual(second.chat?.messages.first?.unreadable, true)
+        XCTAssertEqual(ola.keys.pending[0].code, second.keys.code)
+        try await ola.keys.decide(ola.keys.pending[0], true)
+        try await until("the history") { second.chat?.messages.contains { $0.unreadable } == false }
+        XCTAssertEqual(second.chat?.messages.first?.text, "Poprawione")
+        XCTAssertTrue(ola.keys.pending.isEmpty)
+
+        // a third one with the chat password
+        try await ola.keys.setBackup("Zażółć gęślą 1")
+        try await until("the backup") { ola.kept.shares.isEmpty && ola.keys.backupSince != nil }
+        let third = phone()
+        defer { third.stop() }
+        try await third.signInTest("Ola")
+        try await until("the backup on the third one") { third.keys.backupSince != nil }
+        try await third.openChat(a, false)
+        XCTAssertEqual(third.chat?.messages.first?.unreadable, true)
+        do {
+            try await third.keys.unlock("nie to hasło 1")
+            XCTFail("a wrong password")
+        } catch {}
+        try await third.keys.unlock("Zażółć gęślą 1")
+        try await until("the history with the password") { third.chat?.messages.contains { $0.unreadable } == false }
+        try await until("the history wrapped anew") { third.kept.shares.isEmpty }
+        let removed = try XCTUnwrap(ola.keys.devices.first { $0.id == third.key.device })
+        try await ola.keys.revoke(removed)
+        XCTAssertFalse(ola.keys.devices.contains { $0.id == third.key.device })
+
+        // what the pictures of the pages show
+        ala.closeChat()
+        try await ola.openChat(a, false)
+        for text in ["Hej, grasz dziś?", "Jestem na skyup.pl"] { try await ola.send(a, false, text) }
+        try await ola.inviteToPlay(a, "skyup.pl")
+        try await until("the last ones") { ala.friends[0].unread == 3 }
+
+        // a session ended elsewhere ends here too
+        await second.signOut()
+        XCTAssertFalse(second.signedIn)
+        XCTAssertNotNil(second.kept.key, "the chat key stays")
+    }
+}

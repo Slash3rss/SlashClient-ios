@@ -45,7 +45,10 @@ struct Main: View {
             if app.screen != .home, drag.startLocation.x < 30, drag.translation.width > 70, abs(drag.translation.height) < 60 { app.back() }
         })
         .task { await app.begin() }
-        .onChange(of: phase) { app.refresh() }
+        .onChange(of: phase) {
+            app.refresh()
+            if phase == .active { Social.shared.hurry() }
+        }
         .alert("SlashClient", isPresented: Binding($app.message)) {} message: { Text(app.message ?? "") }
         .alert(t("Dlaczego gra się zamknęła", "Why the game closed"), isPresented: Binding($app.ended)) {} message: { Text(app.ended ?? "") }
         .alert(t("JIT się nie włączył", "JIT did not turn on"), isPresented: Binding($app.jitProblem)) {
@@ -67,6 +70,9 @@ struct Main: View {
         case .worlds: WorldsPage()
         case .gallery: GalleryPage()
         case .servers: ServersPage()
+        case .friends: FriendsPage()
+        case .chat: ChatPage().id(app.chat?.id)
+        case .social: SocialPage()
         case .skin: SkinPage()
         case .licences: LicencesPage()
         case .accounts: AccountsPage()
@@ -86,6 +92,8 @@ struct Tiles: View {
             tile(.profiles, Sign.profiles, t("Profile", "Profiles"), also: .stats)
             tile(.mods, Sign.mods, t("Mody", "Mods"))
             tile(.servers, Sign.servers, t("Serwery", "Servers"))
+            let unread = Social.shared.unread
+            tile(.friends, Sign.friends, t("Znajomi", "Friends") + (unread > 0 ? " (\(unread))" : ""), also: .chat)
             tile(.worlds, Sign.worlds, t("Światy", "Worlds"))
             tile(.gallery, Sign.gallery, t("Galeria", "Gallery"))
             tile(.skin, Sign.skin, "Skin")

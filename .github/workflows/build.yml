@@ -110,9 +110,29 @@ jobs:
           echo "SIM=$SIM" >> "$GITHUB_ENV"
           # it takes minutes to be ready, so it starts while the app is being built
           xcrun simctl boot "$SIM"
+      # friends and the chat are tested against the real server's code, which runs only here
+      - uses: actions/checkout@v7
+        if: matrix.part == 'testy'
+        with:
+          repository: Slash3rss/SlashClient
+          path: build/slashclient
+          sparse-checkout: server
+      - uses: actions/setup-node@v7
+        if: matrix.part == 'testy'
+        with:
+          node-version: 24
+      - name: A friends server for the tests
+        if: matrix.part == 'testy'
+        working-directory: build/slashclient/server
+        run: |
+          npm ci --omit=dev --no-audit --no-fund
+          PORT=8811 DB_FILE="$RUNNER_TEMP/social/social.db" ALLOW_DEV_LOGIN=1 nohup node src/index.ts > "$RUNNER_TEMP/server.log" 2>&1 &
+          curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8811/v1/health || { cat "$RUNNER_TEMP/server.log"; exit 1; }
       - name: Tests in the simulator
         if: matrix.part == 'testy'
         timeout-minutes: 20
+        env:
+          TEST_RUNNER_SERVER: http://localhost:8811
         run: xcodebuild test -project SlashClient.xcodeproj -scheme SlashClient -destination "id=$SIM" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
       # from there on the console of the tests goes to Java's log
       - name: What Java said
@@ -136,9 +156,10 @@ jobs:
           touch "$game/saves/Testowy/level.dat" "$game/backups/2026-12-24_12-00-00_Testowy.zip"
           cp App/Assets.xcassets/logo.imageset/logo.png "$game/screenshots/2026-12-24_12.00.00.png"
           picture ekran -AppleLanguages '(pl)'
-          for page in home profiles stats mods worlds gallery servers skin accounts settings phone console licences; do
-            picture "strona-$page" -AppleLanguages '(pl)' -nick Notch -screen $page
+          for page in home profiles stats mods worlds gallery servers friends social skin accounts settings phone console licences; do
+            picture "strona-$page" -AppleLanguages '(pl)' -nick Notch -screen $page -server http://localhost:8811
           done
+          picture strona-chat -AppleLanguages '(pl)' -nick Notch -chat Ola -server http://localhost:8811
           # the look of an ordinary day
           picture strona-zwykla -AppleLanguages '(en)' -nick Notch -seasonal NO
           rm -r "$game/saves/Testowy"
