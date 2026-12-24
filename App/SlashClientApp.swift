@@ -94,7 +94,7 @@ struct Home: View {
         } header: {
             Text("Minecraft")
         } footer: {
-            Text(t("Gra jeszcze się nie uruchamia: w tej wersji próbnej nie ma Javy dla iPhone'a.", "The game does not start yet: this trial version has no Java for the iPhone."))
+            Text(t("Gra jeszcze się nie uruchamia: Java jest dopiero w próbach, a grafiki i dźwięku gry jeszcze brakuje.", "The game does not start yet: Java is only being tried out, and the game's graphics and sound are still missing."))
         }
     }
 

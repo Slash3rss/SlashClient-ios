@@ -79,6 +79,10 @@ jobs:
           echo "SIM=$SIM" >> "$GITHUB_ENV"
       - name: Tests in the simulator
         run: xcodebuild test -project SlashClient.xcodeproj -scheme SlashClient -destination "id=$SIM" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
+      # from there on the console of the tests goes to Java's log
+      - name: What Java said
+        if: always()
+        run: find ~/Library/Developer/CoreSimulator/Devices/"$SIM"/data/Containers/Data/Application -name java.log -exec cat {} +
       - name: Screenshot
         run: |
           xcrun simctl boot "$SIM" || true
