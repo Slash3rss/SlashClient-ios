@@ -87,11 +87,12 @@ struct Main: View {
         case .friends: FriendsPage()
         case .storage: StoragePage()
         case .cosmetics: CosmeticsPage()
-        case .rewards: RewardsPage()
+        case .rewards: RewardsPage().id(app.friend?.id)
         case .bugs: BugsPage()
         case .clan: ClanPage()
         case .codes: SharePage()
-        case .news: NewsPage()
+        case .news: NewsPage(reading: false)
+        case .wiki: NewsPage(reading: true)
         case .wizard: Wizard()
         case .benchmark: BenchmarkPage()
         case .keys: KeysPage()
@@ -110,34 +111,29 @@ struct Main: View {
     }
 }
 
-/// As in the launcher for a PC, in the same order; what the iPhone does not have yet is not here.
+/// As in the launcher for a PC, in the same order.
 struct Tiles: View {
     @Environment(Launcher.self) private var app
     let inRow: Int
     var body: some View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: inRow), spacing: 8) {
-            tile(.profiles, Sign.profiles, t("Profile", "Profiles"), also: .stats)
+            tile(.profiles, Sign.profiles, t("Profile", "Profiles"), also: .profile, .worlds, .gallery, .stats, .codes, .keys, .configs)
             tile(.mods, Sign.mods, t("Mody", "Mods"))
             tile(.servers, Sign.servers, t("Serwery", "Servers"))
             let unread = Social.shared.unread
-            tile(.friends, Sign.friends, t("Znajomi", "Friends") + (unread > 0 ? " (\(unread))" : ""), also: .chat)
-            tile(.worlds, Sign.worlds, t("Światy", "Worlds"))
-            tile(.gallery, Sign.gallery, t("Galeria", "Gallery"))
-            tile(.skin, Sign.skin, "Skin")
-            tile(.cosmetics, Sign.cape, t("Kosmetyki", "Cosmetics"))
-            tile(.rewards, Signs.of("trophy"), t("Osiągnięcia", "Achievements"))
-            tile(.news, Signs.of("newspaper"), t("Nowości i wiki", "News and wiki"))
-            tile(.accounts, Sign.user, t("Konta", "Accounts"))
-            Tile(sign: Sign.controls, title: t("Sterowanie", "Controls"), on: false) { ButtonEditor.open() }
-            tile(.settings, Sign.settings, t("Ustawienia", "Settings"))
-            tile(.phone, Sign.phone, t("Telefon i JIT", "Phone and JIT"))
-            tile(.benchmark, Sign.fps, "Benchmark")
-            tile(.console, Sign.console, t("Konsola", "Console"))
+            tile(.friends, Sign.friends, t("Znajomi", "Friends") + (unread > 0 ? " (\(unread))" : ""), also: .chat, .social, .communities, .community, .clan)
+            tile(.accounts, Sign.user, t("Konta", "Accounts"), also: .skin, .cosmetics)
+            Tile(sign: Signs.of("trophy"), title: t("Osiągnięcia", "Achievements"), on: app.screen == .rewards && app.friend == nil) {
+                app.friend = nil
+                app.screen = .rewards
+            }
+            tile(.wiki, Signs.of("book-open"), "Wiki")
+            tile(.settings, Sign.settings, t("Ustawienia", "Settings"), also: .phone, .benchmark, .storage, .licences, .bugs)
         }
     }
 
-    private func tile(_ screen: Launcher.Screen, _ sign: String, _ title: String, also: Launcher.Screen? = nil) -> some View {
-        Tile(sign: sign, title: title, on: app.screen == screen || app.screen == also) { app.screen = screen }
+    private func tile(_ screen: Launcher.Screen, _ sign: String, _ title: String, also: Launcher.Screen...) -> some View {
+        Tile(sign: sign, title: title, on: app.screen == screen || also.contains(app.screen) || screen == .friends && app.screen == .rewards && app.friend != nil) { app.screen = screen }
     }
 }
 
@@ -186,6 +182,11 @@ struct Home: View {
                         ComeBack()
                     }
                     if !wide { Tiles(inRow: 2) }
+                    // on a PC these are under Play too
+                    HStack(spacing: 8) {
+                        Tile(sign: Signs.of("newspaper"), title: t("Nowości", "News"), on: false) { app.screen = .news }
+                        Tile(sign: Sign.console, title: t("Konsola", "Console"), on: false) { app.screen = .console }
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

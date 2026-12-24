@@ -375,6 +375,14 @@ struct Page<Content: View>: View {
     /// Where back leads when it is not the menu.
     var back: (() -> Void)?
     @ViewBuilder let content: Content
+    private var together: [(Launcher.Screen, String)]? {
+        switch app.screen {
+        case .profiles, .worlds, .gallery, .stats: [(.profiles, t("Profile", "Profiles")), (.worlds, t("Światy", "Worlds")), (.gallery, t("Galeria", "Gallery")), (.stats, t("Statystyki", "Statistics"))]
+        case .accounts, .skin, .cosmetics: [(.accounts, t("Konta", "Accounts")), (.skin, "Skin"), (.cosmetics, t("Kosmetyki", "Cosmetics"))]
+        case .news, .console: [(.news, t("Nowości", "News")), (.console, t("Konsola", "Console"))]
+        default: nil
+        }
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -388,9 +396,7 @@ struct Page<Content: View>: View {
                 }
                 .buttonStyle(Pressed()).accessibilityLabel(title).accessibilityHint(t("Wróć", "Back"))
                 // what a PC shows inside one tab stays together here too
-                if app.screen == .profiles || app.screen == .stats {
-                    Chips(options: [(Launcher.Screen.profiles, t("Profile", "Profiles")), (.stats, t("Statystyki", "Statistics"))], chosen: app.screen) { app.screen = $0 }
-                }
+                if let together { Chips(options: together, chosen: app.screen) { app.screen = $0 } }
                 content
             }
             .frame(maxWidth: 720).padding(16).padding(.top, 8).frame(maxWidth: .infinity)

@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard, benchmark, keys, configs, bugs }
+    enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wiki, wizard, benchmark, keys, configs, bugs }
 
     var screen = Screen.home { didSet { if screen != .rewards { friend = nil } } }
     /// Whose achievements and profile are shown; nil for the player's own.
@@ -59,7 +59,7 @@ final class Launcher {
         if starting { return t("Włączam JIT i grę…", "Turning on JIT and the game…") }
         if account == nil { return t("Zaloguj się kontem Microsoft, na którym masz Minecrafta.", "Sign in with the Microsoft account that owns Minecraft.") }
         if !ready { return t("Dotknij GRAJ, a pobierzemy to, czego brakuje.", "Tap PLAY and we will download what is missing.") }
-        if !paired && !debugged { return t("Brakuje pliku parowania: wybierz go w „Telefon i JIT”.", "The pairing file is missing: pick it under “Phone and JIT”.") }
+        if !paired && !debugged { return t("Brakuje pliku parowania: wybierz go w „Ustawienia” → „Telefon i JIT”.", "The pairing file is missing: pick it under “Settings” → “Phone and JIT”.") }
         return t("Gotowe do gry", "Ready to play")
     }
 
@@ -112,7 +112,7 @@ final class Launcher {
         case .keys, .configs: screen = .profile
         case .profile: screen = .profiles
         case .community: screen = .communities
-        case .bugs: screen = .settings
+        case .bugs, .licences, .storage, .benchmark, .phone: screen = .settings
         case .chat, .social, .clan, .communities: screen = .friends
         default: screen = .home
         }

@@ -75,7 +75,7 @@ final class AppTests: XCTestCase {
             XCTAssertEqual(try ServerStatus.number(&bytes), n)
             XCTAssertTrue(bytes.isEmpty)
         }
-        let json = Data(#"{"version":{"name":"§aPaper 26.3"},"players":{"online":7,"max":100}}"#.utf8)
+        let json = Data(#"{"version":{"name":"§aPaper 26.3"},"players":{"online":7,"max":100},"favicon":"data:image/png;base64,QU\nJD","description":{"text":"§b§lSky§cUP\n","extra":["x",{"text":"y","color":"#0102fF","italic":true}]}}"#.utf8)
         let server = try NWListener(using: .tcp)
         server.newConnectionHandler = { c in
             c.start(queue: .main)
@@ -90,8 +90,12 @@ final class AppTests: XCTestCase {
         for _ in 0..<50 where server.state != .ready { try await Task.sleep(for: .milliseconds(100)) }
         let port = try XCTUnwrap(server.port), status = try await ServerStatus.of("127.0.0.1:\(port.rawValue)")
         XCTAssertEqual([status.version, "\(status.players)", "\(status.most)"], ["Paper 26.3", "7", "100"])
+        XCTAssertEqual(status.icon, Data("ABC".utf8))
+        XCTAssertEqual(status.motd, [.init(text: "Sky", color: 0x55FFFF, bold: true), .init(text: "UP\n", color: 0xFF5555), .init(text: "x"), .init(text: "y", color: 0x0102FF, italic: true)])
+        XCTAssertEqual(ServerStatus.flat("a §ab", .init()), [.init(text: "a "), .init(text: "b", color: 0x55FF55)])
         let real = try await ServerStatus.of("skyup.pl")
         XCTAssertGreaterThan(real.most, 0)
+        XCTAssertFalse(real.motd.isEmpty)
     }
 
     func testQuilt() async throws {

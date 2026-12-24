@@ -94,6 +94,8 @@ struct SettingsPage: View {
         @Bindable var app = app
         Page(title: t("Ustawienia", "Settings")) {
             Item(sign: Sign.controls, title: t("Sterowanie", "Controls"), note: t("Położenie, wygląd i działanie przycisków w grze", "Where the buttons in the game are, how they look and what they do")) { ButtonEditor.open() }
+            Item(sign: Sign.phone, title: t("Telefon i JIT", "Phone and JIT"), note: t("Plik parowania i sprawdzenie JIT", "The pairing file and a test of JIT")) { app.screen = .phone }
+            Item(sign: Sign.fps, title: "Benchmark", note: t("Sprawdź, ile FPS wyciąga ten telefon", "See how many FPS this phone gives")) { app.screen = .benchmark }
             Note(t("Zmiany działają od następnego uruchomienia gry.", "Changes work from the next start of the game."))
             Card {
                 Heading(sign: Sign.fps, title: t("Limit FPS", "FPS limit"))

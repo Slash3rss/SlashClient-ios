@@ -5,6 +5,8 @@ import WebKit
 /// Minecraft's patch notes from Mojang, SlashClient's own, and the wikis; from the same places as on a PC.
 struct NewsPage: View {
     @Environment(Launcher.self) private var app
+    /// The wikis instead of the news.
+    let reading: Bool
     @State private var part = UserDefaults.standard.string(forKey: "part") ?? "minecraft"
     @State private var minecraft: [Json] = []
     @State private var ours: [Json] = []
@@ -22,14 +24,15 @@ struct NewsPage: View {
     private static let mojang = "https://launchercontent.mojang.com"
 
     var body: some View {
-        Page(title: story?.title ?? stops.last.map { t("Wiki: \($0.wiki.title)", "\($0.wiki.title) wiki") } ?? t("Nowości i wiki", "News and wiki"), back: { if !stops.isEmpty { stops.removeLast() } else if story == nil { app.screen = .home } else { story = nil } }) {
+        let plain = reading ? "Wiki" : t("Nowości", "News")
+        Page(title: story?.title ?? stops.last.map { t("Wiki: \($0.wiki.title)", "\($0.wiki.title) wiki") } ?? plain, back: { if !stops.isEmpty { stops.removeLast() } else if story == nil { app.screen = .home } else { story = nil } }) {
             if let stop = stops.last { WikiArticle(stop: stop) { stops.append($0) } web: { web = Web(id: $0) } } else if let story { PatchNotes(path: story.path) { web = Web(id: $0) } } else {
-                Chips(options: [("minecraft", "Minecraft"), ("ours", "SlashClient"), ("wiki", "Wiki")], chosen: part) { part = $0 }
-                if trouble, part != "wiki" {
+                if !reading { Chips(options: [("minecraft", "Minecraft"), ("ours", "SlashClient")], chosen: part) { part = $0 } }
+                if trouble {
                     Note(t("Nie udało się wczytać. Sprawdź internet.", "This could not be loaded. Check your connection."))
                     Small(t("Spróbuj ponownie", "Try again")) { round += 1 }
                 }
-                if part == "minecraft" { stories } else if part == "ours" { releases } else { WikiHome(open: { stops.append($0) }, wiki: $wiki) }
+                if reading { WikiHome(open: { stops.append($0) }, wiki: $wiki) } else if part == "minecraft" { stories } else { releases }
             }
         }
         .task(id: "\(part) \(round)") { await load() }
@@ -37,7 +40,7 @@ struct NewsPage: View {
     }
 
     private func load() async {
-        guard part != "wiki" else { return }
+        guard !reading else { return }
         trouble = false
         do {
             if part == "minecraft" {

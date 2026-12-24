@@ -9,6 +9,42 @@ struct Server: Decodable, Identifiable, Equatable {
     let icon, banner, website, discord: String
 }
 
+/// What a server answered this phone; without a status it did not.
+private struct Live {
+    let status: ServerStatus?, icon: UIImage?, motd: AttributedString, at = Date()
+
+    init(_ s: ServerStatus?) {
+        status = s
+        // the size is known before the picture is opened, and a real one has 64 points
+        icon = s?.icon.flatMap { UIImage(data: $0) }.flatMap { $0.size.width <= 512 && $0.size.height <= 512 ? $0 : nil }
+        motd = (s?.motd ?? []).reduce(into: AttributedString()) { all, w in
+            var piece = AttributedString(w.text)
+            let font = Font.outfit(12, bold: w.bold)
+            piece.font = w.italic ? font.italic() : font
+            if let c = w.color { piece.foregroundColor = Color(hex: UInt32(c)) }
+            all += piece
+        }
+    }
+}
+
+@MainActor @Observable private final class Lives {
+    static let shared = Lives()
+    var all: [String: Live] = [:]
+    @ObservationIgnored private var busy = 0
+
+    /// Asks when the server comes on screen, and again after a minute; a few at a time, so a long list does not choke a phone's connection.
+    func ask(_ ip: String) async {
+        do {
+            try await Task.sleep(for: .milliseconds(400)) // the list may be just rushing by
+            while busy >= 6 { try await Task.sleep(for: .milliseconds(100)) }
+        } catch { return }
+        if let old = all[ip], old.at.timeIntervalSinceNow > -60 { return }
+        busy += 1
+        defer { busy -= 1 }
+        all[ip] = Live(try? await ServerStatus.of(ip))
+    }
+}
+
 /// Only a server's own page says these; `bars` are players on average, for the last 1, 7 and 30 days.
 private struct More: Decodable { let views, record: Int; let since: String; let bars: [String: [Double]]; let reviews: [Review] }
 private struct Review: Decodable { let user, picture, text, date: String; let rating: Int }
@@ -27,6 +63,8 @@ struct ServersPage: View {
     @State private var sort = 0
     @State private var open: Server?
     @State private var popular: [Popular] = []
+    @State private var unknown: String?
+    @State private var round = 0
     @State private var most = 40
 
     var body: some View {
@@ -35,7 +73,11 @@ struct ServersPage: View {
             Page(title: t("Serwery", "Servers")) {
                 HStack(spacing: 4) {
                     Field(name: t("Nazwa albo adres", "Name or address"), text: $query)
-                    Tool(sign: Sign.undo, name: t("Odśwież", "Refresh")) { Task { await load() } }
+                    Tool(sign: Sign.undo, name: t("Odśwież", "Refresh")) {
+                        Lives.shared.all = [:]
+                        round += 1
+                        Task { await load() }
+                    }
                 }
                 let every = t("Wszystkie tryby", "All modes"), sorts = [t("Głosy", "Votes"), t("Gracze", "Players"), t("Nazwa", "Name")]
                 HStack(spacing: 12) {
@@ -47,24 +89,17 @@ struct ServersPage: View {
                 }
                 if query.isEmpty {
                     PopularCard(list: popular) { p in
-                        let s = list?.first { $0.ip.lowercased() == p.key.lowercased() }, name = s?.name ?? p.name
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(name).font(.outfit(15, bold: true)).lineLimit(1)
-                                Text(t("Grają: ", "Playing: ") + p.who).font(.outfit(13)).foregroundStyle(Color.muted).lineLimit(2)
-                            }
-                            Spacer(minLength: 0)
-                            if let s { Tool(sign: Sign.list, name: t("Pokaż: \(name)", "Show: \(name)")) { open = s } }
-                            Tool(sign: Sign.play, name: t("Dołącz: \(name)", "Join: \(name)"), color: app.look.light) { app.join(p.key) }
-                        }
-                        .frame(minHeight: 48)
+                        let known = list?.first { Self.key($0.ip) == Self.key(p.key) }
+                        // of a server we do not list only its name and what it answers itself
+                        let s = known ?? Server(id: "", ip: p.key, name: p.name, description: "", motd: "", modes: [], versions: [], votes: 0, players: 0, most: 0, online: true, promoted: false, icon: "", banner: "", website: "", discord: "")
+                        ServerRow(s: s, round: round, who: t("Grają: ", "Playing: ") + p.who) { if known == nil { unknown = p.key } else { open = known } }
                     }
                 }
                 if trouble { Note(t("Nie udało się pobrać listy serwerów. Sprawdź internet i odśwież.", "The server list could not be loaded. Check your connection and refresh."), .bad) } else if list == nil {
                     Note(t("Wczytuję…", "Loading…"))
                 } else if shown.isEmpty { Note(t("Żaden serwer nie pasuje.", "No server fits.")) }
                 LazyVStack(spacing: 10) {
-                    ForEach(shown.prefix(most)) { row($0) }
+                    ForEach(shown.prefix(most)) { s in ServerRow(s: s, round: round) { open = s } }
                     if shown.count > most { Item(sign: Sign.down, title: t("Pokaż więcej", "Show more"), note: "") { most += 40 } }
                 }
             }
@@ -75,7 +110,14 @@ struct ServersPage: View {
         .task { await load() }
         .task { popular = Popular.servers(await Popular.ask()) }
         .onChange(of: query + mode + "\(sort)") { most = 40 }
+        .alert(t("Zagrać na \(unknown ?? "")?", "Play on \(unknown ?? "")?"), isPresented: Binding($unknown), presenting: unknown) { at in
+            Button(t("Dołącz", "Join")) { app.join(at) }
+            Button(t("Anuluj", "Cancel"), role: .cancel) {}
+        } message: { _ in Text(t("Tego serwera nie ma na naszej liście, ale grają na nim znajomi. Gra uruchomi się z wybranym profilem.", "This server is not on our list, but friends play on it. The game starts with the chosen profile.")) }
     }
+
+    /// An address the way two are compared: "Play.SkyUp.pl:25565" is "play.skyup.pl".
+    private static func key(_ address: String) -> String { address.lowercased().replacingOccurrences(of: #"\.*(:25565)?$"#, with: "", options: .regularExpression) }
 
     private var found: [Server] {
         let asked = query.trimmingCharacters(in: .whitespaces)
@@ -90,14 +132,27 @@ struct ServersPage: View {
         }
     }
 
-    private func row(_ s: Server) -> some View {
-        Button { open = s } label: {
+    private func load() async {
+        trouble = false
+        do { list = try await Core.shared.call("servers") } catch { trouble = list == nil }
+    }
+}
+
+/// A server on the list; `who` of the friends plays there.
+private struct ServerRow: View {
+    @Environment(Launcher.self) private var app
+    let s: Server, round: Int
+    var who = ""
+    let open: () -> Void
+    var body: some View {
+        Button(action: open) {
             HStack(spacing: 12) {
-                WebPicture(url: s.icon).frame(width: 48, height: 48).clipShape(.rect(cornerRadius: 8))
+                ServerIcon(s: s, size: 48)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(s.name).font(.outfit(15, bold: true)).lineLimit(1)
                     Text(s.ip).font(.outfit(13)).foregroundStyle(app.look.light).lineLimit(1)
-                    if !s.motd.isEmpty { Text(s.motd).font(.outfit(12)).foregroundStyle(Color.muted).lineLimit(2) }
+                    Motd(s: s)
+                    if !who.isEmpty { Text(who).font(.outfit(13)).foregroundStyle(app.look.light).lineLimit(1) }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
@@ -106,19 +161,41 @@ struct ServersPage: View {
             .padding(14).glass(edge: s.promoted ? Color.gold.opacity(0.35) : .glassEdge)
         }
         .buttonStyle(Pressed())
-    }
-
-    private func load() async {
-        trouble = false
-        do { list = try await Core.shared.call("servers") } catch { trouble = list == nil }
+        .task(id: round) { await Lives.shared.ask(s.ip) }
     }
 }
 
+private struct ServerIcon: View {
+    let s: Server, size: Double
+    var body: some View {
+        Group { if let icon = Lives.shared.all[s.ip]?.icon { Image(uiImage: icon).resizable().accessibilityHidden(true) } else { WebPicture(url: s.icon) } }
+            .frame(width: size, height: size).clipShape(.rect(cornerRadius: 8))
+    }
+}
+
+private struct Motd: View {
+    let s: Server
+    var body: some View {
+        if let live = Lives.shared.all[s.ip], !live.motd.characters.isEmpty { Text(live.motd).foregroundStyle(Color.muted).lineLimit(2) } else if !s.motd.isEmpty {
+            Text(s.motd).font(.outfit(12)).foregroundStyle(Color.muted).lineLimit(2)
+        }
+    }
+}
+
+/// Players and the answer time; a server the list sees but this phone cannot reach is not called offline.
 private struct Players: View {
     let s: Server
     var body: some View {
-        Text(s.online ? "\(s.players) / \(s.most)" : "Offline").font(.outfit(13, bold: true)).foregroundStyle(s.online ? Color.ink : Color.bad)
-            .accessibilityLabel(s.online ? t("Gracze: \(s.players) z \(s.most)", "Players: \(s.players) of \(s.most)") : "Offline")
+        let live = Lives.shared.all[s.ip], status = live?.status, players = status?.players ?? s.players, most = status?.most ?? s.most
+        VStack(alignment: .trailing, spacing: 2) {
+            if live != nil, status == nil, !s.online { Text("Offline").font(.outfit(13, bold: true)).foregroundStyle(Color.bad) } else {
+                Text("\(players) / \(most)").font(.outfit(13, bold: true)).foregroundStyle(Color.ink).accessibilityLabel(t("Gracze: \(players) z \(most)", "Players: \(players) of \(most)"))
+                if let ping = status?.ping { Text("\(ping) ms").font(.outfit(12)).foregroundStyle(ping < 80 ? Color.good : ping < 200 ? Color.gold : Color.bad) } else {
+                    Text(live == nil ? "…" : t("bez pingu", "no ping")).font(.outfit(12)).foregroundStyle(Color.muted)
+                }
+            }
+        }
+        .lineLimit(1).fixedSize()
     }
 }
 
@@ -130,7 +207,6 @@ private struct ServerPage: View {
     @State private var more: More?
     @State private var trouble = false
     @State private var days = "1"
-    @State private var now: ServerStatus?
 
     var body: some View {
         let site = "https://lista.slash3rss.dev/server/" + s.id
@@ -138,7 +214,7 @@ private struct ServerPage: View {
             if !s.banner.isEmpty { WebPicture(url: s.banner).aspectRatio(468 / 60, contentMode: .fit).clipShape(.rect(cornerRadius: 10)) }
             Card {
                 HStack(spacing: 12) {
-                    WebPicture(url: s.icon).frame(width: 56, height: 56).clipShape(.rect(cornerRadius: 8))
+                    ServerIcon(s: s, size: 56)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(s.ip).font(.outfit(15, bold: true)).foregroundStyle(app.look.light).textSelection(.enabled)
                         if s.promoted { Text(t("Promowany", "Promoted")).font(.outfit(12)).foregroundStyle(Color.gold) }
@@ -147,8 +223,7 @@ private struct ServerPage: View {
                     Tool(sign: Sign.copy, name: t("Kopiuj adres", "Copy the address")) { UIPasteboard.general.string = s.ip }
                     Players(s: s)
                 }
-                if let now { Note(t("Teraz: \(now.players) / \(now.most) graczy, \(now.ping) ms", "Now: \(now.players) / \(now.most) players, \(now.ping) ms")) }
-                if !s.motd.isEmpty { Note(s.motd) }
+                Motd(s: s)
                 Pick(label: t("Profil", "Profile"), value: app.profile.name) {} options: {
                     ForEach(Profiles.visible()) { p in
                         Button(p.name + (s.versions.contains(p.version) ? t(" · pasuje", " · fits") : "")) {
@@ -177,7 +252,7 @@ private struct ServerPage: View {
             about
             if let more { players(more); reviews(more, site) } else { Note(trouble ? t("Reszty nie udało się wczytać. Sprawdź internet.", "The rest could not be loaded. Check your connection.") : t("Wczytuję…", "Loading…")) }
         }
-        .task { now = try? await ServerStatus.of(s.ip) }
+        .task { await Lives.shared.ask(s.ip) }
         .task { do { more = try await Core.shared.call("server", s.id) } catch { trouble = true } }
     }
 

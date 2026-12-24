@@ -3,8 +3,10 @@ import Network
 
 /// What a server says about itself when asked the way the game's own list asks.
 struct ServerStatus: Equatable {
-    let ping: Int, version: String, players: Int, most: Int
+    let ping: Int, version: String, players: Int, most: Int, motd: [Words], icon: Data?
     struct Bad: Error {}
+    /// A piece of the server's text; `color` as 0xRRGGBB, or nil for the usual one.
+    struct Words: Equatable { var text = "", color: Int?, bold = false, italic = false }
 
     static func of(_ address: String) async throws -> ServerStatus {
         let typed = address.trimmingCharacters(in: .whitespaces), parts = typed.split(separator: ":", maxSplits: 1)
@@ -47,7 +49,38 @@ struct ServerStatus: Equatable {
         let took = sent.duration(to: .now), players = json.object("players")
         return ServerStatus(
             ping: Int(took.components.seconds * 1000 + took.components.attoseconds / 1_000_000_000_000_000),
-            version: (json.object("version")?.text("name") ?? "").replacingOccurrences(of: "§.", with: "", options: .regularExpression), players: players?.int("online") ?? 0, most: players?.int("max") ?? 0)
+            version: (json.object("version")?.text("name") ?? "").replacingOccurrences(of: "§.", with: "", options: .regularExpression), players: players?.int("online") ?? 0, most: players?.int("max") ?? 0,
+            motd: flat(json["description"], Words()), icon: picture(json.text("favicon")))
+    }
+
+    private static func picture(_ text: String) -> Data? {
+        let start = "data:image/png;base64,"
+        return text.hasPrefix(start) ? Data(base64Encoded: String(text.dropFirst(start.count)), options: .ignoreUnknownCharacters) : nil
+    }
+
+    private static let colors = [0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA, 0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF]
+    private static let names = ["black", "dark_blue", "dark_green", "dark_aqua", "dark_red", "dark_purple", "gold", "gray", "dark_gray", "blue", "green", "aqua", "red", "light_purple", "yellow", "white"]
+
+    /// The game's text, with its parts inside each other and old "§" codes, as pieces in a row.
+    static func flat(_ chat: Any?, _ above: Words, _ deep: Int = 0) -> [Words] {
+        if deep > 50 { return [] }
+        if let list = chat as? [Any] { return list.flatMap { flat($0, above, deep + 1) } }
+        let j: Json = chat as? Json ?? ["text": chat as? String ?? ""]
+        var own = above
+        let color = j.text("color")
+        if let n = names.firstIndex(of: color) { own.color = colors[n] } else if color.wholeMatch(of: /#[0-9a-fA-F]{6}/) != nil { own.color = Int(color.dropFirst(), radix: 16) }
+        own.bold = j["bold"] as? Bool ?? above.bold
+        own.italic = j["italic"] as? Bool ?? above.italic
+        var now = own, out: [Words] = []
+        let said = j.text("text").isEmpty ? j.text("translate") : j.text("text")
+        for (i, part) in said.components(separatedBy: "§").enumerated() {
+            if i > 0, let code = part.lowercased().first {
+                if code.isASCII, let n = code.hexDigitValue { now = Words(color: colors[n]) } else if code == "l" { now.bold = true } else if code == "o" { now.italic = true } else if code == "r" { now = own }
+            }
+            now.text = i > 0 ? String(part.dropFirst()) : part
+            if !now.text.isEmpty { out.append(now) }
+        }
+        return out + (j["extra"].map { flat($0, own, deep + 1) } ?? [])
     }
 
     private static func send(_ link: NWConnection, _ bytes: [UInt8]) async throws {
