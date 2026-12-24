@@ -189,6 +189,37 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(asked.first?.object("clan")?.text("tag"), "TST")
         try await until("the clan's news") { ola.clanNews > 0 }
 
+        // a community, where everyone reads as it is
+        try await until("the communities") { ala.communities.there && ola.communities.there }
+        let founded = try await ala.communities.act("POST", "", ["name": "Testowa", "tag": "", "description": "Opis", "visibility": "public", "joinMode": "open"])
+        let club = try XCTUnwrap(founded.object("community")?.text("id"))
+        try await ola.communities.act("POST", "/\(club)/join")
+        let channel = try XCTUnwrap(ola.communities.community(club)?.channels.first { $0.canPost }?.id)
+        try await ala.communities.open(club, channel)
+        try await ola.communities.open(club, channel)
+        try await ola.communities.send(XCTUnwrap(ola.communities.room), ["text": "Cześć, Ala"])
+        try await until("the community's message") { ala.communities.room?.posts.last?.text == "Cześć, Ala" }
+        let first = try XCTUnwrap(ala.communities.room?.posts.last)
+        XCTAssertEqual(first.name, "Ola")
+        XCTAssertTrue(ala.communities.community(club)!.can("deleteMessage", first.author))
+        XCTAssertFalse(ola.communities.community(club)!.can("deleteMessage", first.author))
+        try await ala.communities.change(first, "POST", "/reactions", ["emoji": "👍", "on": true])
+        try await until("the reaction") { ola.communities.room?.posts.last?.j.list("reactions").first?.int("count") == 1 }
+        XCTAssertEqual(ola.communities.room?.posts.last?.j.list("reactions").first?.yes("me"), false)
+        XCTAssertEqual(ala.communities.room?.posts.last?.j.list("reactions").first?.yes("me"), true)
+        try await ala.communities.send(XCTUnwrap(ala.communities.room), ["poll": ["question": "Gramy?", "options": ["Tak", "Nie"], "multiple": false] as Json, "lang": "pl"])
+        try await until("the poll") { ola.communities.room?.posts.last?.pollOpen == true }
+        try await ola.communities.change(XCTUnwrap(ola.communities.room?.posts.last), "POST", "/vote", ["options": [0]])
+        try await until("the vote") { ala.communities.room?.posts.last?.poll?.int("voters") == 1 }
+        XCTAssertEqual(ola.communities.room?.posts.last?.votes, [0])
+        XCTAssertEqual(ala.communities.room?.posts.last?.votes, [])
+        try await ola.communities.sendPicture(XCTUnwrap(ola.communities.room), red)
+        try await until("the community's picture") { ala.communities.room?.posts.last?.picture != nil }
+        let shot = try XCTUnwrap(ala.communities.room?.posts.last), bytes = try await ala.picture(XCTUnwrap(shot.picture), "/v1/communities/\(club)/images/")
+        XCTAssertNotNil(UIImage(data: bytes))
+        ala.communities.close()
+        ola.communities.close()
+
         // the game's way to all this
         let bridge = Bridge(ola, nil, version: "26.3", mod: "0.9.90")
         try await bridge.open()

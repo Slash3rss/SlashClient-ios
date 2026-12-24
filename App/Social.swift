@@ -183,8 +183,9 @@ final class Social {
     private(set) var pictures = true
     private(set) var newGroups = true
     var status: String { kept.status }
-    var unread: Int { friends.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) } + groups.reduce(0) { $0 + $1.unread } + incoming.count }
+    var unread: Int { friends.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) } + groups.reduce(0) { $0 + $1.unread } + incoming.count + communities.news }
     @ObservationIgnored private(set) var keys: ChatKeys!
+    @ObservationIgnored private(set) var communities: Communities!
 
     let server: String
     @ObservationIgnored private let vault: Vault
@@ -203,6 +204,7 @@ final class Social {
         do { if let data = try vault.load() { kept = try JSONDecoder().decode(SocialKept.self, from: data) } } catch { locked = true }
         signedIn = kept.token != nil
         keys = ChatKeys(self)
+        communities = Communities(self)
     }
 
     nonisolated static var address: String {
@@ -261,6 +263,7 @@ final class Social {
 
     /// A request to the server with the session; what went wrong comes as a SocialError.
     func call(_ method: String, _ path: String, _ body: Json? = nil, auth: Bool = true, who: String? = nil) async throws -> Json { Json.of(try await http(method, path, body?.data, auth: auth, who: who)) }
+    func upload(_ path: String, _ data: Data, _ type: String) async throws -> Json { Json.of(try await http("POST", path, data, type: type)) }
     func download(_ path: String) async throws -> Data { try await http("GET", path, nil) }
 
     /// Gives a packed profile a code.
@@ -329,6 +332,7 @@ final class Social {
     private func forget() {
         stop()
         keys.reset()
+        communities.reset()
         signedIn = false
         me = nil
         friends = []; incoming = []; outgoing = []; blocked = nil; groups = []; typing = []; chat = nil
@@ -441,7 +445,7 @@ final class Social {
     func type(to friend: String) { send(["type": "typing", "to": friend]) }
 
     /// The player sees the launcher: messages of the open chat count as read.
-    private var front: Bool { UIApplication.shared.applicationState == .active && !Launcher.shared.playing }
+    var front: Bool { UIApplication.shared.applicationState == .active && !Launcher.shared.playing }
 
     private func onEvent(_ e: Json) async throws {
         let message = e.object("message")
@@ -452,7 +456,7 @@ final class Social {
             me = Me(e.object("me") ?? [:])
             tellState()
             // each on its own, so one that fails does not take the rest with it
-            let jobs: [() async throws -> Void] = [loadFriends, loadGroups, loadFeatures, publishKey, keys.refresh, { if let c = self.chat { try await self.load(c.id, c.group) } }]
+            let jobs: [() async throws -> Void] = [loadFriends, loadGroups, loadFeatures, publishKey, keys.refresh, communities.load, { if let c = self.chat { try await self.load(c.id, c.group) } }]
             for job in jobs { do { try await job() } catch { print("SlashClient social: \(error)") } }
         case "presence": friend(e.text("id")) { $0.presence = e.object("presence") ?? [:] }
         case "message", "message-edit", "message-delete": if let message { await onMessage(message, false, e) }
@@ -481,6 +485,7 @@ final class Social {
             groupKeys = [:]
             try await loadGroups()
         case "features": try await loadFeatures()
+        case let type where type.hasPrefix("communit"): try await communities.onEvent(type, e)
         case "clan": clanNews += 1
         case "party": partyNews += 1
         default: break
@@ -813,8 +818,7 @@ final class Social {
 
     /// Made anew, so where and when it was taken stays on the phone.
     @discardableResult func sendPicture(_ id: String, _ group: Bool, _ data: Data) async throws -> Json {
-        guard let image = Gallery.small(data, look.side) else { throw Problem(t("Nie udało się odczytać tego zdjęcia.", "This picture could not be read.")) }
-        guard let jpeg = ([look.quality] + [80, 70, 55].filter { $0 < look.quality }).lazy.compactMap({ image.jpegData(compressionQuality: Double($0) / 100) }).first(where: { $0.count <= Self.biggest }) else { throw SocialError("too_large") }
+        let (image, jpeg) = try self.jpeg(data, Self.biggest)
         let seal = try await sealer(id, group), (blob, key) = try ChatCrypto.sealImage(jpeg, Int(image.size.width), Int(image.size.height))
         let up = Json.of(try await http("POST", group ? "/v1/groups/\(id)/images" : "/v1/images/\(id)", blob, type: "application/octet-stream")).text("id")
         images.setObject(jpeg as NSData, forKey: up as NSString, cost: jpeg.count)
@@ -822,8 +826,23 @@ final class Social {
         return try await post(id, group, ["text": seal(t("[Zrzut ekranu]", "[Screenshot]")), "image": ["id": up, "key": seal(ChatCrypto.keyText(key))] as Json])
     }
 
+    /// A photo as big as the server lets it be, and of at most this many bytes.
+    func jpeg(_ data: Data, _ most: Int) throws -> (image: UIImage, data: Data) {
+        guard let image = Gallery.small(data, look.side) else { throw Problem(t("Nie udało się odczytać tego zdjęcia.", "This picture could not be read.")) }
+        guard let jpeg = ([look.quality] + [80, 70, 55, 35].filter { $0 < look.quality }).lazy.compactMap({ image.jpegData(compressionQuality: Double($0) / 100) }).first(where: { $0.count <= most }) else { throw SocialError("too_large") }
+        return (image, jpeg)
+    }
+
     /// Pictures opened lately, so scrolling does not download them again.
     @ObservationIgnored private let images = { let c = NSCache<NSString, NSData>(); c.totalCostLimit = 32 << 20; return c }()
+
+    /// A picture that is not encrypted, from a community.
+    func picture(_ id: String, _ path: String) async throws -> Data {
+        if let have = images.object(forKey: id as NSString) { return have as Data }
+        let data = try await http("GET", path + id, nil)
+        images.setObject(data as NSData, forKey: id as NSString, cost: data.count)
+        return data
+    }
 
     func picture(_ id: String) async throws -> Data {
         if let have = images.object(forKey: id as NSString) { return have as Data }
@@ -893,6 +912,37 @@ private func socialText(_ code: String, _ wait: Int) -> String {
     case "clan_chat": t("Członków czatu klanu zmienia się w klanie.", "Members of a clan's chat change in the clan.")
     case "share_limit": t("Masz już za dużo udostępnionych profili. Usuń któryś kod i spróbuj ponownie.", "You have too many shared profiles already. Delete one of the codes and try again.")
     case "share_quota": t("Udostępnione profile zajmują już całe miejsce. Usuń któryś kod i spróbuj ponownie.", "Your shared profiles take up all the space. Delete one of the codes and try again.")
+    case "bad_community_name": t("Nazwa społeczności: 3–40 znaków.", "Community name: 3–40 characters.")
+    case "bad_description": t("Opis jest za długi albo ma niedozwolone znaki.", "The description is too long or has characters that are not allowed.")
+    case "too_many_communities": t("Jesteś już w zbyt wielu społecznościach. Opuść którąś.", "You are in too many communities already. Leave one.")
+    case "community_full": t("Społeczność jest pełna.", "The community is full.")
+    case "community_banned": t("Masz bana w tej społeczności.", "You are banned from this community.")
+    case "banned_user": t("Ten gracz ma bana w tej społeczności. Najpierw go zdejmij.", "This player is banned from this community. Lift the ban first.")
+    case "already_requested": t("Prośba już czeka na moderatorów.", "Your request already waits for the moderators.")
+    case "invite_only": t("Do tej społeczności dołącza się tylko na zaproszenie.", "This community is joined by invitation only.")
+    case "invite_not_found": t("Nie ma takiego zaproszenia.", "There is no such invite.")
+    case "invite_expired": t("To zaproszenie już nie działa.", "This invite does not work any more.")
+    case "too_many_requests": t("Za dużo osób czeka na przyjęcie. Spróbuj później.", "Too many people wait to be let in. Try later.")
+    case "community_muted": t("Wyciszono Cię w tej społeczności.", "You are muted in this community.")
+    case "read_only_channel": t("W tym kanale możesz tylko czytać.", "You can only read in this channel.")
+    case "already_reported": t("Ta wiadomość jest już przez Ciebie zgłoszona.", "You have reported this message already.")
+    case "not_member": t("Ten gracz nie jest w społeczności.", "This player is not in the community.")
+    case "bad_reply", "reply_deleted": t("Na tę wiadomość nie można już odpowiedzieć.", "This message cannot be replied to any more.")
+    case "slow_mode": t("Tryb powolny: możesz napisać za \(wait) s.", "Slow mode: you can write in \(wait) s.")
+    case "bad_reaction": t("Tej reakcji nie można dodać.", "This reaction cannot be added.")
+    case "too_many_reactions": t("Pod tą wiadomością jest już najwięcej różnych reakcji.", "This message has as many different reactions as it can.")
+    case "too_many_pins": t("W tym kanale przypięto już najwięcej wiadomości. Najpierw odepnij którąś.", "This channel has as many pinned messages as it can. Unpin one first.")
+    case "too_many_channels": t("Ta społeczność ma już najwięcej kanałów. Usuń któryś.", "This community has as many channels as it can. Delete one.")
+    case "bad_channel_name": t("Nazwa kanału: 2–24 znaki – litery, cyfry, - i _.", "Channel name: 2–24 characters – letters, digits, - and _.")
+    case "channel_taken": t("Kanał o tej nazwie już jest.", "There is a channel with this name already.")
+    case "builtin_channel": t("Wbudowanego kanału nie można przemianować, ukryć ani usunąć.", "A built-in channel cannot be renamed, hidden or deleted.")
+    case "too_many_roles": t("Ta społeczność ma już najwięcej własnych ról. Usuń którąś.", "This community has as many roles of its own as it can. Delete one.")
+    case "bad_role_name": t("Nazwa roli: 1–24 znaki.", "Role name: 1–24 characters.")
+    case "role_taken": t("Rola o tej nazwie już jest.", "There is a role with this name already.")
+    case "too_many_links": t("Za dużo linków. Usuń któryś.", "Too many links. Delete one.")
+    case "bad_poll": t("Ankieta: pytanie i 2–10 różnych odpowiedzi.", "A poll: a question and 2–10 different answers.")
+    case "bad_poll_end": t("Ankieta trwa najwyżej miesiąc.", "A poll lasts a month at most.")
+    case "poll_closed": t("Ta ankieta jest już zakończona.", "This poll is over.")
     case "too_large": t("Obraz jest za duży.", "The picture is too big.")
     case "image_quota": t("Wysłano dziś za dużo obrazów. Spróbuj jutro.", "Too many pictures sent today. Try tomorrow.")
     case "bad_image": t("Nie udało się otworzyć albo wysłać obrazu.", "The picture could not be opened or sent.")

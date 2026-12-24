@@ -5,7 +5,7 @@ private let site = Social.address
 private func privacy() -> String { site + t("/polityka-prywatnosci", "/privacy") }
 
 /// A face with a dot saying whether they are there.
-private struct Face: View {
+struct Face: View {
     let person: Person
     var dot: Color?
     var body: some View {
@@ -18,7 +18,7 @@ private struct Face: View {
     }
 }
 
-private struct Unread: View {
+struct Unread: View {
     let count: Int
     var body: some View {
         if count > 0 {
@@ -29,7 +29,7 @@ private struct Unread: View {
 }
 
 /// A person, what they do, and buttons.
-private struct Row<Tools: View>: View {
+struct Row<Tools: View>: View {
     let person: Person, line: String
     var dot: Color?
     var unread = 0
@@ -233,6 +233,7 @@ struct FriendsPage: View {
         groups(social, nick)
         if nick.isEmpty {
             Item(sign: Signs.of("shield-halved"), title: t("Klan", "Clan"), note: t("Tag przy nicku i wspólny czat", "A tag by the nick and a shared chat")) { app.screen = .clan }
+            Item(sign: Sign.group, title: t("Społeczności", "Communities") + (social.communities.news > 0 ? " (\(social.communities.news))" : ""), note: t("Duże grupy z kanałami i ankietami", "Big groups with channels and polls")) { app.screen = .communities }
             if !social.friends.isEmpty { PartyCard() }
         }
         if !social.outgoing.isEmpty {
@@ -461,7 +462,7 @@ private struct Bubble: View {
         VStack(alignment: .leading, spacing: 4) {
             if let author, !mine { Text(author).font(.outfit(12, bold: true)).foregroundStyle(app.look.light) }
             if m.deleted { Text(t("Wiadomość usunięta", "Message deleted")).foregroundStyle(Color.faint) } else if let invite = m.invite { invitation(invite) } else if let id = m.picture {
-                ChatPicture(id: id, shape: m.w > 0 && m.h > 0 ? Double(m.w) / Double(m.h) : 1)
+                ChatPicture(id: id, shape: m.w > 0 && m.h > 0 ? Double(m.w) / Double(m.h) : 1) { try await Social.shared.picture(id) }
             } else if let gif = m.gif {
                 AsyncImage(url: Social.shared.gif(gif.url)) { $0.resizable() } placeholder: { Color.well }.aspectRatio(gif.shape, contentMode: .fit).frame(width: 220).clipShape(.rect(cornerRadius: 8)).accessibilityLabel("GIF")
             } else { Text(linked(m.text)).foregroundStyle(m.unreadable ? Color.muted : Color.ink) }
@@ -479,22 +480,12 @@ private struct Bubble: View {
         Text([server, j.text("version")].filter { !$0.isEmpty }.joined(separator: " · "))
         if until > 0, Double(until) / 1000 < Date.now.timeIntervalSince1970 { Note(t("Wygasło.", "Expired.")) } else if !mine, Social.isAddress(server) { Primary(t("Dołącz", "Join")) { app.join(server) } }
     }
-
-    private func linked(_ text: String) -> AttributedString {
-        var out = AttributedString(text)
-        let find = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-        for l in find?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? [] {
-            guard let url = l.url, ["http", "https"].contains(url.scheme), let range = Range(l.range, in: out) else { continue }
-            out[range].link = url
-            out[range].underlineStyle = .single
-        }
-        return out
-    }
 }
 
-private struct ChatPicture: View {
+struct ChatPicture: View {
     @Environment(Launcher.self) private var app
     let id: String, shape: Double
+    let load: () async throws -> Data
     @State private var image: UIImage?
     @State private var trouble = false
     @State private var open = false
@@ -509,7 +500,7 @@ private struct ChatPicture: View {
         }
         .buttonStyle(Pressed()).accessibilityLabel(t("Zdjęcie", "Picture"))
         // at most 2560 pixels, however big a picture the other side sent
-        .task { do { image = Gallery.small(try await Social.shared.picture(id), 2560) } catch { trouble = true } }
+        .task { do { image = Gallery.small(try await load(), 2560) } catch { trouble = true } }
         .fullScreenCover(isPresented: $open) {
             if let image {
                 ZStack(alignment: .topTrailing) {
@@ -754,4 +745,16 @@ private struct Encryption: View {
         .disabled(busy)
         Small(t("Anuluj", "Cancel"), .muted) { form = nil }
     }
+}
+
+/// The text with its links tappable.
+func linked(_ text: String) -> AttributedString {
+    var out = AttributedString(text)
+    let find = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    for l in find?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? [] {
+        guard let url = l.url, ["http", "https"].contains(url.scheme), let range = Range(l.range, in: out) else { continue }
+        out[range].link = url
+        out[range].underlineStyle = .single
+    }
+    return out
 }

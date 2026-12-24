@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes }
+    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community }
 
     var screen = Screen.home
     private(set) var accounts = Keychain.load()
@@ -13,6 +13,7 @@ final class Launcher {
     var skinChanges = 0
     /// The conversation on the page `chat`.
     private(set) var chat: (id: String, group: Bool)?
+    private(set) var room: (community: String, channel: String)?
     /// What was typed and not sent, by conversation.
     var drafts: [String: String] = [:]
     private(set) var code: DeviceCode?
@@ -69,6 +70,10 @@ final class Launcher {
             for _ in 0..<50 where Social.shared.friends.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
             if let f = Social.shared.friends.first(where: { $0.name == friend }) { openChat(f.id, false) }
         }
+        if let name = trial.string(forKey: "community") {
+            for _ in 0..<50 where Social.shared.communities.list.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
+            if let c = Social.shared.communities.list.first(where: { $0.name == name }) { openCommunity(c.id) }
+        }
         if let page = trial.string(forKey: "screen").flatMap(Screen.init) { screen = page }
         if trial.bool(forKey: "play") { await start() }
         #endif
@@ -81,7 +86,7 @@ final class Launcher {
         paired = Pairing.saved != nil
     }
 
-    func back() { screen = [.chat, .social, .clan].contains(screen) ? .friends : .home }
+    func back() { screen = screen == .community ? .communities : [.chat, .social, .clan, .communities].contains(screen) ? .friends : .home }
 
     // ---- the account
 
@@ -130,6 +135,13 @@ final class Launcher {
     func openChat(_ id: String, _ group: Bool) {
         chat = (id, group)
         screen = .chat
+    }
+
+    /// A community, at the given channel or its first one.
+    func openCommunity(_ id: String, _ channel: String? = nil) {
+        guard let c = Social.shared.communities.community(id), let to = channel ?? c.channels.first?.id else { return }
+        room = (id, to)
+        screen = .community
     }
 
     /// Straight to a server, with the profile chosen now.
