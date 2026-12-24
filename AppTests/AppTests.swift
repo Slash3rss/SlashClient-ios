@@ -44,6 +44,8 @@ final class AppTests: XCTestCase {
         // a second time there is nothing left to download, and a mod of the player's own stays
         let own = install.dir.appending(path: "mods/moj-mod.jar")
         try Data([1]).write(to: own)
+        // the game itself starts from this folder later, and would refuse such a mod
+        defer { try? FileManager.default.removeItem(at: own) }
         try await install.run { _ in XCTFail("downloaded again") }
         XCTAssertTrue(FileManager.default.fileExists(atPath: own.path))
     }

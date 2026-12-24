@@ -100,6 +100,8 @@ jobs:
           SIM=$(xcrun simctl list devices available -j | jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"][] | select(.name == "iPhone 17") | .udid')
           test -n "$SIM"
           echo "SIM=$SIM" >> "$GITHUB_ENV"
+          # it takes minutes to be ready, so it starts while the app is being built
+          xcrun simctl boot "$SIM"
       - name: Tests in the simulator
         run: xcodebuild test -project SlashClient.xcodeproj -scheme SlashClient -destination "id=$SIM" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
       # from there on the console of the tests goes to Java's log
@@ -108,7 +110,6 @@ jobs:
         run: find ~/Library/Developer/CoreSimulator/Devices/"$SIM"/data/Containers/Data/Application -name java.log -exec cat {} +
       - name: Screenshot
         run: |
-          xcrun simctl boot "$SIM" || true
           xcrun simctl bootstatus "$SIM"
           xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
           xcrun simctl launch "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)'
@@ -124,9 +125,17 @@ jobs:
             xcrun simctl io "$SIM" screenshot "build/gra-$i.png"
             xcrun simctl spawn "$SIM" launchctl list | grep -q pl.slashclient.launcher || { echo "The app is closed"; break; }
           done
+          cp "$app"/*.log "$app"/*/logs/latest.log build/ || true
           cat "$app/java.log"
           head -150 "$app"/java-crash.log "$app"/*/crash-reports/* 2>/dev/null || true
           tail -5 "$app"/*/logs/latest.log
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: symulator
+          path: |
+            build/*.png
+            build/*.log
       - name: Unsigned .ipa
         run: |
           rm -rf build/java build/natives && mv build/java-phone build/java && mv build/natives-phone build/natives
@@ -136,9 +145,6 @@ jobs:
           # without -y links become files: iloader on Windows may not make links
           (cd build/ipa && zip -qr ../SlashClient-niepodpisany.ipa Payload)
       - uses: actions/upload-artifact@v7
-        if: always()
         with:
           name: SlashClient-ios
-          path: |
-            build/SlashClient-niepodpisany.ipa
-            build/*.png
+          path: build/SlashClient-niepodpisany.ipa
