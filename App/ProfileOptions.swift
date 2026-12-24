@@ -82,7 +82,7 @@ struct Move {
     static func check(_ p: Profile, _ to: String) async throws -> Move {
         let files = try Dictionary(Mods.list(p, .mods).map { (try Install.sha1($0.file), $0) }) { a, _ in a }
         guard !files.isEmpty else { return Move(to: to, ready: [], fine: 0, missing: [], unknown: []) }
-        let a: Answer = try await Core.shared.call("move", String(decoding: JSONEncoder().encode(Array(files.keys)), as: UTF8.self), to, Mods.curse(p, .mods, files))
+        let a: Answer = try await Core.shared.call("move", String(decoding: JSONEncoder().encode(Array(files.keys)), as: UTF8.self), String(p.plays.replacingOccurrences(of: p.version, with: to)), Mods.curse(p, .mods, files))
         return Move(to: to, ready: a.ready.compactMap { e in files[e.replaces ?? ""].map { (old: $0, new: e) } }, fine: a.fine.count, missing: a.missing.compactMap { files[$0] }, unknown: a.unknown.compactMap { files[$0] })
     }
 
@@ -103,7 +103,7 @@ struct Move {
                 for m in next { try Mods.turn(m, false) }
                 done += next.map(\.name)
                 let gone = Set(next.map(\.mod))
-                next = Mods.list(p, .mods).filter { $0.on && !Mods.needs($0).isDisjoint(with: gone) }
+                next = Mods.list(p, .mods).filter { $0.on && !Mods.needs($0, p.loader).isDisjoint(with: gone) }
             }
             return (try Profiles.toVersion(p, to), done)
         } catch {

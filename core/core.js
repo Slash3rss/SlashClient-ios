@@ -3,13 +3,24 @@
 var core = (() => {
   'use strict';
 
-  // The first version whose window (SDL), graphics (Vulkan) and libraries are the ones the app has for iOS. Older ones want GLFW and OpenGL.
-  const OLDEST = '26.3-snapshot-10', LWJGL = '3.4.3', JAVA = 25;
+  // The first version that starts here. From 26.3 on the game's window is SDL's and its graphics Vulkan; the older ones want GLFW, and those before 26.2 OpenGL.
+  const OLDEST = '1.0', LWJGL = '3.4.3', JAVA = 25;
+  // what older games get instead of their own: the oldest LWJGL whose native part the app has, and the JNA our native part of it goes with
+  const OLD_LWJGL = '3.3.3', JNA = '5.17.0', MAVEN = 'https://repo1.maven.org/maven2/';
   const APIS = { '26.4.1': '0.170.0+26.4.1', '26.3': '0.170.0+26.3' }; // the Fabric API our mod was tested with; for others the newest
   const MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
   /** Every version that runs here, from the newest, snapshots too; before Mojang's list comes, those known when the app was made. */
   let known = ['26.4.1', '26.4', '26.3'];
   const releases = () => known.filter((v) => /^[\d.]+$/.test(v));
+  /** The finished version by which to judge one: 26.5 for 26.5-snapshot-3, and by Mojang's list, where the newest is first, for names like 25w14a. */
+  function like(version) {
+    const named = /^\d+(\.\d+)+/.exec(version);
+    if (named) return named[0];
+    const at = known.indexOf(version), before = known.slice(0, Math.max(at, 0)).filter((v) => /^[\d.]+$/.test(v));
+    return before.at(-1) ?? known.find((v) => /^\d+(\.\d+)+/.test(v)) ?? '0';
+  }
+  /** Whether a version came before `than`. */
+  const older = (version, than) => { const [a, b] = [like(version), than].map((v) => v.split('.').map(Number)); for (let i = 0; i < 3; i++) if ((a[i] ?? 0) !== (b[i] ?? 0)) return (a[i] ?? 0) < (b[i] ?? 0); return false; };
   const LOADER = '0.20.1';
   // public, approved by Mojang for Minecraft sign-in; the same as in the launchers for PC and Android
   const CLIENT_ID = '956312be-af3a-4279-bdbd-1e91128b7e73';
@@ -113,15 +124,16 @@ var core = (() => {
 
   // names from the internet become paths on the phone, so none may lead outside the game's folder
   function file(path, url, sha1, size) {
-    if (!/^[\w.+-]+(\/[\w.+-]+)*$/.test(path) || path.split('/').includes('..')) throw new Error(`bad path ${path}`);
+    if (!/^[\w.+-][\w. +-]*(\/[\w.+-][\w. +-]*)*$/.test(path) || path.split('/').includes('..')) throw new Error(`bad path ${path}`);
     if (!url.startsWith('https://')) throw new Error(`bad address ${url}`);
     if (!/^[0-9a-f]{40}$/.test(sha1)) throw new Error(`no hash ${path}`);
     return { path, url, sha1, size: size ?? null };
   }
 
   function mavenPath(name) {
-    const [group, artifact, version] = name.split(':');
-    return `${group.replaceAll('.', '/')}/${artifact}/${version}/${artifact}-${version}.jar`;
+    // the last two, a kind and an ending, are only in what NeoForge and Forge name: a:b:1:client@zip
+    const [full, end = 'jar'] = name.split('@'), [group, artifact, version, kind] = full.split(':');
+    return `${group.replaceAll('.', '/')}/${artifact}/${version}/${artifact}-${version}${kind ? `-${kind}` : ''}.${end}`;
   }
 
   async function sha1Of(url) {
@@ -134,15 +146,45 @@ var core = (() => {
   const wanted = (l) => !/:(natives-|osx-|linux-)/.test(l.name) && !l.name.startsWith('ca.weblite:java-objc-bridge:') && (!l.rules || l.rules.some((r) => r.action === 'allow' && (!r.os || r.os.name === 'osx')));
 
   // what loads the mods: Fabric's version, '' for the launcher's own, and for Quilt 'quilt-' with its version or without one for the newest
-  const ofQuilt = (loader) => loader.startsWith('quilt-'), numberOf = (loader) => loader.replace(/^quilt-/, '');
+  // NeoForge and Forge are written the same way
+  const ofQuilt = (loader) => loader.startsWith('quilt-'), numberOf = (loader) => loader.replace(/^(quilt|neoforge|forge)-/, ''), builder = (loader) => /^(neoforge|forge)-/.exec(loader)?.[1] ?? '';
+  const TITLES = { neoforge: 'NeoForge', forge: 'Forge' }, titleOf = (loader) => TITLES[builder(loader)] ?? (ofQuilt(loader) ? 'Quilt' : 'Fabric');
   const metaOf = (loader) => (ofQuilt(loader) ? 'https://meta.quiltmc.org/v3/versions/loader' : 'https://meta.fabricmc.net/v2/versions/loader');
 
   /** The versions of Fabric or Quilt for a version of the game, the newest first. */
   async function loaders(version, loader = '') {
-    const all = (await get(`${metaOf(loader)}/${version}`)).map((l) => l.loader.version).filter((v) => /^[\w.+-]+$/.test(v));
-    // Quilt lists them in no order
-    if (ofQuilt(loader)) all.sort((a, b) => order(numbers(b), numbers(a)));
+    const all = (builder(loader) ? await forges(version, builder(loader)) : (await get(`${metaOf(loader)}/${encodeURIComponent(version)}`)).map((l) => l.loader.version)).filter((v) => /^[\w.+-]+$/.test(v) && (!builder(loader) || numbers(v)));
+    // the others list them in no order
+    if (ofQuilt(loader) || builder(loader)) all.sort((a, b) => order(numbers(b), numbers(a)));
     return all.slice(0, 40);
+  }
+
+  /** NeoForge's numbers follow the game: 21.1.x for 1.21.1, 21.0.x for 1.21 and 26.4.0.x for 26.4. */
+  function neoForgeFor(version) {
+    const v = version.split('.'), all = v.length === 2 ? [...v, '0'] : v;
+    return `${(v[0] === '1' ? all.slice(1) : all).join('.')}.`;
+  }
+
+  /** Every version of NeoForge or Forge for a finished version of the game. Forge from before 1.17 wants Java 8, which there is none of for iOS. */
+  async function forges(version, which) {
+    if (!/^[\d.]+$/.test(version) || older(version, which === 'forge' ? '1.17' : '1.20.2')) return [];
+    if (which === 'neoforge') return (await get('https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge')).versions.filter((v) => v.startsWith(neoForgeFor(version)));
+    return ((await get('https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json'))[version] ?? []).map((v) => v.replace(`${version}-`, ''));
+  }
+
+  /** The one a profile gets when the player chose none: Forge's own advice, or the newest finished one. */
+  async function newestForge(version, which) {
+    const all = await loaders(version, `${which}-`);
+    if (!all.length) throw new Problem(t(`${TITLES[which]} nie działa z Minecraftem ${version}. Wybierz inną wersję gry albo Fabric.`, `${TITLES[which]} does not work with Minecraft ${version}. Choose another version of the game, or Fabric.`));
+    const advice = which === 'forge' ? (await get('https://files.minecraftforge.net/net/minecraftforge/forge/promotions_slim.json')).promos : {};
+    return advice[`${version}-recommended`] ?? advice[`${version}-latest`] ?? all.find((v) => !v.includes('-')) ?? all[0];
+  }
+
+  /** The program that comes with NeoForge or Forge and says how its game is made; the app reads two of its files and gives them to `plan`. */
+  async function installer(version, loader) {
+    const which = builder(loader), number = numberOf(loader) || await newestForge(version, which);
+    const url = which === 'forge' ? `https://maven.minecraftforge.net/net/minecraftforge/forge/${version}-${number}/forge-${version}-${number}-installer.jar` : `https://maven.neoforged.net/releases/net/neoforged/neoforge/${number}/neoforge-${number}-installer.jar`;
+    return { ...file(`loaders/${which}-${version}-${number}.jar`, url, await sha1Of(url)), number };
   }
 
   /** Quilt's newest finished version. The older ones do not start our mod, so when this one is not ready for a new game yet, none is. */
@@ -153,8 +195,8 @@ var core = (() => {
 
   /** What Fabric or Quilt adds to a version of the game. */
   async function modLoader(version, loader) {
-    if (!ofQuilt(loader)) return get(`${metaOf(loader)}/${version}/${loader || LOADER}/profile/json`);
-    try { return await get(`${metaOf(loader)}/${version}/${numberOf(loader) || await newestQuilt(version)}/profile/json`); } catch (e) {
+    if (!ofQuilt(loader)) return get(`${metaOf(loader)}/${encodeURIComponent(version)}/${loader || LOADER}/profile/json`);
+    try { return await get(`${metaOf(loader)}/${encodeURIComponent(version)}/${numberOf(loader) || await newestQuilt(version)}/profile/json`); } catch (e) {
       if (!e.message.startsWith('404 ')) throw e;
       throw new Problem(t(`Quilt nie ma jeszcze takiej wersji dla Minecrafta ${version}. W ustawieniach profilu wybierz Fabric albo inną wersję gry.`, `Quilt has no such version for Minecraft ${version} yet. In the profile's settings choose Fabric or another version of the game.`));
     }
@@ -163,7 +205,7 @@ var core = (() => {
   function runnable(manifest) {
     const last = manifest.versions.findIndex((v) => v.id === OLDEST), all = last < 0 ? manifest.versions : manifest.versions.slice(0, last + 1);
     // they become names of folders
-    return all.map((v) => v.id).filter((id) => /^[\w.+-]+$/.test(id));
+    return all.map((v) => v.id).filter((id) => /^[\w. +-]+$/.test(id) && !id.includes('..'));
   }
 
   /** What runs here now. `saved` is the answer from the last time (JSON), for a phone without a connection. */
@@ -185,34 +227,126 @@ var core = (() => {
     return [file(`mods/fabric-api-${v.version_number}.jar`, f.url, f.hashes.sha1, f.size)];
   }
 
-  /** Every file of a version except its sounds and languages, which are listed in the file at `index` (see `objects`). */
-  async function plan(version, loader = '') {
+  const base = (name) => name.split(':').slice(0, 2).join(':');
+  const jar = async (name, sha1, size, from = MAVEN) => { const path = mavenPath(name), url = from + path; return file(`libraries/${path}`, url, sha1 ?? await sha1Of(url), size); };
+
+  /** Mojang's libraries as this app can use them, and what an older game has to be told besides. */
+  async function libraries(game) {
+    const all = game.libraries.filter(wanted), named = (name) => all.find((l) => base(l.name) === name)?.name.split(':')[2].split('-')[0] ?? '';
+    const lwjgl = named('org.lwjgl:lwjgl'), second = !lwjgl, below = (v, than) => order(numbers(v), numbers(than)) < 0, old = second || below(lwjgl, '3.4');
+    // before 1.13 the game knows only LWJGL 2: ours (lwjgl2/) offers it on top of LWJGL 3
+    const swapped = new Set(second ? ['lwjgl', 'lwjgl-glfw', 'lwjgl-opengl', 'lwjgl-openal'] : []), out = [];
+    for (const l of all) {
+      const [group, name] = l.name.split(':'), a = l.downloads.artifact;
+      if (group === 'org.lwjgl.lwjgl' || group === 'net.java.dev.jna' && (old || below(named('net.java.dev.jna:jna') || '0', JNA))) continue;
+      // the Java side of 3.3.3 has all that those before it had
+      if (group === 'org.lwjgl' && below(lwjgl, OLD_LWJGL)) swapped.add(name);
+      // some have only native parts
+      else if (a) out.push({ name: base(l.name), file: file(`libraries/${a.path}`, a.url, a.sha1, a.size) });
+    }
+    for (const name of swapped) out.push({ name: `org.lwjgl:${name}`, file: await jar(`org.lwjgl:${name}:${OLD_LWJGL}`) });
+    if (all.some((l) => l.name.startsWith('net.java.dev.jna:')) && !out.some((l) => l.name.startsWith('net.java.dev.jna:'))) for (const name of ['jna', 'jna-platform']) out.push({ name: `net.java.dev.jna:${name}`, file: await jar(`net.java.dev.jna:${name}:${JNA}`) });
+    const glfw = second || all.some((l) => l.name.startsWith('org.lwjgl:lwjgl-glfw:')), vulkan = glfw && all.some((l) => l.name.startsWith('org.lwjgl:lwjgl-vulkan:'));
+    return { all: out, lwjgl, second, glfw, vulkan, natives: old ? '333' : below(lwjgl, LWJGL) ? '341' : '' };
+  }
+
+  /** Every file of a version except its sounds and languages, which are listed in the file at `index` (see `objects`). `about` and `steps`: two files (JSON) of NeoForge's or Forge's installer. */
+  async function plan(version, loader = '', about = '', steps = '') {
     const manifest = await get(MANIFEST);
-    if (!runnable(manifest).includes(version)) throw new Problem(t(`Minecraft ${version} jeszcze nie działa na iPhonie.`, `Minecraft ${version} does not work on an iPhone yet.`));
-    const plain = loader === 'plain';
-    const [game, fabric, api] = await Promise.all([
-      get(manifest.versions.find((v) => v.id === version).url),
-      plain ? { libraries: [] } : modLoader(version, loader),
-      plain ? [] : fabricApi(version),
-    ]);
+    known = runnable(manifest);
+    if (!known.includes(version)) throw new Problem(t(`Minecraft ${version} jeszcze nie działa na iPhonie.`, `Minecraft ${version} does not work on an iPhone yet.`));
+    const plain = loader === 'plain' || !builder(loader) && older(version, '1.14'), forge = builder(loader) && !plain;
+    const game = await get(manifest.versions.find((v) => v.id === version).url), needs = await libraries(game);
     // a game made later can want more than this app carries
-    const lwjgl = game.libraries.find((l) => l.name.startsWith('org.lwjgl:lwjgl:'))?.name.split(':')[2] ?? LWJGL;
-    if ((game.javaVersion?.majorVersion ?? JAVA) > JAVA || !lwjgl.startsWith(LWJGL)) throw new Problem(t(`Minecraft ${version} potrzebuje nowszej wersji tej aplikacji.`, `Minecraft ${version} needs a newer version of this app.`));
-    const client = game.downloads.client, index = `assets/indexes/${game.assetIndex.id}.json`;
+    if ((game.javaVersion?.majorVersion ?? 0) > JAVA || needs.lwjgl && order(numbers(needs.lwjgl), numbers(LWJGL)) > 0) throw new Problem(t(`Minecraft ${version} potrzebuje nowszej wersji tej aplikacji.`, `Minecraft ${version} needs a newer version of this app.`));
+    let fabric = { libraries: [] }, api = [];
+    if (!plain && !forge) [fabric, api] = await Promise.all([modLoader(version, loader).catch((e) => {
+      // Fabric comes to a new snapshot after a few hours, and a few old ones have none: better without mods than not at all
+      if (!/^(400|404) /.test(e.message) || loader) throw e;
+      return { libraries: [], none: true };
+    }), fabricApi(version)]);
+    if (fabric.none) api = [];
+    const client = game.downloads.client, index = `assets/indexes/${game.assetIndex.id}.json`, asks = game.minecraftArguments ?? '', applet = game.mainClass === 'net.minecraft.launchwrapper.Launch';
+    // before 1.18.2 a line of chat could run foreign code through the game's log (Log4Shell); with Mojang's settings for the log it cannot
+    const log4j = game.libraries.find((l) => l.name.startsWith('org.apache.logging.log4j:log4j-core:'))?.name.split(':')[2], safe = log4j && order(numbers(log4j), numbers('2.17')) < 0 ? game.logging?.client?.file : null;
     // Fabric does not start with two copies of a library, so of those that both list only its own stays
-    const base = (name) => name.split(':').slice(0, 2).join(':'), own = new Set(fabric.libraries.map((l) => base(l.name)));
+    const own = new Set(fabric.libraries.map((l) => base(l.name)));
     const files = [
       file(`versions/${version}/client.jar`, client.url, client.sha1, client.size),
       file(index, game.assetIndex.url, game.assetIndex.sha1, game.assetIndex.size),
-      ...game.libraries.filter((l) => wanted(l) && !own.has(base(l.name))).map(({ downloads: { artifact: a } }) => file(`libraries/${a.path}`, a.url, a.sha1, a.size)),
-      ...await Promise.all(fabric.libraries.map(async (l) => {
-        const path = mavenPath(l.name), url = l.url + path;
-        return file(`libraries/${path}`, url, l.sha1 ?? await sha1Of(url), l.size);
-      })),
+      ...safe ? [file(`assets/log_configs/${safe.id}`, safe.url, safe.sha1, safe.size)] : [],
+      ...needs.all.filter((l) => !own.has(l.name)).map((l) => l.file),
+      ...await Promise.all(fabric.libraries.map((l) => jar(l.name, l.sha1, l.size, l.url))),
       ...api,
     ];
-    const classpath = files.map((f) => f.path).filter((p) => p.endsWith('.jar') && !p.startsWith('mods/'));
-    return { index, files, launch: { main: fabric.mainClass ?? game.mainClass, classpath, assets: game.assetIndex.id } };
+    const unique = [...new Map(files.map((f) => [f.path, f])).values()];
+    const launch = {
+      main: applet ? 'pl.slashclient.boot.AppletGame' : fabric.mainClass ?? game.mainClass, classpath: unique.map((f) => f.path).filter((p) => p.endsWith('.jar') && !p.startsWith('mods/')), assets: game.assetIndex.id,
+      natives: needs.natives, glfw: needs.glfw, lwjgl2: needs.second, applet, log: safe ? `assets/log_configs/${safe.id}` : '',
+      // the game once looked for its sounds under their names; before 1.6 it had them in its own folder
+      named: game.assetIndex.id === 'pre-1.6' ? 'resources' : asks.includes('{game_assets}') ? 'named' : '',
+      java: [], game: [...needs.vulkan ? ['--graphicsBackend', 'vulkan'] : [], ...asks.includes('--userProperties') ? ['--userProperties', '{}'] : [], ...asks.includes('--userType') ? ['--userType', 'mojang'] : []],
+      session: asks.includes('{auth_session}'), steps: [], unpack: [],
+    };
+    return forge ? join({ index, files: unique, launch }, version, loader, JSON.parse(about), JSON.parse(steps)) : { index, files: unique, launch };
+  }
+
+  // ---- NeoForge and Forge. Their installer is a program that makes a changed game out of Mojang's in a few steps. The list of the steps is
+  // in the installer, so the app downloads what they need, and the game's own Java does them before the first start (boot/).
+
+  // the app puts the folder of the game's shared files here, for iOS moves it with every update of the app
+  const SHARED = '${slash}';
+
+  /** Mojang's files and start with what the loader adds. */
+  async function join(plan, version, loader, json, profile) {
+    const lib = (path) => path.split('/').slice(0, -2).join('/'), number = (path) => path.split('/').at(-2);
+    let text = JSON.stringify(json);
+    // ASM before 9.8 stops at the classes of Java 25, so an older loader gets the one of Fabric, everywhere it is named
+    const fresh = [];
+    for (const old of new Set(text.match(/org\/ow2\/asm\/[\w-]+\/[\d.]+\/[\w.-]+\.jar/g) ?? [])) {
+      if (order(numbers(number(old)), numbers('9.8')) >= 0) continue;
+      if (!fresh.length) fresh.push(...(await modLoader('26.3', '')).libraries.filter((l) => l.name.startsWith('org.ow2.asm:')));
+      const ours = fresh.find((l) => lib(mavenPath(l.name)) === lib(old));
+      if (!ours) continue;
+      const path = mavenPath(ours.name), a = { path, url: ours.url + path, sha1: ours.sha1 ?? await sha1Of(ours.url + path), size: ours.size };
+      const all = JSON.parse(text);
+      for (const l of all.libraries) if (l.downloads.artifact.path === old) l.downloads.artifact = a;
+      text = JSON.stringify(all).replaceAll(old, path).replaceAll(old.split('/').at(-1), path.split('/').at(-1));
+    }
+    const about = JSON.parse(text), theirs = about.libraries.map((l) => l.downloads.artifact).filter((a) => !a.path.startsWith('net/java/dev/jna/')), names = new Set(theirs.map((a) => lib(`libraries/${a.path}`)));
+    const tools = (profile.libraries ?? []).map((l) => l.downloads.artifact), files = new Map(plan.files.map((f) => [f.path, f])), unpack = [];
+    for (const a of [...theirs, ...tools]) {
+      const path = `libraries/${a.path}`;
+      if (a.url) files.set(path, file(path, a.url, a.sha1, a.size));
+      // one without an address is in the installer itself, or a step makes it
+      else unpack.push({ name: `maven/${a.path}`, path });
+    }
+    // of a library in two versions the loader's wins
+    const classpath = [...plan.launch.classpath.filter((p) => p.startsWith('versions/') || !names.has(lib(p))), ...theirs.map((a) => `libraries/${a.path}`)];
+    // the loader's options for Java, which gets them here without a command line: every one is a single word
+    const words = (about.arguments?.jvm ?? []).filter((w) => typeof w === 'string').map((w) => w.replaceAll('${library_directory}', `${SHARED}/libraries`).replaceAll('${classpath_separator}', ':')
+      // jars the loader must not take for mods or parts of the game; ours have other names than on a PC
+      .replaceAll('${version_name}.jar', 'client.jar,boot.jar').replace(/jna-(platform-)?[\d.]+\.jar/g, `jna-$1${JNA}.jar`)), java = [];
+    while (words.length) {
+      const w = words.shift();
+      java.push(w === '-p' ? `--module-path=${words.shift()}` : w.startsWith('--') && !w.includes('=') && words.length && !words[0].startsWith('-') ? `${w}=${words.shift()}` : w);
+    }
+    const id = `${builder(loader)}-${version}-${numberOf(loader)}`, folder = `loaders/${id}`, value = (v) => v.replace(/^\[(.*)\]$/, (_, name) => `${SHARED}/libraries/${mavenPath(name)}`).replace(/^'(.*)'$/s, '$1');
+    const data = { SIDE: 'client', MINECRAFT_VERSION: version, MINECRAFT_JAR: `${SHARED}/versions/${version}/client.jar`, ROOT: `${SHARED}/${folder}`, LIBRARY_DIR: `${SHARED}/libraries`, INSTALLER: `${SHARED}/${folder}.jar` };
+    for (const [name, { client }] of Object.entries(profile.data ?? {})) {
+      if (client.startsWith('/')) {
+        unpack.push({ name: client.slice(1), path: `${folder}${client}` });
+        data[name] = `${SHARED}/${folder}${client}`;
+      } else data[name] = value(client);
+    }
+    const steps = (profile.processors ?? []).filter((p) => !p.sides || p.sides.includes('client')).map((p) => [
+      [p.jar, ...p.classpath].map((name) => `${SHARED}/libraries/${mavenPath(name)}`).join(':'), ...p.args.map((a) => value(a).replace(/\{(\w+)\}/g, (all, name) => data[name] ?? all)),
+    ]);
+    for (const { path } of unpack) if (path.split('/').includes('..')) throw new Error(`bad path ${path}`);
+    return { ...plan, files: [...files.values()], launch: { ...plan.launch, main: about.mainClass, classpath: [...new Set(classpath)], unpack, steps, id,
+      // Forge up to 1.18 keeps its start to itself, and up to 1.19 this is how its early window is switched off
+      java: [...java.filter((w) => !/\$\{(?!slash\})/.test(w)), '--add-exports=cpw.mods.bootstraplauncher/cpw.mods.bootstraplauncher=ALL-UNNAMED', '-Dfml.earlyprogresswindow=false'],
+      game: [...plan.launch.game, ...(about.arguments?.game ?? []).filter((w) => typeof w === 'string')] } };
   }
 
   /** The files in Mojang's index, which names each by its hash. */
@@ -225,11 +359,13 @@ var core = (() => {
   }
 
   /** The game's options.txt before a start, `name:value` lines. What the player set stays, except what would stop the game on a phone. */
-  function options(text) {
+  function options(text, version = '') {
     const lines = text.split(/\r?\n/).filter(Boolean), name = (l) => l.split(':')[0], has = new Set(lines.map(name));
     const first = { maxFps: '60', renderDistance: '8', onboardAccessibility: 'false', tutorialStep: 'none', lang: polish ? 'pl_pl' : 'en_us' };
+    // before 1.11 the second half was in capitals
+    if (version && older(version, '1.11')) first.lang = polish ? 'pl_PL' : 'en_US';
     // after an unclean end the game would switch itself to OpenGL, which iOS does not have
-    const always = { preferredGraphicsBackend: '"vulkan"', startedCleanly: 'true' };
+    const always = version && older(version, '26.2') ? {} : { preferredGraphicsBackend: '"vulkan"', startedCleanly: 'true' };
     return [
       ...lines.filter((l) => !(name(l) in always)),
       ...Object.entries({ ...first, ...always }).filter(([k]) => k in always || !has.has(k)).map(([k, v]) => `${k}:${v}`),
@@ -290,6 +426,7 @@ var core = (() => {
 
   /** Why the game stopped, in words for the player, read from its log; empty when the player closed it. Nothing leaves the phone. */
   function ended(log, pinned = '') {
+    if (log.includes('slash: a step failed')) return t(`${titleOf(pinned)} nie przygotował swojej gry. Sprawdź internet i wolne miejsce, a potem dotknij GRAJ jeszcze raz.`, `${titleOf(pinned)} did not prepare its game. Check your connection and free space, then tap PLAY again.`);
     const why = explain(log, pinned);
     if (/Crash Report ----|fatal error has been detected|Exception in thread "main"/.test(log)) return why || t('Gra się zawiesiła i zamknęła. Szczegóły są w pliku java.log w aplikacji Pliki.', 'The game crashed. The details are in the file java.log in the Files app.');
     if (/Stopping!/.test(log)) return '';
@@ -306,7 +443,7 @@ var core = (() => {
     // Quilt says it in its own way
     const old = /requires version [^\n]+ of (?:fabricloader|quilt_loader), but only wrong versions? /.test(log) || [...log.matchAll(NEEDS)].some((m) => ['fabricloader', 'fabric-loader'].includes(m[4] ?? m[5]));
     if (numberOf(pinned) && old) {
-      const name = ofQuilt(pinned) ? 'Quilt' : 'Fabric', of = `${name}a`;
+      const name = titleOf(pinned), of = `${name}a`;
       return t(`Mody potrzebują nowszego ${of} niż ten, który masz wybrany. Wejdź w Profile, otwórz ustawienia tego profilu i ustaw jego wersję na „Domyślna”.`, `The mods need a newer ${name} than the one you chose. Go to Profiles, open the settings of this profile and set its version to “Default”.`);
     }
     const mods = [...new Set([
@@ -337,8 +474,7 @@ var core = (() => {
   // ---- Modrinth
 
   // what the app calls it -> its type and loaders there, and how its files end
-  // shortcut: a Quilt profile is offered Fabric's mods only, and nearly every mod for Quilt is also one; ask for both when somebody misses one
-  const KINDS = { mods: ['mod', ['fabric'], '.jar'], packs: ['resourcepack', ['minecraft'], '.zip'], shaders: ['shader', ['iris'], '.zip'], datapacks: ['datapack', ['datapack'], '.zip'], modpacks: ['modpack', ['fabric', 'quilt'], '.mrpack'] };
+  const KINDS = { mods: ['mod', ['fabric'], '.jar'], packs: ['resourcepack', ['minecraft'], '.zip'], shaders: ['shader', ['iris'], '.zip'], datapacks: ['datapack', ['datapack'], '.zip'], modpacks: ['modpack', ['fabric', 'quilt', 'neoforge', 'forge'], '.mrpack'] };
   const FABRIC_API = 'P7dR8mSH', MODRINTH = 'https://api.modrinth.com/v2', asked = (list) => encodeURIComponent(JSON.stringify(list));
 
   async function modrinth(path, body) {
@@ -347,13 +483,17 @@ var core = (() => {
     return answer.body;
   }
 
-  // a modpack brings its own version of the game, so any that runs here will do
-  const games = (kind, version) => (kind === 'modpacks' ? releases() : [version]);
+  // Where files are looked for, "version" is the game's and after a "|" what loads the mods: "1.21.1|neoforge", nothing for Fabric.
+  // A modpack brings its own version of the game, so any that runs here will do
+  const games = (kind, version) => (kind === 'modpacks' ? releases() : [version.split('|')[0]]);
+  const whose = (kind, version) => (kind !== 'mods' ? KINDS[kind][1] : { quilt: ['quilt', 'fabric'], neoforge: ['neoforge'], forge: ['forge'] }[version.split('|')[1]] ?? ['fabric']);
+  // the same in CurseForge's numbers; Quilt runs Fabric's mods, of which there are more
+  const curseLoader = (version) => `&modLoaderType=${{ neoforge: 6, forge: 1 }[version.split('|')[1]] ?? 4}`;
 
   async function search(query, kind, version, offset, site = '') {
     if (site === 'curse') return curseSearch(query, kind, version, offset);
-    const [type, those] = KINDS[kind], facets = [[`project_type:${type}`], games(kind, version).map((g) => `versions:${g}`)];
-    if (kind === 'mods' || kind === 'modpacks') facets.push(those.map((l) => `categories:${l}`));
+    const [type] = KINDS[kind], facets = [[`project_type:${type}`], games(kind, version).map((g) => `versions:${g}`)];
+    if (kind === 'mods' || kind === 'modpacks') facets.push(whose(kind, version).map((l) => `categories:${l}`));
     const { hits } = await modrinth(`/search?query=${encodeURIComponent(query)}&facets=${asked(facets)}&limit=20&offset=${Number(offset)}&index=${query.trim() ? 'relevance' : 'downloads'}`);
     return hits.filter((h) => h.project_id !== FABRIC_API).map((h) => ({ project: h.project_id, title: h.title, text: h.description ?? '', icon: h.icon_url ?? '', downloads: h.downloads ?? 0 }));
   }
@@ -372,9 +512,9 @@ var core = (() => {
 
   /** Every version of a project that works here, the newest first. */
   function builds(project, kind, version) {
-    if (isCurse(project)) return curseBuilds(project, kind, games(kind, version));
+    if (isCurse(project)) return curseBuilds(project, kind, games(kind, version), version);
     if (!/^[\w-]+$/.test(project)) throw new Error(`bad project ${project}`);
-    return modrinth(`/project/${project}/version?game_versions=${asked(games(kind, version))}&loaders=${asked(KINDS[kind][1])}`);
+    return modrinth(`/project/${project}/version?game_versions=${asked(games(kind, version))}&loaders=${asked(whose(kind, version))}`);
   }
 
   const versionsOf = async (project, kind, version) => (await builds(project, kind, version)).map((v) => shown(v, games(kind, version)));
@@ -416,7 +556,7 @@ var core = (() => {
     for (const [i, step] of steps.entries()) {
       const these = all.filter((h) => now[h] && (now[h].version_type ?? 'release') === step);
       if (!these.length) continue;
-      const fresh = await modrinth('/version_files/update', { hashes: these, algorithm: 'sha1', loaders: KINDS[kind][1], game_versions: [version], version_types: steps.slice(0, i + 1) });
+      const fresh = await modrinth('/version_files/update', { hashes: these, algorithm: 'sha1', loaders: whose(kind, version), game_versions: games(kind, version), version_types: steps.slice(0, i + 1) });
       for (const h of these) if (fresh[h] && fresh[h].id !== now[h].id) out.push({ ...extra(fresh[h], kind), replaces: h });
     }
     // those Modrinth does not know, which came from CurseForge: `from` is hash -> project there
@@ -456,7 +596,7 @@ var core = (() => {
   async function curseSearch(query, kind, version, offset, slug = '') {
     const q = query.trim(), one = games(kind, version);
     const found = await curse(`/mods/search?classId=${SECTIONS[kind]}&sortField=${q ? 2 : 6}&sortOrder=desc&pageSize=20&index=${Number(offset)}${q ? `&searchFilter=${encodeURIComponent(q.slice(0, 100))}` : ''}`
-      + `${one.length === 1 ? `&gameVersion=${encodeURIComponent(one[0])}` : ''}${kind === 'mods' ? '&modLoaderType=4' : ''}${slug ? `&slug=${encodeURIComponent(slug)}` : ''}`);
+      + `${one.length === 1 ? `&gameVersion=${encodeURIComponent(one[0])}` : ''}${kind === 'mods' ? curseLoader(version) : ''}${slug ? `&slug=${encodeURIComponent(slug)}` : ''}`);
     return found.map(curseFound).filter((f) => f.project !== CURSE_FABRIC_API);
   }
 
@@ -486,9 +626,9 @@ var core = (() => {
     };
   }
 
-  async function curseBuilds(project, kind, wanted) {
+  async function curseBuilds(project, kind, wanted, version) {
     if (!/^cf:\d{1,10}$/.test(project)) throw new Error(`bad project ${project}`);
-    const all = await curse(`/mods/${project.slice(3)}/files?pageSize=50${wanted.length === 1 ? `&gameVersion=${encodeURIComponent(wanted[0])}` : ''}${kind === 'mods' ? '&modLoaderType=4' : ''}`);
+    const all = await curse(`/mods/${project.slice(3)}/files?pageSize=50${wanted.length === 1 ? `&gameVersion=${encodeURIComponent(wanted[0])}` : ''}${kind === 'mods' ? curseLoader(version) : ''}`);
     return all.filter((f) => f.isAvailable !== false).map(curseBuild).filter((v) => v.game_versions.some((g) => wanted.includes(g))).sort((a, b) => (a.date_published < b.date_published ? 1 : -1));
   }
 
@@ -539,13 +679,13 @@ var core = (() => {
 
   /** What the mods with these hashes (JSON) need in the version `to`: a file each, nothing, or what cannot be had. */
   async function move(hashes, to, from = '{}') {
-    const all = JSON.parse(hashes), now = await modrinth('/version_files', { hashes: all, algorithm: 'sha1' });
-    const known = all.filter((h) => now[h]), fine = known.filter((h) => now[h].game_versions.includes(to)), ready = [];
+    const all = JSON.parse(hashes), now = await modrinth('/version_files', { hashes: all, algorithm: 'sha1' }), [game] = games('mods', to);
+    const known = all.filter((h) => now[h]), fine = known.filter((h) => now[h].game_versions.includes(game)), ready = [];
     // a beta only for what has no finished version yet
     for (const types of [['release'], ['release', 'beta', 'alpha']]) {
       const left = known.filter((h) => !fine.includes(h) && !ready.some((r) => r.replaces === h));
       if (!left.length) break;
-      const fresh = await modrinth('/version_files/update', { hashes: left, algorithm: 'sha1', loaders: KINDS.mods[1], game_versions: [to], version_types: types });
+      const fresh = await modrinth('/version_files/update', { hashes: left, algorithm: 'sha1', loaders: whose('mods', to), game_versions: [game], version_types: types });
       for (const h of left) if (fresh[h]) ready.push({ ...extra(fresh[h], 'mods'), replaces: h });
     }
     const missing = known.filter((h) => !fine.includes(h) && !ready.some((r) => r.replaces === h)), curses = JSON.parse(from);
@@ -559,7 +699,7 @@ var core = (() => {
   // ---- whether the mods of a profile fit each other, before the game is started (modcheck.ts of the launcher for a PC)
 
   // the game, the loader and what the launcher adds by itself; Fabric API is a few dozen mods called fabric-something
-  const BUILT_IN = /^(minecraft|java|fabricloader|fabric-loader|mixinextras|fabric|fabric-api|slashclient[-_]hud|fabric-[\w-]+-v\d+|fabric-api-base|quilt_\w+|quilted_fabric_api|qsl|)$/;
+  const BUILT_IN = /^(minecraft|java|neoforge|forge|fabricloader|fabric-loader|mixinextras|fabric|fabric-api|slashclient[-_]hud|fabric-[\w-]+-v\d+|fabric-api-base|quilt_\w+|quilted_fabric_api|qsl|)$/;
 
   /** `list` (JSON): each jar's name, its own fabric.mod.json and those of the mods packed inside it. `missing` is the id of a mod to add; `off` (JSON): ids of those the player has switched off. */
   function modcheck(list, version, off = '[]') {
@@ -666,8 +806,8 @@ var core = (() => {
   /** Stops at a pack this phone cannot play. */
   function runs(needs) {
     const version = needs.minecraft;
-    if (!known.includes(version)) throw new Problem(t(`Ta paczka jest dla Minecrafta ${version}. Na iPhonie działają: ${releases().join(', ')}.`, `This pack is for Minecraft ${version}. An iPhone runs: ${releases().join(', ')}.`));
-    if (Object.keys(needs).some((k) => k.includes('forge'))) throw new Problem(t('Na iPhonie działają na razie tylko paczki dla Fabrica i Quilta.', 'Only packs for Fabric and Quilt work on an iPhone for now.'));
+    if (!known.includes(version)) throw new Problem(t(`Ta paczka jest dla Minecrafta ${version}. Na iPhonie działają wersje od ${OLDEST} do ${releases()[0]}.`, `This pack is for Minecraft ${version}. An iPhone runs those from ${OLDEST} to ${releases()[0]}.`));
+    if (needs.forge && older(version, '1.17')) throw new Problem(t('Paczki dla Forge działają na iPhonie od Minecrafta 1.17.', 'Packs for Forge work on an iPhone from Minecraft 1.17 on.'));
   }
 
   // ---- the player's own options for Java
@@ -1129,7 +1269,9 @@ var core = (() => {
       if ([FABRIC_API, CURSE_FABRIC_API].includes(project) || ['profile.json', 'modrinth.json', 'modpack.json', 'manual.json'].includes(path)) continue;
       files.push({ path, url, sha1, project, size: f.fileSize ?? 0 });
     }
-    return { version, loader: index.dependencies['fabric-loader'] ? '' : index.dependencies['quilt-loader'] ? 'quilt' : 'plain', name: String(index.name ?? '').trim().slice(0, 40), files, hands, parts };
+    return { version, loader: index.dependencies['fabric-loader'] ? '' : index.dependencies['quilt-loader'] ? 'quilt' : ['neoforge', 'forge'].find((l) => index.dependencies[l]) ?? 'plain',
+      // these two follow the game closely, so a pack for them gets the very version it was made with
+      loaderVersion: ['neoforge', 'forge'].map((l) => index.dependencies[l]).find(Boolean) ?? '', name: String(index.name ?? '').trim().slice(0, 40), files, hands, parts };
   }
 
   /** The list for a profile saved to a file: what Modrinth has goes in as links, and the rest the app packs whole. */
@@ -1144,7 +1286,7 @@ var core = (() => {
     });
     return {
       linked: links.map((l) => l.path),
-      index: JSON.stringify({ formatVersion: 1, game: 'minecraft', versionId: '1.0.0', name, summary: t('Profil wyeksportowany z SlashClient', 'Profile exported from SlashClient'), files: links, dependencies: { minecraft: version, ...(loader === 'plain' ? {} : ofQuilt(loader) ? { 'quilt-loader': numberOf(loader) || await newestQuilt(version) } : { 'fabric-loader': loader || LOADER }) } }, null, 2),
+      index: JSON.stringify({ formatVersion: 1, game: 'minecraft', versionId: '1.0.0', name, summary: t('Profil wyeksportowany z SlashClient', 'Profile exported from SlashClient'), files: links, dependencies: { minecraft: version, ...(loader === 'plain' ? {} : builder(loader) ? { [builder(loader)]: numberOf(loader) || await newestForge(version, builder(loader)) } : ofQuilt(loader) ? { 'quilt-loader': numberOf(loader) || await newestQuilt(version) } : { 'fabric-loader': loader || LOADER }) } }, null, 2),
     };
   }
 
@@ -1192,7 +1334,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, named, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, loaders, keys, moveKeys, joined, configProblem, weak, ended, versions, startCode, poll, refresh, plan, objects, options, hud };
+  const api = { servers, server: serverMore, search, named, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, loaders, keys, moveKeys, joined, configProblem, weak, ended, versions, startCode, poll, refresh, plan, installer, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

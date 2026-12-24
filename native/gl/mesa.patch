@@ -437,15 +437,16 @@ index 0000000..2a481a6
 +  dependencies : [dep_thread, idep_mesautil, idep_xmlconfig, driver_zink, slashgl_deps],
 +)
 diff --git a/src/mesa/main/version.c b/src/mesa/main/version.c
-index c3809bc..f959888 100644
+index c3809bc..5f6903d 100644
 --- a/src/mesa/main/version.c
 +++ b/src/mesa/main/version.c
-@@ -251,6 +251,13 @@ compute_version(const struct gl_extensions *extensions,
+@@ -251,6 +251,14 @@ compute_version(const struct gl_extensions *extensions,
  {
     GLuint major, minor, version;
  
 +   /* What phones lack of 3.3: BC compressed textures (all of them), depth
-+    * clamping, dual source blending and vertices in 2_10_10_10 (Mali).
++    * clamping, dual source blending and vertices in 2_10_10_10 (Mali), and
++    * writing vertices back to a buffer (Apple).
 +    * Minecraft 1.20.1 to 26.4 uses none of it, but told less than 3.3 it would
 +    * not even start. The extensions stay unlisted, so a mod can still ask.
 +    */
@@ -454,7 +455,7 @@ index c3809bc..f959888 100644
     const bool ver_1_4 = (extensions->ARB_shadow);
     const bool ver_1_5 = ver_1_4;
     const bool ver_2_0 = (ver_1_5 &&
-@@ -278,7 +285,7 @@ compute_version(const struct gl_extensions *extensions,
+@@ -278,7 +286,7 @@ compute_version(const struct gl_extensions *extensions,
                           extensions->ARB_shader_texture_lod &&
                           extensions->ARB_texture_float &&
                           extensions->ARB_texture_rg &&
@@ -463,7 +464,16 @@ index c3809bc..f959888 100644
                           extensions->EXT_draw_buffers2 &&
                           extensions->ARB_framebuffer_object &&
                           extensions->EXT_framebuffer_sRGB &&
-@@ -299,7 +306,7 @@ compute_version(const struct gl_extensions *extensions,
+@@ -286,7 +294,7 @@ compute_version(const struct gl_extensions *extensions,
+                          extensions->EXT_texture_array &&
+                          extensions->EXT_texture_integer &&
+                          extensions->EXT_texture_shared_exponent &&
+-                         extensions->EXT_transform_feedback &&
++                         (phone || extensions->EXT_transform_feedback) &&
+                          extensions->NV_conditional_render);
+    const bool ver_3_1 = (ver_3_0 &&
+                          consts->GLSLVersion >= 140 &&
+@@ -299,7 +307,7 @@ compute_version(const struct gl_extensions *extensions,
                           consts->Program[MESA_SHADER_VERTEX].MaxTextureImageUnits >= 16);
     const bool ver_3_2 = (ver_3_1 &&
                           consts->GLSLVersion >= 150 &&
@@ -472,7 +482,7 @@ index c3809bc..f959888 100644
                           extensions->ARB_draw_elements_base_vertex &&
                           extensions->ARB_fragment_coord_conventions &&
                           extensions->EXT_provoking_vertex &&
-@@ -309,13 +316,13 @@ compute_version(const struct gl_extensions *extensions,
+@@ -309,13 +317,13 @@ compute_version(const struct gl_extensions *extensions,
                           extensions->EXT_vertex_array_bgra);
     const bool ver_3_3 = (ver_3_2 &&
                           consts->GLSLVersion >= 330 &&
@@ -488,7 +498,7 @@ index c3809bc..f959888 100644
                           extensions->EXT_texture_swizzle);
     /* ARB_sampler_objects is always enabled in mesa */
  
-@@ -469,6 +476,11 @@ compute_version(const struct gl_extensions *extensions,
+@@ -469,6 +477,25 @@ compute_version(const struct gl_extensions *extensions,
  
     version = major * 10 + minor;
  
@@ -497,6 +507,20 @@ index c3809bc..f959888 100644
 +         extensions->ARB_blend_func_extended && extensions->ARB_vertex_type_2_10_10_10_rev))
 +      version = 33;
 +
++   if (api == API_OPENGL_CORE && version < 33) {
++#define LACKS(x) if (!extensions->x) fprintf(stderr, "slashgl: no " #x "\n");
++      LACKS(ARB_shadow) LACKS(ARB_vertex_shader) LACKS(ARB_fragment_shader) LACKS(ARB_texture_non_power_of_two) LACKS(EXT_blend_equation_separate)
++      LACKS(EXT_stencil_two_side) LACKS(EXT_texture_sRGB) LACKS(ARB_depth_buffer_float) LACKS(ARB_half_float_vertex) LACKS(ARB_map_buffer_range)
++      LACKS(ARB_shader_texture_lod) LACKS(ARB_texture_float) LACKS(ARB_texture_rg) LACKS(EXT_draw_buffers2) LACKS(ARB_framebuffer_object)
++      LACKS(EXT_framebuffer_sRGB) LACKS(EXT_packed_float) LACKS(EXT_texture_array) LACKS(EXT_texture_integer) LACKS(EXT_texture_shared_exponent)
++      LACKS(NV_conditional_render) LACKS(ARB_draw_instanced) LACKS(ARB_texture_buffer_object) LACKS(ARB_uniform_buffer_object) LACKS(EXT_texture_snorm)
++      LACKS(NV_primitive_restart) LACKS(NV_texture_rectangle) LACKS(ARB_draw_elements_base_vertex) LACKS(ARB_fragment_coord_conventions)
++      LACKS(EXT_provoking_vertex) LACKS(ARB_seamless_cube_map) LACKS(ARB_sync) LACKS(ARB_texture_multisample) LACKS(EXT_vertex_array_bgra)
++      LACKS(ARB_explicit_attrib_location) LACKS(ARB_instanced_arrays) LACKS(ARB_shader_bit_encoding) LACKS(ARB_texture_rgb10_a2ui)
++      LACKS(ARB_timer_query) LACKS(EXT_texture_swizzle)
++      fprintf(stderr, "slashgl: OpenGL %u, GLSL %u, %d samples (%d), %d colours, %d textures in vertices\n", version, consts->GLSLVersion,
++              consts->MaxSamples, consts->FakeSWMSAA, consts->MaxColorAttachments, consts->Program[MESA_SHADER_VERTEX].MaxTextureImageUnits);
++   }
     if (api == API_OPENGL_CORE && version < 31)
        return 0;
  

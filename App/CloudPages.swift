@@ -73,7 +73,7 @@ struct CloudCard: View {
     }
 
     private func one(_ c: Json) -> some View {
-        let name = c.text("name"), id = c.text("id"), fits = app.versions.contains(c.text("gameVersion")) && ["fabric", "quilt", "vanilla"].contains(c.text("loader"))
+        let name = c.text("name"), id = c.text("id"), fits = app.versions.contains(c.text("gameVersion")) && GameKind.may(c.text("loader"), c.text("gameVersion"))
         return HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.outfit(15, bold: true)).lineLimit(1)

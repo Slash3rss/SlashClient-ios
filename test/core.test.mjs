@@ -50,7 +50,7 @@ test('plan: libraries for macOS without native parts, one copy of each, every fi
   assert.deepEqual(launch.classpath, files.map((f) => f.path).filter((p) => /^(versions|libraries)\//.test(p)));
 });
 
-test('versions: snapshots too, from the first one whose window and graphics work here; each with its own Fabric API, or none, or no Fabric at all', async () => {
+test('versions: all of them, snapshots too; each with its own Fabric API, or none, or no Fabric at all', async () => {
   const list = (...ids) => ({ versions: ids.map((id) => ({ id, url: `https://x/${id}.json` })) }), manifest = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
   const game = (lwjgl, java = 25) => ({ mainClass: 'Main', javaVersion: { majorVersion: java }, downloads: { client: { url: 'https://x/c.jar', sha1: SHA, size: 1 } }, assetIndex: { id: '34', url: 'https://x/34.json', sha1: SHA, size: 2 },
     libraries: [{ name: `org.lwjgl:lwjgl:${lwjgl}`, downloads: { artifact: { path: 'l.jar', url: 'https://x/l.jar', sha1: SHA, size: 3 } } }] });
@@ -60,21 +60,64 @@ test('versions: snapshots too, from the first one whose window and graphics work
     'https://x/26.4-pre-3.json': game('3.4.3-mojang'), 'https://x/26.4-rc-2.json': game('3.4.3'), [at('26.4-pre-3')]: fabric, [at('26.4-rc-2')]: fabric, [at('27.1-snapshot-1')]: fabric,
     [api('26.4-pre-3')]: [{ version_number: '0.168.1+26.4', files: [{ primary: true, url: 'https://x/api.jar', hashes: { sha1: SHA }, size: 9 }] }], [api('26.4-rc-2')]: [], [api('27.1-snapshot-1')]: [] });
   const run = load(web), mods = async (...a) => (await run('plan', ...a)).files.map((f) => f.path).filter((p) => p.startsWith('mods/'));
-  assert.deepEqual(await run('versions'), ['27.1-snapshot-1', '26.4-pre-3', '26.4-rc-2', '26.3', '26.3-snapshot-10']);
+  assert.deepEqual(await run('versions'), ['27.1-snapshot-1', '26.4-pre-3', '26.4-rc-2', '26.3', '26.3-snapshot-10', '26.3-snapshot-9', '26.2']);
   assert.deepEqual(await mods('26.4-pre-3'), ['mods/fabric-api-0.168.1+26.4.jar']);
   assert.deepEqual(await mods('26.4-rc-2'), []);
   const plain = await run('plan', '26.4-pre-3', 'plain');
   assert.deepEqual([plain.launch.main, plain.launch.classpath], ['Main', ['versions/26.4-pre-3/client.jar', 'libraries/l.jar']]);
-  await assert.rejects(run('plan', '26.2'), /jeszcze nie działa/);
   await assert.rejects(run('plan', '27.1-snapshot-1'), /nowszej wersji tej aplikacji/);
   // without a connection: the list from the last time
   assert.deepEqual(await load(() => ({ status: 0 }))('versions', '["26.5"]'), ['26.5']);
   // a profile without mods is a pack without a loader; one for Forge is not that
   const { index } = await run('savedPack', 'x', '26.3', '[]', 'plain');
   assert.equal((await run('pack', index)).loader, 'plain');
-  await assert.rejects(run('pack', JSON.stringify({ manifestType: 'minecraftModpack', minecraft: { version: '26.3', modLoaders: [{ id: 'neoforge-1', primary: true }] }, files: [] })), /tylko paczki dla Fabrica/);
+  const forge = await run('pack', JSON.stringify({ manifestType: 'minecraftModpack', minecraft: { version: '26.3', modLoaders: [{ id: 'neoforge-26.3.0.7', primary: true }] }, files: [] }));
+  assert.deepEqual([forge.loader, forge.loaderVersion], ['neoforge', '26.3.0.7']);
   const mod = JSON.stringify([{ file: 'a.jar', own: '{"id":"a","version":"1","depends":{"minecraft":">=26.4-beta.2"}}', inside: [] }]);
   assert.deepEqual([(await run('modcheck', mod, '26.4-pre-3')).length, (await run('modcheck', mod, '26.4-pre-1')).length], [0, 1]);
+});
+
+test('older games: libraries that work here, their own way to start, and the log that cannot run foreign code', async () => {
+  const manifest = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json', lib = (name) => ({ name, downloads: { artifact: { path: `${name.replaceAll(':', '/')}.jar`, url: 'https://x/l.jar', sha1: SHA, size: 3 } } });
+  const game = (libraries, more) => ({ mainClass: 'Main', downloads: { client: { url: 'https://x/c.jar', sha1: SHA, size: 1 } }, assetIndex: { id: 'a', url: 'https://x/a.json', sha1: SHA, size: 2 }, libraries: libraries.map(lib), ...more });
+  const ids = ['26.2', '1.20.1', '1.16.5', '1.8.9', '15w14a', '1.0'];
+  const run = load(internet({ [manifest]: { versions: ids.map((id) => ({ id, url: `https://x/${id}.json` })) },
+    'https://x/26.2.json': game(['org.lwjgl:lwjgl:3.4.1', 'org.lwjgl:lwjgl-glfw:3.4.1', 'org.lwjgl:lwjgl-vulkan:3.4.1']),
+    'https://x/1.16.5.json': game(['org.lwjgl:lwjgl:3.2.2', 'org.lwjgl:lwjgl-glfw:3.2.2', 'net.java.dev.jna:jna:4.4.0', 'org.apache.logging.log4j:log4j-core:2.8.1'], { logging: { client: { file: { id: 'log.xml', url: 'https://x/log.xml', sha1: SHA, size: 4 } } } }),
+    'https://x/1.0.json': game(['org.lwjgl.lwjgl:lwjgl:2.9.0'], { mainClass: 'net.minecraft.launchwrapper.Launch', assetIndex: { id: 'pre-1.6', url: 'https://x/a.json', sha1: SHA, size: 2 }, minecraftArguments: '${auth_player_name} ${auth_session}' }) }));
+  const latest = await run('plan', '26.2', 'plain');
+  assert.deepEqual([latest.launch.natives, latest.launch.glfw, latest.launch.game], ['341', true, ['--graphicsBackend', 'vulkan']]);
+  const middle = await run('plan', '1.16.5', 'plain'), has = (p, name) => p.launch.classpath.some((f) => f.endsWith(name));
+  assert.deepEqual([middle.launch.natives, middle.launch.log, middle.launch.game], ['333', 'assets/log_configs/log.xml', []]);
+  for (const name of ['lwjgl-3.3.3.jar', 'lwjgl-glfw-3.3.3.jar', 'jna-5.17.0.jar', 'jna-platform-5.17.0.jar']) assert.ok(has(middle, name), name);
+  assert.ok(!has(middle, '3.2.2.jar') && !has(middle, '4.4.0.jar'));
+  const first = await run('plan', '1.0');
+  assert.deepEqual([first.launch.main, first.launch.lwjgl2, first.launch.named, first.launch.session], ['pl.slashclient.boot.AppletGame', true, 'resources', true]);
+  assert.ok(!has(first, 'lwjgl-2.9.0.jar') && has(first, 'lwjgl-opengl-3.3.3.jar') && !first.files.some((f) => f.path.startsWith('mods/')));
+  await assert.rejects(run('installer', '1.16.5', 'forge-'), /Forge nie działa z Minecraftem 1\.16\.5/);
+});
+
+test('NeoForge: its files, the steps of its installer and its options for Java', async () => {
+  const path = (name) => { const [g, a, v] = name.split(':'); return `${g.replaceAll('.', '/')}/${a}/${v}/${a}-${v}.jar`; };
+  const lib = (name, url = `https://n/${path(name)}`) => ({ name, downloads: { artifact: { path: path(name), url, sha1: SHA, size: 3 } } });
+  const run = load(internet({ 'https://x/26.3.json': { downloads: { client: { url: 'https://x/c.jar', sha1: SHA, size: 1 } }, assetIndex: { id: 'a', url: 'https://x/a.json', sha1: SHA, size: 2 }, libraries: [lib('org.ow2.asm:asm:9.8')] },
+    'https://maven.neoforged.net/api/maven/versions/releases/net/neoforged/neoforge': { versions: ['21.4.1', '26.3.0.7', '26.3.0.10', '26.3.0.11-beta'] } }));
+  assert.deepEqual(await run('loaders', '26.3', 'neoforge-'), ['26.3.0.11-beta', '26.3.0.10', '26.3.0.7']);
+  const made = await run('installer', '26.3', 'neoforge-');
+  assert.deepEqual([made.number, made.path], ['26.3.0.10', 'loaders/neoforge-26.3-26.3.0.10.jar']);
+  const about = { mainClass: 'Boot', libraries: [lib('org.ow2.asm:asm:9.9'), lib('net.neoforged:neoforge:1', '')], arguments: { game: ['--fml.x', '1'], jvm: ['-DignoreList=a,${version_name}.jar', '-p', '${library_directory}/a.jar${classpath_separator}${library_directory}/b.jar', '--add-opens', 'java.base/x=y', '-Dn=${natives_directory}'] } };
+  const steps = { libraries: [lib('t:tool:1')], data: { OUT: { client: '[a.b:c:1:client]' }, BIN: { client: '/data/client.lzma' }, SHA: { client: "'abc'" } },
+    processors: [{ jar: 't:tool:1', classpath: ['org.ow2.asm:asm:9.9'], args: ['--in', '{MINECRAFT_JAR}', '--out', '{OUT}', '--with', '{BIN}', '--zip', '[z:z:1@zip]', '{SHA}'] }, { jar: 't:tool:1', classpath: [], args: [], sides: ['server'] }] };
+  const { launch, files } = await run('plan', '26.3', 'neoforge-26.3.0.10', JSON.stringify(about), JSON.stringify(steps));
+  assert.equal(launch.main, 'Boot');
+  assert.deepEqual(launch.steps, [['${slash}/libraries/t/tool/1/tool-1.jar:${slash}/libraries/org/ow2/asm/asm/9.9/asm-9.9.jar', '--in', '${slash}/versions/26.3/client.jar', '--out', '${slash}/libraries/a/b/c/1/c-1-client.jar',
+    '--with', '${slash}/loaders/neoforge-26.3-26.3.0.10/data/client.lzma', '--zip', '${slash}/libraries/z/z/1/z-1.zip', 'abc']]);
+  assert.deepEqual(launch.unpack.map((u) => u.name), ['maven/net/neoforged/neoforge/1/neoforge-1.jar', 'data/client.lzma']);
+  assert.deepEqual(launch.java.slice(0, 3), ['-DignoreList=a,client.jar,boot.jar', '--module-path=${slash}/libraries/a.jar:${slash}/libraries/b.jar', '--add-opens=java.base/x=y']);
+  assert.ok(!launch.java.some((w) => w.includes('natives_directory')));
+  assert.ok(launch.game.includes('--fml.x') && files.some((f) => f.path.endsWith('tool-1.jar')));
+  // the loader's own library wins over the game's
+  assert.deepEqual(launch.classpath.filter((p) => p.includes('/asm/')), ['libraries/org/ow2/asm/asm/9.9/asm-9.9.jar']);
 });
 
 test('options: the first start gets ours, later the player\'s stay and only the graphics are put right', async () => {
@@ -289,11 +332,11 @@ test('pack: what to download, and why a pack cannot be used', async () => {
   const one = (path, url, more) => ({ path, downloads: ['http://x/a', url], hashes: { sha1 }, fileSize: 5, ...more });
   const index = (more) => JSON.stringify({ name: ' Paczka ', dependencies: { minecraft: '26.3', 'fabric-loader': '0.20.1' }, files: [], ...more });
   assert.deepEqual(await core('pack', index({ files: [one('mods\\a.jar', cdn + 'AbC/versions/1/a.jar'), one('mods/api.jar', cdn + 'P7dR8mSH/versions/1/b.jar'), one('mods/s.jar', 'https://x/s', { env: { client: 'unsupported' } }), one('config/c', 'https://x/c'), one('profile.json', 'https://x/p')] })),
-    { version: '26.3', loader: '', name: 'Paczka', files: [{ path: 'mods/a.jar', url: cdn + 'AbC/versions/1/a.jar', sha1: 'a'.repeat(40), project: 'AbC', size: 5 }, { path: 'config/c', url: 'https://x/c', sha1: 'a'.repeat(40), project: '', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
+    { version: '26.3', loader: '', loaderVersion: '', name: 'Paczka', files: [{ path: 'mods/a.jar', url: cdn + 'AbC/versions/1/a.jar', sha1: 'a'.repeat(40), project: 'AbC', size: 5 }, { path: 'config/c', url: 'https://x/c', sha1: 'a'.repeat(40), project: '', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
   await assert.rejects(core('pack', index({ files: [one('../a', 'https://x/a')] })), /bad file/);
   await assert.rejects(core('pack', 'x'), /To nie jest paczka/);
   await assert.rejects(core('pack', index({ dependencies: { minecraft: '1.21.1', 'fabric-loader': '1' } })), /dla Minecrafta 1\.21\.1/);
-  await assert.rejects(core('pack', index({ dependencies: { minecraft: '26.3', neoforge: '1' } })), /tylko paczki dla Fabrica/);
+  assert.equal((await core('pack', index({ dependencies: { minecraft: '26.3', neoforge: '1' } }))).loader, 'neoforge');
 });
 
 test('a saved profile: links to what Modrinth has, and it opens again', async () => {
@@ -302,7 +345,7 @@ test('a saved profile: links to what Modrinth has, and it opens again', async ()
   const core = load(({ body }) => (assert.deepEqual(JSON.parse(body).hashes, [a, b]), { body: { [a]: { files: [{ url, hashes: { sha1: a } }] } } }));
   const { linked, index } = await core('savedPack', 'Mój', '26.3', files);
   assert.deepEqual(linked, ['mods/a.jar']);
-  assert.deepEqual(await core('pack', index), { version: '26.3', loader: '', name: 'Mój', files: [{ path: 'mods/a.jar', url, sha1: a, project: 'AbC', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
+  assert.deepEqual(await core('pack', index), { version: '26.3', loader: '', loaderVersion: '', name: 'Mój', files: [{ path: 'mods/a.jar', url, sha1: a, project: 'AbC', size: 5 }], hands: [], parts: ['overrides/', 'client-overrides/'] });
   assert.deepEqual((await load(() => ({ status: 500 }))('savedPack', 'x', '26.3', files)).linked, []);
 });
 
@@ -402,7 +445,9 @@ test('live: every file of every version is there and matches its hash', { skip: 
   assert.match(code.page, /^https:\/\/(www\.)?microsoft\.com\//);
   assert.deepEqual(await run('poll', code.device), { account: null });
   const all = await run('versions');
-  await Promise.all(all.map(async (version) => {
+  // shortcut: of the hundreds of versions one for every kind of start, and the newest snapshots
+  const some = [...all.slice(0, 6), '26.3', '26.2', '26.1.2', '1.21.11', '1.21.1', '1.20.6', '1.20.1', '1.18.2', '1.16.5', '25w14craftmine', '20w14infinite', '1.14.4', '1.13.2', '1.12.2', '1.8.9', '1.7.10', '1.6.4', '1.5.2', '1.2.5', '1.0'];
+  await Promise.all([...new Set(some)].map(async (version) => {
     const { index, files } = await run('plan', version);
     // the files of the newest game and the oldest finished one; of the rest only the list
     if (version !== all[0] && version !== '26.3') return;

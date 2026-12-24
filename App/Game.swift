@@ -14,7 +14,8 @@ enum Game {
         let benchmark = !java.isEmpty
         if benchmark { try await Weak.lend(install) }
         UserDefaults.standard.set(benchmark, forKey: "benchmarked")
-        try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? ""))
+        try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? "", install.version))
+        try LoaderSteps.calm(install.profile)
         let screen = UIScreen.main.bounds.size
         if install.withHud { try await prepareHud(install, screen) }
         #if targetEnvironment(simulator)
@@ -25,7 +26,7 @@ enum Game {
         #endif
         UIApplication.shared.isIdleTimerDisabled = true
         let own = try await JavaArgs.of(install.profile.java, install.profile).args
-        let java = options(install, launch, own) + java + (await Bridge.start(install, account)), game = arguments(install, launch, account, screen) + quick
+        let java = options(install, launch, own) + java + (await Bridge.start(install, account)), game = arguments(install, launch, account, screen) + straight(install.version, quick)
         Launcher.shared.playing = true
         // A timer and not a task: the game stays inside this call until it ends, and iOS would keep everything else that waits
         // for the main thread waiting with it if this were one of those things.
@@ -41,13 +42,36 @@ enum Game {
                 exit(1)
             }
             Phone.testRunning = false
-            TouchControls.start(install)
-            PlayTime.count(install.profile)
-            Sessions.begin(benchmark ? nil : install.profile)
             running = true
-            var list = game.map { strdup($0) }
-            java_game(natives, "pl/slashclient/boot/Main", &list, Int32(list.count))
+            func go() {
+                TouchControls.start(install)
+                PlayTime.count(install.profile)
+                Sessions.begin(benchmark ? nil : install.profile)
+                var list = game.map { strdup($0) }
+                java_game(natives, "pl/slashclient/boot/Main", &list, Int32(list.count))
+            }
+            let steps = LoaderSteps.left(launch)
+            if steps.isEmpty { return go() }
+            Task { @MainActor in
+                for (i, step) in steps.enumerated() {
+                    Launcher.shared.preparing = t("\(install.profile.loaderName) przygotowuje grę: krok \(i + 1) z \(steps.count). To potrwa kilka minut.", "\(install.profile.loaderName) prepares the game: step \(i + 1) of \(steps.count). It takes a few minutes.")
+                    // Java works only once in an app's life, so after a failure the app closes and says why when it is opened again
+                    guard await LoaderSteps.run(step) else { exit(1) }
+                }
+                try? LoaderSteps.finish(launch)
+                Launcher.shared.preparing = ""
+                Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in go() }
+            }
         }
+    }
+
+    /// Before 1.20 the game could go straight only to a server, and asked for it in another way; to a world the player goes from its menu.
+    static func straight(_ version: String, _ quick: [String]) -> [String] {
+        guard quick.count == 2, Versions.compare(version, "1.20") < 0 else { return quick }
+        guard quick[0] == "--quickPlayMultiplayer" else { return [] }
+        let parts = quick[1].components(separatedBy: ":")
+        guard parts.count == 2, Int(parts[1]) != nil else { return ["--server", quick[1]] }
+        return ["--server", parts[0], "--port", parts[1]]
     }
 
     /// Stays on when the game ends, whatever way: then the launcher looks into the log for the reason.
@@ -89,7 +113,8 @@ enum Game {
     }
 
     private static func options(_ install: Install, _ launch: Launch, _ own: [String]) -> [String] {
-        let classes = ["\(natives)/boot.jar"] + launch.classpath.map { Install.shared.appending(path: $0).path }
+        let ours = Bundle.main.bundleURL.path, own2 = launch.lwjgl2 == true ? ["\(ours)/lwjgl2.jar"] : [], older = launch.natives ?? ""
+        let classes = ["\(natives)/boot.jar"] + own2 + launch.classpath.map { Install.shared.appending(path: $0).path }
         #if targetEnvironment(simulator)
         let check = ["-Dslash.check=skyup.pl"]
         #else
@@ -109,16 +134,21 @@ enum Game {
             "-Duser.home=" + install.dir.path,
             "-Djava.awt.headless=true",
             "-Djava.library.path=" + natives,
-            "-Dorg.lwjgl.librarypath=" + natives,
+            // an older LWJGL needs older libraries, and the rest are common
+            "-Dorg.lwjgl.librarypath=" + (older.isEmpty ? natives : "\(natives)/\(older):\(natives)"),
             // the game checks that some OpenGL can be loaded, even when it draws with Vulkan
-            "-Dorg.lwjgl.opengl.libname=/System/Library/Frameworks/OpenGLES.framework/OpenGLES",
+            "-Dorg.lwjgl.opengl.libname=" + (launch.glfw == true ? "\(natives)/libglfw.dylib" : "/System/Library/Frameworks/OpenGLES.framework/OpenGLES"),
+            // our window (native/glfw) is on the thread where iOS wants it
+            "-Dorg.lwjgl.glfw.checkThread0=false",
             // the phone's own allocator, instead of one more library
             "-Dorg.lwjgl.system.allocator=system",
             "-Djna.boot.library.path=" + natives,
             "-Djna.nosys=true",
             "-DFabricMcEmu=net.minecraft.client.main.Main",
             "-Dminecraft.launcher.brand=SlashClient",
-        ]
+        ] + (launch.java ?? []).map(Install.real)
+            + (launch.applet == true ? ["--patch-module=java.desktop=\(ours)/applet.jar"] : [])
+            + ((launch.log ?? "").isEmpty ? [] : ["-Dlog4j.configurationFile=" + Install.shared.appending(path: launch.log!).path, "-Dlog4j2.formatMsgNoLookups=true"])
     }
 
     private static func arguments(_ install: Install, _ launch: Launch, _ account: Account?, _ screen: CGSize) -> [String] {
@@ -128,7 +158,8 @@ enum Game {
             "--username", account?.name ?? "Proba", "--uuid", (account?.uuid ?? "00000000-0000-4000-8000-000000000000").replacingOccurrences(of: "-", with: ""),
             "--accessToken", account?.token ?? "0",
             "--version", install.version, "--gameDir", install.dir.path,
-            "--assetsDir", Install.shared.appending(path: "assets").path, "--assetIndex", launch.assets, "--versionType", Versions.snapshot(install.version) ? "snapshot" : "release",
-        ] + (install.profile.packs ? ["--resourcePackDir", SharedPacks.folder.path] : [])
+            "--assetsDir", (launch.named == "named" ? Install.named : Install.shared.appending(path: "assets")).path, "--assetIndex", launch.assets, "--versionType", Versions.snapshot(install.version) ? "snapshot" : "release",
+        ] + (install.profile.packs ? ["--resourcePackDir", SharedPacks.folder.path] : []) + (launch.game ?? []).map(Install.real)
+            + (launch.session == true ? ["--session", "token:\(account?.token ?? "0"):\((account?.uuid ?? "0").replacingOccurrences(of: "-", with: ""))"] : [])
     }
 }

@@ -52,7 +52,8 @@ struct LoaderChoice: View {
     var body: some View {
         Card {
             Heading(sign: Sign.mods, title: t("Rodzaj gry", "Kind of game"))
-            Choices(options: GameKind.all, chosen: p.loader) { set($0, "") }
+            Choices(options: GameKind.of(p.version), chosen: p.plain ? Profile.vanilla : p.loader) { set($0, "") }
+            LoaderNote(kind: p.loader, version: p.version)
             if !p.plain {
                 Pick(label: t("Wersja", "Version"), value: p.loaderVersion.isEmpty ? usual : p.loaderVersion) {} options: {
                     Button(usual) { set(p.loader, "") }
@@ -60,18 +61,20 @@ struct LoaderChoice: View {
                 }
                 if !p.loaderVersion.isEmpty { Note(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć.", "With an older version newer mods, the SlashClient mod too, may not start.")) }
             }
-            if !p.loads.isEmpty { Note(t("Brakujące pliki pobiorą się przy następnym GRAJ.", "Files that are missing are downloaded at the next PLAY.")) }
+            if !p.loads.isEmpty, !Install(profile: p).ready { Note(t("Brakujące pliki pobiorą się przy następnym GRAJ.", "Files that are missing are downloaded at the next PLAY.")) }
         }
         .task(id: p.version + p.loader) {
             all = []
-            if !p.plain { all = (try? await Core.shared.call("loaders", p.version, p.loader == "quilt" ? "quilt-" : "")) ?? [] }
+            if !p.plain { all = (try? await Core.shared.call("loaders", p.version, p.loader == "quilt" || p.installer ? p.loader + "-" : "")) ?? [] }
         }
     }
 
     private func set(_ loader: String, _ version: String) {
-        var new = p
-        (new.loader, new.loaderVersion) = (loader, version)
-        app.talk { p = try Profiles.save(new) }
+        app.talk {
+            let (new, off) = try Profiles.toKind(p, loader, version)
+            p = new
+            if !off.isEmpty { app.message = t("Te mody są dla innego loadera, więc są teraz wyłączone: ", "These mods are for another loader, so they are switched off now: ") + off.joined(separator: ", ") + "." }
+        }
     }
 }
 

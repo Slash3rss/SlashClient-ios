@@ -1,8 +1,14 @@
 package pl.slashclient.boot;
 
+import java.io.File;
 import java.lang.reflect.Proxy;
 import java.net.InetAddress;
+import java.net.URL;
+import java.net.URLClassLoader;
+import java.net.UnknownHostException;
+import java.util.Arrays;
 import java.util.Hashtable;
+import java.util.jar.JarFile;
 import javax.naming.NamingException;
 import javax.naming.directory.BasicAttributes;
 import javax.naming.directory.DirContext;
@@ -23,10 +29,36 @@ public class Main {
                 case "getEnvironment" -> env;
                 default -> throw new NamingException(method.getName() + " is not here");
             }));
+        // asked once, Java remembers it: a mod can turn the desktop's windows on, which a phone does not have, and then no picture loads
+        java.awt.GraphicsEnvironment.isHeadless();
+        // the same with addresses: on 1.20 Fabric's own class loader would be the first to look for a way to find them, and would not find it
+        try {
+            InetAddress.getByName("localhost");
+        } catch (UnknownHostException e) {
+            System.err.println("localhost: " + e);
+        }
         String check = System.getProperty("slash.check");
         if (check != null) check(check);
         // the game shows its own error screens; what gets past them must reach the log
         Class.forName(System.getProperty("slash.main")).getMethod("main", String[].class).invoke(null, (Object) args);
+    }
+
+    /**
+     * One step of an installer of NeoForge or Forge: a program, with its libraries, given as "a.jar:b.jar" and then its arguments. Each
+     * gets a class loader of its own, as in the installer, so that their libraries do not mix with the game's.
+     */
+    public static void step(String[] step) throws Throwable {
+        String[] jars = step[0].split(":");
+        var urls = new URL[jars.length];
+        for (int i = 0; i < jars.length; i++) urls[i] = new File(jars[i]).toURI().toURL();
+        String main;
+        try (var jar = new JarFile(jars[0])) {
+            main = jar.getManifest().getMainAttributes().getValue("Main-Class");
+        }
+        try (var own = new URLClassLoader(urls, ClassLoader.getPlatformClassLoader())) {
+            Thread.currentThread().setContextClassLoader(own);
+            own.loadClass(main).getMethod("main", String[].class).invoke(null, (Object) Arrays.copyOfRange(step, 1, step.length));
+        }
     }
 
     private static BasicAttributes attributes(Object[] given) {

@@ -61,6 +61,27 @@ int java_try(char *answer, size_t size) {
     return 0;
 }
 
+static jobjectArray words(JNIEnv *env, char **from, int count) {
+    jobjectArray list = (*env)->NewObjectArray(env, count, (*env)->FindClass(env, "java/lang/String"), NULL);
+    for (int i = 0; i < count; i++) (*env)->SetObjectArrayElement(env, list, i, (*env)->NewStringUTF(env, from[i]));
+    return list;
+}
+
+bool java_step(char **arguments, int count) {
+    JNIEnv *here;
+    if ((*vm)->AttachCurrentThread(vm, (void **)&here, NULL) != JNI_OK) return false;
+    jclass type = (*here)->FindClass(here, "pl/slashclient/boot/Main");
+    jmethodID run = type ? (*here)->GetStaticMethodID(here, type, "step", "([Ljava/lang/String;)V") : NULL;
+    if (run) (*here)->CallStaticVoidMethod(here, type, run, words(here, arguments, count));
+    bool bad = (*here)->ExceptionCheck(here);
+    if (bad) {
+        (*here)->ExceptionDescribe(here);
+        printf("slash: a step failed\n"); // core.js says it in words
+    }
+    (*vm)->DetachCurrentThread(vm);
+    return !bad;
+}
+
 static void *open_library(const char *folder, const char *name) {
     char path[1024];
     snprintf(path, sizeof path, "%s/%s", folder, name);
@@ -94,9 +115,7 @@ void java_game(const char *natives, const char *name, char **arguments, int coun
     if (game) (*env)->RegisterNatives(env, game, &asked, 1);
     jmethodID run = game ? (*env)->GetStaticMethodID(env, game, "main", "([Ljava/lang/String;)V") : NULL;
     if (run) {
-        jobjectArray list = (*env)->NewObjectArray(env, count, (*env)->FindClass(env, "java/lang/String"), NULL);
-        for (int i = 0; i < count; i++) (*env)->SetObjectArrayElement(env, list, i, (*env)->NewStringUTF(env, arguments[i]));
-        (*env)->CallStaticVoidMethod(env, game, run, list);
+        (*env)->CallStaticVoidMethod(env, game, run, words(env, arguments, count));
     }
     bool bad = (*env)->ExceptionCheck(env);
     if (bad) (*env)->ExceptionDescribe(env);

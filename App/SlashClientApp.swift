@@ -77,7 +77,7 @@ struct Main: View {
         .alert("Minecraft \(app.profile.version)", isPresented: $app.asksDownload) {
             Button(t("Pobierz", "Download")) { Task { await app.download() } }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
-        } message: { Text(t("Pobierzemy grę i mod SlashClient. To kilkaset MB, więc najlepiej przez Wi-Fi. Nie zamykaj aplikacji.", "We will download the game and the SlashClient mod. It is a few hundred MB, so best over Wi-Fi. Keep the app open.")) }
+        } message: { Text(t("Pobierzemy grę i mod SlashClient. To kilkaset MB, więc najlepiej przez Wi-Fi. Nie zamykaj aplikacji.", "We will download the game and the SlashClient mod. It is a few hundred MB, so best over Wi-Fi. Keep the app open.") + (app.profile.installer ? t(" Potem \(app.profile.loaderName) przygotuje swoją grę. Zajmie to kilka minut.", " Then \(app.profile.loaderName) prepares its own game. It takes a few minutes.") : "")) }
     }
 
     @ViewBuilder private func page(_ wide: Bool) -> some View {

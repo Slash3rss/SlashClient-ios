@@ -26,11 +26,13 @@ final class Launcher {
     var drafts: [String: String] = [:]
     private(set) var code: DeviceCode?
     /// Every game that runs here, from the newest; the list from the last time until Mojang answers.
-    private(set) var versions = (UserDefaults.standard.string(forKey: "versions")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? ["26.4.1", "26.4", "26.3"]
+    private(set) var versions = (UserDefaults.standard.string(forKey: "versions")?.data(using: .utf8)).flatMap { try? JSONDecoder().decode([String].self, from: $0) } ?? ["26.4.1", "26.4", "26.3"] { didSet { Versions.learn(versions) } }
     var profile = Profiles.current() { didSet { ready = Install(profile: profile).ready } }
     private(set) var ready = false
     private(set) var progress: Double?
     private(set) var starting = false
+    /// What NeoForge or Forge does before its first game.
+    var preparing = ""
     /// The game is on the screen, over the launcher.
     var playing = false
     private(set) var debugged = Phone.debugged
@@ -81,6 +83,7 @@ final class Launcher {
 
     var status: String {
         if let progress { return t("Pobieranie: \(Int(progress * 100))%", "Downloading: \(Int(progress * 100))%") }
+        if !preparing.isEmpty { return preparing }
         if starting { return t("Włączam JIT i grę…", "Turning on JIT and the game…") }
         if account == nil { return t("Zaloguj się kontem Microsoft, na którym masz Minecrafta.", "Sign in with the Microsoft account that owns Minecraft.") }
         if !ready { return t("Dotknij GRAJ, a pobierzemy to, czego brakuje.", "Tap PLAY and we will download what is missing.") }

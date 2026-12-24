@@ -120,10 +120,62 @@ final class AppTests: XCTestCase {
         try Mods.add(p, .mods, file)
         let mod = try XCTUnwrap(Mods.list(p, .mods).first)
         XCTAssertEqual([mod.mod, mod.name, mod.version], ["own", "Own", "1.2"])
-        XCTAssertEqual(Mods.needs(mod), ["quilt_loader", "lib"])
+        XCTAssertEqual(Mods.needs(mod, "quilt"), ["quilt_loader", "lib"])
         let troubles = try await Mods.check(p)
         XCTAssertEqual(troubles.map(\.missing), ["lib"])
         XCTAssertEqual(try Profiles.duplicate(p, worlds: false).loader, "quilt")
+    }
+
+    func testVersionsAndLoaders() async throws {
+        Versions.learn(["26.5-snapshot-1", "26.4.1", "1.21.6", "25w20a", "1.21.6-pre1", "1.21.5", "25w14a", "1.13", "18w10a"])
+        XCTAssertEqual(["26.5-snapshot-1", "1.21.6-pre1", "25w20a", "25w14a", "18w10a", "1.21.5"].map(Versions.like), ["26.5", "1.21.6", "1.21.6", "1.21.5", "1.13", "1.21.5"])
+        XCTAssertTrue(Versions.compare("1.21.10", "1.21.9") > 0 && Versions.compare("1.21", "1.21.0") == 0 && Versions.compare("26.1", "1.21.11") > 0)
+        XCTAssertTrue(OurMod.within("1.21.4", "~1.21.4") && !OurMod.within("1.21.5", "~1.21.4") && OurMod.within("1.21.7", ">=1.21.6 <1.21.9") && !OurMod.within("1.21.9", ">=1.21.6 <1.21.9") && !OurMod.within("1.21.7-rc1", ">=1.21.6"))
+        XCTAssertEqual(GameKind.of("26.3").map(\.id), ["", Profile.noHud, "neoforge", "forge", "quilt", Profile.vanilla])
+        XCTAssertEqual(GameKind.of("1.12.2").map(\.id), [Profile.vanilla])
+        XCTAssertEqual(GameKind.of("1.20.1").map(\.id), ["", Profile.noHud, "forge", "quilt", Profile.vanilla])
+        XCTAssertEqual(LoaderSteps.calmed("a = 1\n  earlyWindowControl = true\n"), "a = 1\nearlyWindowControl = false\n")
+        XCTAssertEqual(LoaderSteps.calmed(""), "earlyWindowControl = false\n")
+        XCTAssertEqual(Game.straight("1.19.4", ["--quickPlayMultiplayer", "a.pl:25566"]), ["--server", "a.pl", "--port", "25566"])
+
+        let kept = Profiles.root
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { Profiles.root = kept }
+        // every build of our mod can be put together, and Java finds its manifest first
+        for (loader, builds) in OurMod.all {
+            for (name, build) in builds {
+                let jar = Profiles.root.appending(path: "\(loader)-\(name).jar")
+                try OurMod.write((name, build), loader, to: jar, note: Profiles.root.appending(path: "note/\(loader)-\(name)"))
+                let zip = try XCTUnwrap(Zip(jar))
+                XCTAssertEqual(zip.names.first, "META-INF/MANIFEST.MF")
+                XCTAssertEqual(zip.names.count, build.parts.count)
+                XCTAssertTrue(zip.names.contains(loader == "fabric" ? "fabric.mod.json" : "META-INF/\(loader == "neoforge" ? "neoforge." : "")mods.toml") || zip.names.contains("META-INF/mods.toml"))
+            }
+        }
+
+        // a mod for NeoForge stays out of Fabric, and goes to sleep when the profile changes to Forge
+        var p = try Profiles.create("Neo", "1.21.4")
+        let file = Profiles.root.appending(path: "own.jar"), writer = try ZipWriter(file)
+        let said = "modLoader=\"javafml\"\n[[mods]]\nmodId=\"own\"\nversion = '1.2'\ndisplayName=\"Own\" # name\n[[dependencies.own]]\nmodId=\"lib\"\ntype=\"required\"\n[[dependencies.own]]\nmodId=\"maybe\"\ntype=\"optional\"\n"
+        try writer.put("META-INF/neoforge.mods.toml", Data(said.utf8))
+        try writer.close()
+        XCTAssertThrowsError(try Mods.add(p, .mods, file))
+        p = try Profiles.toKind(p, "neoforge").0
+        XCTAssertEqual([p.loads, p.plays, p.loaderName], ["neoforge-", "1.21.4|neoforge", "NeoForge"])
+        try Mods.add(p, .mods, file)
+        let mod = try XCTUnwrap(Mods.list(p, .mods).first)
+        XCTAssertEqual([mod.mod, mod.name, mod.version], ["own", "Own", "1.2"])
+        XCTAssertEqual(Mods.needs(mod, "neoforge"), ["lib"])
+        let (forge, off) = try Profiles.toKind(p, "forge")
+        XCTAssertEqual(off, ["Own"])
+        XCTAssertEqual(Mods.list(forge, .mods).map(\.on), [false])
+        // what its first start will need
+        let plan = try await Install(profile: p).plan(), launch = plan.launch
+        XCTAssertFalse(launch.steps?.isEmpty ?? true)
+        XCTAssertEqual(launch.natives, "333")
+        XCTAssertFalse(LoaderSteps.files(launch).isEmpty)
+        // a note from before these loaders
+        XCTAssertNil(try JSONDecoder().decode(Launch.self, from: Data(#"{"main":"a","classpath":[],"assets":"1"}"#.utf8)).steps)
     }
 
     func testServerList() async throws {
@@ -296,8 +348,8 @@ final class AppTests: XCTestCase {
         for font in ["FontAwesome7Free-Solid", "FontAwesome7Brands-Regular"] { XCTAssertNotNil(UIFont(name: font, size: 12), font) }
 
         let versions: [String] = try await Core.shared.call("versions")
-        XCTAssertTrue(versions.contains("26.4-pre-3") && !versions.contains("26.2"))
-        XCTAssertEqual(versions.filter { Install.mod($0) != nil }.sorted(), ["26.3", "26.4", "26.4.1"])
+        XCTAssertTrue(["26.4-pre-3", "26.2", "1.21.4", "25w14a", "1.0"].allSatisfy(versions.contains))
+        XCTAssertTrue(["26.3", "26.4", "26.4.1", "26.2", "1.21.4", "1.20.1"].allSatisfy(Install.modded) && !["26.4-pre-3", "1.19.4"].contains(where: Install.modded))
         XCTAssertTrue(Versions.snapshot("26.4-pre-3") && !Versions.snapshot("26.4.1"))
         let plain: Plan = try await Core.shared.call("plan", "26.4-pre-3", Profile.vanilla)
         XCTAssertEqual(plain.launch.main, "net.minecraft.client.main.Main")
@@ -593,7 +645,7 @@ final class AppTests: XCTestCase {
         let p = try await Modpacks.install(old, from("1")) { _ in }
         XCTAssertEqual(Modpacks.origin(p)?.files, ["mods/a-1.jar", "mods/b-1.jar", "mods/gone.jar"])
         let mods = Mods.list(p, .mods)
-        XCTAssertEqual(Mods.dependent(mods, mods.filter { $0.mod == "a" }).map(\.mod), ["b"])
+        XCTAssertEqual(Mods.dependent(mods, mods.filter { $0.mod == "a" }, "").map(\.mod), ["b"])
         // what the player did since
         try Mods.turn(mods.first { $0.mod == "b" }!, false)
         try mod("own", "1").write(to: p.dir.appending(path: "mods/own.jar"))

@@ -52,10 +52,10 @@ struct Storage: Sendable {
             guard seen.insert(install.mark).inserted else { continue }
             // one that was never downloaded whole has nothing here to lose but time
             guard let launch = install.launch else { continue }
-            guard let plan: Plan = try? await Core.shared.call("plan", p.version, p.loads), let index = try? String(contentsOf: Install.shared.appending(path: plan.index), encoding: .utf8),
+            guard let plan: Plan = try? await install.plan(), let index = try? String(contentsOf: Install.shared.appending(path: plan.index), encoding: .utf8),
                   let sounds: [GameFile] = try? await Core.shared.call("objects", index) else { return nil }
             // what it starts with now stays too: a newer Quilt can be out already
-            keep.formUnion((plan.files + sounds).map(\.path) + [install.mark] + launch.classpath)
+            keep.formUnion((plan.files + sounds).map(\.path) + [install.mark] + launch.classpath + LoaderSteps.files(launch) + (launch.unpack ?? []).map(\.path))
         }
         return keep
     }

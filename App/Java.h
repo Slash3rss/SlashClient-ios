@@ -9,6 +9,9 @@ int java_start(const char *_Nonnull home, const char *_Nonnull folder, bool asks
 /// Runs Proba, whose answer goes to `answer`. 3: it failed, and java.log says why.
 int java_try(char *_Nonnull answer, size_t size);
 
+/// Runs one step of a loader's installer (boot/): from any thread but the one that started Java, before the game. What goes wrong is in java.log.
+bool java_step(char *_Nullable *_Nonnull arguments, int count);
+
 /// Runs `name` (with slashes) with `arguments` until the game ends. Only on the app's main thread, where iOS wants its windows
 /// made. `natives`: the folder with the game's libraries.
 void java_game(const char *_Nonnull natives, const char *_Nonnull name, char *_Nullable *_Nonnull arguments, int count);

@@ -24,8 +24,36 @@ jobs:
         env:
           LIVE: '1'
 
-  mod:
-    name: Mod SlashClient
+  # our mod for every game and loader it supports; the same code is built only once
+  hud:
+    name: Wersje moda
+    runs-on: ubuntu-latest
+    outputs:
+      key: ${{ steps.list.outputs.key }}
+      versions: ${{ steps.list.outputs.versions }}
+      made: ${{ steps.made.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: Slash3rss/SlashClient
+      - id: list
+        run: |
+          echo "key=hud-$(git rev-parse HEAD:hud)" >> "$GITHUB_OUTPUT"
+          echo "versions=$(basename -s .properties hud/versions/*.properties | jq -Rnc '[inputs]')" >> "$GITHUB_OUTPUT"
+      - id: made
+        uses: actions/cache/restore@v6
+        with:
+          path: jars
+          key: ${{ steps.list.outputs.key }}
+          lookup-only: true
+
+  hud-build:
+    name: Mod na ${{ matrix.mc }}
+    needs: hud
+    if: needs.hud.outputs.made != 'true'
+    strategy:
+      matrix:
+        mc: ${{ fromJson(needs.hud.outputs.versions) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,19 +64,65 @@ jobs:
           distribution: temurin
           java-version: 25
           cache: gradle
-      - name: Build it for the versions in core.js
-        working-directory: hud
+      - working-directory: hud
         run: |
-          ./gradlew build bundle -Pmc=26.3 --no-daemon
-          ./gradlew build bundle -Pmc=26.4 --no-daemon
+          mkdir ../jars
+          ./gradlew build bundle -Pmc=${{ matrix.mc }} --no-daemon
+          cp build/bundle/*.jar ../jars/
+          for loader in neoforge forge; do
+            grep -q "^${loader}_version=" versions/${{ matrix.mc }}.properties || continue
+            ./gradlew build bundle -Pmc=${{ matrix.mc }} -Ploader=$loader --no-daemon
+            cp build/bundle/*.jar ../jars/
+          done
+          ls -la ../jars
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jars-${{ matrix.mc }}
+          path: jars/*.jar
+
+  mod:
+    name: Mod SlashClient
+    needs: [hud, hud-build]
+    if: ${{ !cancelled() && needs.hud.result == 'success' && needs.hud-build.result != 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 25
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - if: needs.hud.outputs.made == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: jars
+          key: ${{ needs.hud.outputs.key }}
+          fail-on-cache-miss: true
+      - if: needs.hud.outputs.made != 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: jars-*
+          path: jars
+          merge-multiple: true
+      - if: needs.hud.outputs.made != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: jars
+          key: ${{ needs.hud.outputs.key }}
+      - run: node tools/hud.mjs jars mods
+      - name: What games before 1.13 need
+        run: node tools/lwjgl2.mjs
       - uses: actions/upload-artifact@v7
         with:
           name: mods
-          path: hud/build/bundle/*.jar
+          path: mods
 
   app:
     name: Aplikacja na iPhone'a (${{ matrix.part }})
     needs: mod
+    if: ${{ !cancelled() && needs.mod.result == 'success' }}
     # side by side: the phone's file does not wait for the simulator
     strategy:
       fail-fast: false
@@ -75,7 +149,7 @@ jobs:
           path: |
             build/natives
             build/natives-simulator
-          key: natives-${{ hashFiles('native/**') }}
+          key: natives-${{ hashFiles('native/*', 'native/glfw/**') }}
       - name: The game's libraries
         if: steps.natives.outputs.cache-hit != 'true'
         run: bash native/build.sh
@@ -85,7 +159,16 @@ jobs:
           path: |
             build/natives
             build/natives-simulator
-          key: natives-${{ hashFiles('native/**') }}
+          key: natives-${{ hashFiles('native/*', 'native/glfw/**') }}
+      # OpenGL for older games, made by gl.yml
+      - uses: actions/cache/restore@v6
+        with:
+          path: build/gl
+          key: gl-${{ hashFiles('native/gl/**') }}
+          fail-on-cache-miss: true
+      - run: |
+          cp build/gl/*.dylib build/natives/
+          cp build/gl/Mesa.txt build/natives/licenses/
       - name: The library that turns JIT on
         run: bash jit/build.sh
       - name: Our Java classes

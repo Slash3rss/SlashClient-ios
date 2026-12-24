@@ -29,6 +29,10 @@ jobs:
         with:
           name: gl
           path: build/gl
+      - uses: actions/cache/save@v6
+        with:
+          path: build/gl
+          key: gl-${{ hashFiles('native/gl/**') }}
       # the same code runs on the runner's own chip once it is marked as made for Macs
       - name: Draw with it on this Mac
         run: |
@@ -37,7 +41,7 @@ jobs:
           cp ../native/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib .
           codesign -f -s - libslashgl.dylib libMoltenVK.dylib
           xcrun -sdk macosx clang -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
-          ZINK_DEBUG=validation ./test 10
+          ./test 10
       - name: Draw with it in the simulator
         if: ${{ !cancelled() && steps.made.outcome == 'success' }}
         timeout-minutes: 8

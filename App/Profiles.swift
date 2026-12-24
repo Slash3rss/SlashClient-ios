@@ -12,15 +12,21 @@ struct Profile: Identifiable, Equatable {
     var weak = ""
     /// The player's own options for Java, as they were typed (JavaArgs).
     var java = ""
-    /// What loads the mods: empty is Fabric with our mod; or "quilt", `noHud` or `vanilla`.
+    /// What loads the mods: empty is Fabric with our mod; or "quilt", "neoforge", "forge", `noHud` or `vanilla`.
     var loader = ""
-    static let noHud = "nohud", vanilla = "plain"
-    var plain: Bool { loader == Self.vanilla }
+    static let noHud = "nohud", vanilla = "plain", kinds = ["quilt", "neoforge", "forge", noHud, vanilla]
+    /// NeoForge and Forge come as a program that makes its own game out of Mojang's.
+    var installer: Bool { loader == "neoforge" || loader == "forge" }
+    /// Before 1.14 there is no Fabric, so such a game is always the plain one.
+    var plain: Bool { loader == Self.vanilla || !installer && Versions.compare(version, "1.14") < 0 }
     /// Its version, when a mod needs another than the launcher's own; empty: that one.
     var loaderVersion = ""
     /// Both as core.js takes them.
-    var loads: String { plain ? loader : loader == "quilt" ? "quilt-" + loaderVersion : loaderVersion }
-    var loaderName: String { plain ? "Vanilla" : loader == "quilt" ? "Quilt" : "Fabric" }
+    var loads: String { plain ? Self.vanilla : loader == "quilt" || installer ? loader + "-" + loaderVersion : loaderVersion }
+    /// The game for which mods are looked for.
+    var plays: String { !plain && (loader == "quilt" || installer) ? version + "|" + loader : version }
+    var loaderName: String { plain ? "Vanilla" : Self.title(loader) }
+    static func title(_ loader: String) -> String { ["quilt": "Quilt", "neoforge": "NeoForge", "forge": "Forge"][loader] ?? "Fabric" }
     /// The game's memory in MB; 0: as in the settings.
     var memory = 0
     /// The block that is its picture, when it has none of its own; empty: grass.
@@ -29,7 +35,7 @@ struct Profile: Identifiable, Equatable {
     /// The same, as the launchers write it down.
     var iconName: String { FileManager.default.fileExists(atPath: icon.path) ? "custom" : block.isEmpty ? "" : "block:" + block }
     /// In a list: the version, and what runs it when that is not the usual.
-    var about: String { "Minecraft \(version)" + (loader.isEmpty || loader == Self.noHud ? "" : " " + loaderName) }
+    var about: String { "Minecraft \(version)" + (loader.isEmpty || loader == Self.noHud || plain && loader != Self.vanilla ? "" : " " + loaderName) }
     /// The game's settings and servers (Sync) and the folder of resource packs (SharedPacks) common with other profiles.
     var shared = false, packs = false
 
@@ -63,7 +69,7 @@ enum Profiles {
         guard let version = saved?.version ?? version else { return nil }
         // it becomes a part of an address and of a file's name
         let number = saved?.loaderVersion ?? "", loader = saved?.loader ?? "", block = blockOf(saved?.icon ?? "")
-        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "", java: saved?.java ?? "", loader: ["quilt", Profile.noHud, Profile.vanilla].contains(loader) ? loader : "", loaderVersion: number.wholeMatch(of: /[\w.+-]+/) == nil ? "" : number, memory: max(0, saved?.memory ?? 0), block: block, shared: saved?.shared ?? false, packs: saved?.packs ?? false)
+        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "", java: saved?.java ?? "", loader: Profile.kinds.contains(loader) ? loader : "", loaderVersion: number.wholeMatch(of: /[\w.+-]+/) == nil ? "" : number, memory: max(0, saved?.memory ?? 0), block: block, shared: saved?.shared ?? false, packs: saved?.packs ?? false)
     }
 
     /// Only a block we have a picture of.
@@ -154,8 +160,20 @@ enum Profiles {
         try? files.removeItem(at: Install(profile: p).note)
         var new = p
         new.version = version
+        // a chosen one can be only for the version before
+        if version != p.version { new.loaderVersion = "" }
         if p.name == "Minecraft \(p.version)" { new.name = "Minecraft \(version)" }
         return try save(new)
+    }
+
+    /// The same profile with other mods. Those for another loader are switched off, or the game would stop at them; returns their names too.
+    static func toKind(_ p: Profile, _ loader: String, _ version: String = "") throws -> (Profile, [String]) {
+        var new = p
+        (new.loader, new.loaderVersion) = (loader, version)
+        new = try save(new)
+        let off = new.plain ? [] : Mods.list(new, .mods).filter { $0.on && !Mods.fits($0, new) }
+        for m in off { try Mods.turn(m, false) }
+        return (new, off.map(\.name))
     }
 
     @discardableResult

@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 
 /// What a modpack is made of, as core.js read it; `parts` are the folders in it with files of its own.
-private struct Pack: Decodable { struct File: Decodable, Sendable { let path, url, sha1, project: String; let size: Int64 }; let version, loader, name: String; let files: [File], hands: [Hand], parts: [String] }
+private struct Pack: Decodable { struct File: Decodable, Sendable { let path, url, sha1, project: String; let size: Int64 }; let version, loader, loaderVersion, name: String; let files: [File], hands: [Hand], parts: [String] }
 
 /// A file whose author lets players take it only from CurseForge's page.
 struct Hand: Codable, Identifiable, Equatable, Sendable { let project, title, name, page, folder, sha1: String; var id: String { folder + "/" + name } }
@@ -59,7 +59,9 @@ enum Modpacks {
         try Hands.save(stage, pack.hands)
         // one of our launchers says more
         let own = Zip(file)?.read("slashclient.profile.json").map(Json.of) ?? [:], noHud = pack.loader.isEmpty && own["hud"] as? Bool == false
-        return try Profiles.adopt(pack.name, pack.version, noHud ? Profile.noHud : pack.loader, block: Profiles.blockOf(own.text("icon")))
+        var made = try Profiles.adopt(pack.name, pack.version, noHud ? Profile.noHud : pack.loader, block: Profiles.blockOf(own.text("icon")))
+        made.loaderVersion = pack.loaderVersion
+        return try Profiles.save(made)
     }
 
     /// Another version of the pack in the same profile. Worlds, the game's settings, the list of servers and what the player added
@@ -92,7 +94,11 @@ enum Modpacks {
             }
             var next = p
             if p.loader != pack.loader, !(p.loader == Profile.noHud && pack.loader.isEmpty) { (next.loader, next.loaderVersion) = (pack.loader, "") }
-            let now = try Profiles.toVersion(next, pack.version)
+            var now = try Profiles.toVersion(next, pack.version)
+            if !pack.loaderVersion.isEmpty {
+                now.loaderVersion = pack.loaderVersion
+                now = try Profiles.save(now)
+            }
             try Mods.learn(now, known)
             try remember(now, PackOrigin(project: from.project, title: from.title, id: from.id, number: from.number, at: from.at, files: paths.sorted()))
             try Hands.save(now, pack.hands.filter { !files.fileExists(atPath: now.dir.appending(path: $0.id).path) })

@@ -8,12 +8,55 @@ enum GameKind {
         [
             ("", t("Fabric + mod SlashClient (polecane)", "Fabric + the SlashClient mod (recommended)"), t("Mody, HUD, kosmetyki i znajomi w grze", "Mods, HUD, cosmetics and friends in the game")),
             (Profile.noHud, t("Fabric bez moda SlashClient", "Fabric without the SlashClient mod"), t("Tylko mody, które dodasz", "Only the mods you add")),
-            ("quilt", "Quilt", t("Mody dla Quilta i Fabrica, razem z modem SlashClient. Do nowej wersji gry przychodzi później niż Fabric.", "Mods for Quilt and Fabric, with the SlashClient mod. It comes to a new version of the game later than Fabric.")),
+            ("neoforge", "NeoForge", t("Mody dla NeoForge", "Mods for NeoForge")),
+            ("forge", "Forge", t("Mody dla Forge", "Mods for Forge")),
+            ("quilt", "Quilt", t("Mody dla Quilta i Fabrica, razem z modem SlashClient", "Mods for Quilt and Fabric, with the SlashClient mod")),
             (Profile.vanilla, t("Czysta gra (vanilla)", "The plain game (vanilla)"), t("Minecraft bez żadnych dodatków", "Minecraft with nothing added")),
         ]
     }
 
+    /// Whether this one can be there for a version; `kind` is also as the server calls it. Forge before 1.17 wants Java 8, which there is none of for iOS.
+    static func may(_ kind: String, _ version: String) -> Bool {
+        switch kind {
+        case Profile.vanilla, "vanilla": true
+        case "neoforge": !Versions.snapshot(version) && Versions.compare(version, "1.20.2") >= 0
+        case "forge": !Versions.snapshot(version) && Versions.compare(version, "1.17") >= 0
+        default: Versions.compare(version, "1.14") >= 0
+        }
+    }
+
+    /// Those for a version. Our mod is on NeoForge and Forge only in some, so the note there says how it is in this one.
+    static func of(_ version: String) -> [(id: String, name: String, about: String)] {
+        all.filter { may($0.id, version) }.map { one in
+            guard ["neoforge", "forge"].contains(one.id) else { return one }
+            if OurMod.build(version, one.id) != nil { return (one.id, one.name, one.about + t(", razem z modem SlashClient", ", with the SlashClient mod")) }
+            let there = (OurMod.all[one.id] ?? [:]).keys.sorted { Versions.compare($0, $1) > 0 }.joined(separator: ", ")
+            return (one.id, one.name, one.about + t(", bez moda SlashClient", ", without the SlashClient mod") + (there.isEmpty ? "" : t(" (jest na: \(there))", " (it is there for: \(there))")))
+        }
+    }
+
     static func name(_ id: String) -> String { all.first { $0.id == id }?.name ?? id }
+}
+
+/// Tells when the chosen loader has nothing for this version yet.
+struct LoaderNote: View {
+    let kind: String, version: String
+    @State private var none = false
+    private var asks: Bool { kind == "quilt" || kind == "neoforge" || kind == "forge" }
+    var body: some View {
+        let name = Profile.title(kind)
+        VStack(alignment: .leading) {
+            if none { Note(t("\(name) nie ma jeszcze wersji dla Minecrafta \(version). Wybierz inną wersję gry albo Fabric.", "\(name) has no version for Minecraft \(version) yet. Choose another version of the game, or Fabric."), .bad) }
+            else if asks, kind != "quilt" { Note(t("Pierwsze uruchomienie trwa kilka minut dłużej, bo \(name) przygotowuje swoją grę.", "The first start takes a few minutes longer, because \(name) prepares its own game.")) }
+        }
+        .task(id: kind + version) {
+            none = false
+            guard asks else { return }
+            let all: [String]? = try? await Core.shared.call("loaders", version, kind + "-")
+            // without a connection nobody knows
+            if !Task.isCancelled { none = all?.isEmpty == true }
+        }
+    }
 }
 
 /// One of a few, each with a sentence about it.
@@ -52,8 +95,26 @@ struct Versions: View {
     }
 
     nonisolated static func snapshot(_ v: String) -> Bool { !v.allSatisfy { $0.isNumber || $0 == "." } }
-    /// The version a snapshot led to.
-    nonisolated static func like(_ v: String) -> String { String(v.prefix { $0 != "-" }) }
+    /// The version a snapshot led to: 26.5 for 26.5-snapshot-3, and by Mojang's list for names like 25w14a.
+    nonisolated static func like(_ v: String) -> String { number(v) ?? led[v] ?? "0" }
+    nonisolated private static func number(_ v: String) -> String? {
+        var n = v.prefix { $0.isASCII && $0.isNumber || $0 == "." }
+        while n.last == "." { n = n.dropLast() }
+        return n.contains(".") ? String(n) : nil
+    }
+    nonisolated(unsafe) private static var led: [String: String] = [:]
+    /// `all`: Mojang's list from the newest, where a snapshot comes after the version it led to.
+    nonisolated static func learn(_ all: [String]) {
+        var last = all.lazy.compactMap(number).first ?? "0", found: [String: String] = [:]
+        for v in all { if !snapshot(v) { last = v } else if number(v) == nil { found[v] = last } }
+        led = found
+    }
+    /// Which came later, by their numbers; over 0 when it is `a`.
+    nonisolated static func compare(_ a: String, _ b: String) -> Int {
+        let x = like(a).split(separator: ".").map { Int($0) ?? 0 }, y = like(b).split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(x.count, y.count) { let d = (i < x.count ? x[i] : 0) - (i < y.count ? y[i] : 0); if d != 0 { return d } }
+        return 0
+    }
     /// A menu shows a picture in its own size, so it gets a small one.
     private static let ours: UIImage? = UIImage(named: "logo").map { logo in
         let size = CGSize(width: 22, height: 22)
@@ -62,7 +123,7 @@ struct Versions: View {
 
     var body: some View {
         let snapshots = app.versions.filter(Self.snapshot), releases = app.versions.filter { !Self.snapshot($0) }
-        let modded = releases.filter { Install.mod($0) != nil }, others = releases.filter { Install.mod($0) == nil }
+        let modded = releases.filter(Install.modded), others = releases.filter { !modded.contains($0) }
         VStack(alignment: .leading, spacing: 12) {
             if early {
                 // there are many, so first the version they led to
@@ -89,9 +150,10 @@ struct Versions: View {
     @ViewBuilder private var sign: some View { if let ours = Self.ours { Image(uiImage: ours).accessibilityLabel(t("z modem SlashClient", "with the SlashClient mod")) } }
 
     private var note: String {
-        guard Install.mod(chosen) == nil else { return "" }
+        guard !Install.modded(chosen) else { return "" }
         let first = Self.snapshot(chosen) ? t("Snapshot to wersja testowa: może się nie uruchomić, a świata z niego zwykle nie otworzysz w starszej wersji. ", "A snapshot is a test version: it may not start, and its worlds usually do not open in an older one. ")
             : t("Tej wersji nie sprawdzaliśmy na iPhonie. ", "We have not tried this version on an iPhone. ")
+        if Self.compare(chosen, "1.14") < 0 { return first + t("Działa bez modów, więc też bez moda SlashClient.", "It runs without mods, so without the SlashClient mod too.") + (Self.compare(chosen, "1.17") < 0 && Self.compare(chosen, "1.7.10") >= 0 ? t(" Forge do niej na iPhonie nie działa, bo potrzebuje Javy 8.", " Forge for it does not work on an iPhone, as it needs Java 8.") : "") }
         return first + t("Nie ma w niej moda SlashClient: HUD-u, naszego menu i pełnego benchmarku.", "It has no SlashClient mod: no HUD, no menu of ours and no full benchmark.")
     }
 }
@@ -131,10 +193,14 @@ struct Label13: View {
 struct GameStep: View {
     @Binding var d: Draft
     var body: some View {
-        Versions(chosen: d.version) { d.version = $0 }
+        Versions(chosen: d.version) { v in
+            d.version = v
+            if !GameKind.may(d.kind, v) { d.kind = GameKind.may("", v) ? "" : Profile.vanilla }
+        }
         Label13(t("Rodzaj gry", "Kind of game"))
         // where our mod is not out yet, both kinds of Fabric are the same
-        Choices(options: GameKind.all, chosen: d.kind) { d.kind = $0 }
+        Choices(options: GameKind.of(d.version), chosen: d.kind) { d.kind = $0 }
+        LoaderNote(kind: d.kind, version: d.version)
     }
 }
 
@@ -213,7 +279,7 @@ struct NewProfile: View {
 
 extension Launcher {
     /// The newest finished version that has our mod.
-    static var newest: String { shared.versions.first { !Versions.snapshot($0) && Install.mod($0) != nil } ?? "26.3" }
+    static var newest: String { shared.versions.first { !Versions.snapshot($0) && Install.modded($0) } ?? "26.3" }
 
     /// Makes the profile (or fills `into`, one nobody played yet) and chooses it; its mods come after that.
     func make(_ d: Draft, into: Profile? = nil) {

@@ -16,7 +16,7 @@ targets:
         buildPhase: resources
       - path: core/wiki.js # made by tools/wiki.mjs
         buildPhase: resources
-      - path: mods # slashclient-hud-<version>.jar, built from the SlashClient repo; not kept here
+      - path: mods # our mod for every game (tools/hud.mjs) and what the oldest games need (tools/lwjgl2.mjs); not kept here
         type: group
         buildPhase: resources
       - path: build/java # made by java/build.sh

@@ -10,6 +10,9 @@ struct Install {
     static let shared = URL.applicationSupportDirectory.appending(path: "game")
     /// The player's own worlds, settings and mods, visible in the Files app.
     var dir: URL { profile.dir }
+    /// Stands for `shared` in what is kept: iOS moves the app's folder with every update.
+    static let sharedMark = "${slash}"
+    static func real(_ text: String) -> String { text.replacingOccurrences(of: sharedMark, with: shared.path) }
     private var marker: URL { Self.shared.appending(path: mark) }
     var mark: String { "versions/\(version)/ready" + (profile.loads.isEmpty ? "" : "-" + profile.loads) }
 
@@ -23,9 +26,16 @@ struct Install {
     }
     /// Which version this profile has the Fabric API for.
     var note: URL { dir.appending(path: ".slashclient/installed") }
-    /// Our mod for a version, if this app has one.
-    static func mod(_ version: String) -> URL? { Bundle.main.url(forResource: "slashclient-hud-\(version)", withExtension: "jar") }
-    var withHud: Bool { !profile.plain && profile.loader != Profile.noHud && Self.mod(version) != nil }
+    /// Whether our mod is there for a version, with Fabric.
+    static func modded(_ version: String) -> Bool { OurMod.build(version) != nil }
+    /// Our mod for this profile. NeoForge or Forge older than what it was made for starts without it.
+    private var ours: (name: String, build: OurMod.Build)? {
+        guard !profile.plain, profile.loader != Profile.noHud, let one = OurMod.build(version, profile.loader) else { return nil }
+        guard profile.installer else { return one }
+        let has = profile.loaderVersion.isEmpty ? launch?.id?.components(separatedBy: "\(profile.loader)-\(version)-").last ?? "" : profile.loaderVersion
+        return has.isEmpty || Versions.compare(has, one.build.loader) >= 0 ? one : nil
+    }
+    var withHud: Bool { ours != nil }
     var hud: URL { dir.appending(path: "mods/slashclient-hud.jar") }
     var options: URL { dir.appending(path: "options.txt") }
 
@@ -39,9 +49,46 @@ struct Install {
         }
     }
 
+    private struct Program: Decodable { let path, url, sha1, number: String }
+
+    /// What this profile's game needs. NeoForge and Forge say it in their installer, which is downloaded for that.
+    func plan() async throws -> Plan {
+        guard profile.installer, !profile.plain else { return try await Core.shared.call("plan", version, profile.loads) }
+        let program: Program = try await Core.shared.call("installer", version, profile.loads), to = Self.shared.appending(path: program.path)
+        if Zip(to) == nil {
+            let part = try await Self.fetch(program.url, program.sha1)
+            try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? FileManager.default.removeItem(at: to)
+            try FileManager.default.moveItem(at: part, to: to)
+        }
+        guard let zip = Zip(to), let steps = zip.read("install_profile.json"), let about = zip.read("version.json") else { throw Problem(t("Uszkodzony plik: ", "Damaged file: ") + to.lastPathComponent) }
+        return try await Core.shared.call("plan", version, "\(profile.loader)-\(program.number)", String(decoding: about, as: UTF8.self), String(decoding: steps, as: UTF8.self))
+    }
+
+    /// Files that lie in the installer itself. Some it only names: a step makes them.
+    private func unpack(_ launch: Launch) throws {
+        guard let parts = launch.unpack, let id = launch.id, let zip = Zip(Self.shared.appending(path: "loaders/\(id).jar")) else { return }
+        for one in parts where zip.names.contains(one.name) { try zip.extract(one.name, to: Self.shared.appending(path: one.path)) }
+        try FileManager.default.createDirectory(at: Self.shared.appending(path: "loaders/\(id)"), withIntermediateDirectories: true)
+    }
+
+    /// Before 1.7.3 the game looks for sounds and languages under their names, not hashes; before 1.6 in the profile. The same files get second names, which take no space.
+    private func name(_ launch: Launch, _ index: String) throws {
+        guard let named = launch.named, !named.isEmpty else { return }
+        let files = FileManager.default, to = named == "resources" ? dir.appending(path: "resources") : Self.named
+        for (name, about) in Json.of(Data(index.utf8)).object("objects") ?? [:] {
+            guard let hash = (about as? Json)?.text("hash"), !hash.isEmpty, !name.split(separator: "/", omittingEmptySubsequences: false).contains(where: { ["", ".", ".."].contains($0) }) else { continue }
+            let link = to.appending(path: name)
+            if files.fileExists(atPath: link.path) { continue }
+            try files.createDirectory(at: link.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try files.linkItem(at: Self.shared.appending(path: "assets/objects/\(hash.prefix(2))/\(hash)"), to: link)
+        }
+    }
+    static let named = shared.appending(path: "named-assets")
+
     /// `report` gets the part that is done, from 0 to 1.
     func run(report: @MainActor @escaping (Double) -> Void) async throws {
-        let plan: Plan = try await Core.shared.call("plan", version, profile.loads)
+        let plan = try await plan()
         guard let index = plan.files.first(where: { $0.path == plan.index }) else { throw Problem("index") }
         if !missing([index]).isEmpty { try await download(index) }
         let sounds: [GameFile] = try await Core.shared.call("objects", String(contentsOf: place(index), encoding: .utf8))
@@ -63,6 +110,8 @@ struct Install {
             }
         }
         try putMods(plan)
+        try unpack(plan.launch)
+        try name(plan.launch, String(contentsOf: place(index), encoding: .utf8))
         // everything here can be downloaded again, so it has no place in the player's iCloud backup
         var shared = Self.shared, values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -126,8 +175,10 @@ struct Install {
     /// Also before each game: a newer app brings a newer mod.
     func putHud() throws {
         if profile.plain { return }
-        try? FileManager.default.removeItem(at: hud)
-        guard withHud, let ours = Self.mod(version) else { return }
-        try FileManager.default.copyItem(at: ours, to: hud)
+        guard let ours else {
+            try? FileManager.default.removeItem(at: hud)
+            return
+        }
+        try OurMod.write(ours, profile.loader, to: hud, note: dir.appending(path: ".slashclient/hud"))
     }
 }

@@ -43,6 +43,8 @@ struct Mod: Identifiable, Equatable {
     let file: URL
     /// What a mod calls itself; a pack has only its file's name.
     let mod: String, name: String, version: String
+    /// Whose mod it says it is; empty when that is not known.
+    var loaders: Set<String> = []
 
     var on: Bool { !file.lastPathComponent.hasSuffix(Mods.off) }
     /// The file's name whether it is on or off.
@@ -87,10 +89,11 @@ enum Mods {
         guard let zip = Zip(file) else { return nil }
         switch kind {
         case .mods:
-            guard let json = saidBy(zip) else { return nil }
+            let loaders = made(zip)
+            guard !loaders.isEmpty else { return nil }
             // some mods write it with line breaks inside texts, which the game forgives; then the file's name has to do
-            let about = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any]
-            return Mod(file: file, mod: about?["id"] as? String ?? plain.lowercased(), name: about?["name"] as? String ?? plain, version: about?["version"] as? String ?? "")
+            let about = saidBy(zip).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]
+            return Mod(file: file, mod: about?["id"] as? String ?? plain.lowercased(), name: about?["name"] as? String ?? plain, version: about?["version"] as? String ?? "", loaders: loaders)
         case .packs: return zip.read("pack.mcmeta") == nil ? nil : Mod(file: file, mod: "", name: plain, version: "")
         case .datapacks: return zip.read("pack.mcmeta") == nil || !zip.names.contains { $0.hasPrefix("data/") } ? nil : Mod(file: file, mod: "", name: plain, version: "")
         case .modpacks: return nil
@@ -98,10 +101,43 @@ enum Mods {
         }
     }
 
-    /// What a mod says about itself in Fabric's way. One only for Quilt says the same in its own, and that is written anew.
-    private static func saidBy(_ zip: Zip) -> Data? {
+    /// For which loaders a mod is. It can be for a few at once, with a file for each.
+    private static func made(_ zip: Zip) -> Set<String> {
+        let all = Set([("fabric.mod.json", "fabric"), ("quilt.mod.json", "quilt"), ("META-INF/neoforge.mods.toml", "neoforge"), ("META-INF/mods.toml", "forge")].filter { zip.names.contains($0.0) }.map(\.1))
+        // libraries for these two say it only in the jar's manifest
+        guard all.isEmpty, let manifest = zip.read("META-INF/MANIFEST.MF"), String(decoding: manifest, as: UTF8.self).contains("FMLModType") else { return all }
+        return ["neoforge", "forge"]
+    }
+
+    /// Whether the profile's loader takes it. NeoForge at first took mods made for Forge.
+    static func fits(_ m: Mod, _ p: Profile) -> Bool {
+        let own = p.installer || p.loader == "quilt" ? p.loader : "fabric"
+        return m.loaders.isEmpty || m.loaders.contains(own) || own == "quilt" && m.loaders.contains("fabric") || own == "neoforge" && m.loaders.contains("forge") && Versions.compare(p.version, "1.20.5") < 0
+    }
+
+    /// A mods.toml, of which only a little is needed: the tables between [[ ]] and in them lines like name = "value".
+    static func toml(_ text: String) -> Data? {
+        var tables: [(String, [String: String])] = []
+        for line in text.components(separatedBy: .newlines).map({ $0.trimmingCharacters(in: .whitespaces) }) {
+            if line.hasPrefix("[") { tables.append((line, [:])) } else if let m = line.firstMatch(of: /^(\w+)\s*=\s*(?:"([^"]*)"|'([^']*)'|(\w+))/), !tables.isEmpty {
+                let value = m.output.2 ?? m.output.3 ?? m.output.4 ?? ""
+                if tables[tables.count - 1].1[String(m.output.1)] == nil { tables[tables.count - 1].1[String(m.output.1)] = String(value) }
+            }
+        }
+        let mods = tables.filter { $0.0.hasPrefix("[[mods]]") }.map(\.1)
+        guard let first = mods.first, let id = first["modId"], !id.isEmpty else { return nil }
+        let needs = tables.filter { $0.0.hasPrefix("[[dependencies") && $0.1["mandatory"] != "false" && ["", "required"].contains(($0.1["type"] ?? "").lowercased()) }.compactMap { $0.1["modId"] }
+        let version = first["version"] ?? ""
+        // shortcut: which versions it needs is left to the loader; read them when players hit it
+        return (["id": id, "name": first["displayName"] ?? id, "version": version.contains("${") ? "" : version, "provides": mods.dropFirst().compactMap { $0["modId"] }, "depends": Dictionary(needs.map { ($0, "*") }) { a, _ in a }] as Json).data
+    }
+
+    /// What a mod says about itself in Fabric's way. One only for another loader says the same in its own, and that is written anew.
+    private static func saidBy(_ zip: Zip, _ loader: String = "") -> Data? {
+        let theirs = ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"].lazy.compactMap { zip.read($0) }.first.flatMap { toml(String(decoding: $0, as: UTF8.self)) }
+        if ["neoforge", "forge"].contains(loader), let theirs { return theirs }
         if let json = zip.read("fabric.mod.json") { return json }
-        guard let q = zip.read("quilt.mod.json").map(Json.of)?.object("quilt_loader") else { return nil }
+        guard let q = zip.read("quilt.mod.json").map(Json.of)?.object("quilt_loader") else { return theirs }
         func ids(_ key: String) -> [String] {
             (q[key] as? [Any] ?? []).compactMap { one -> String? in
                 let j = one as? Json
@@ -115,19 +151,19 @@ enum Mods {
     }
 
     /// The mods that this one does not start without, by their own names.
-    static func needs(_ m: Mod) -> Set<String> {
-        guard let json = Zip(m.file).flatMap(saidBy) else { return [] }
+    static func needs(_ m: Mod, _ loader: String) -> Set<String> {
+        guard let json = Zip(m.file).flatMap({ saidBy($0, loader) }) else { return [] }
         return Set((Json.of(json).object("depends") ?? [:]).keys)
     }
 
     /// All that stops working without these, also through one another.
-    static func dependent(_ all: [Mod], _ leaving: [Mod]) -> [Mod] {
+    static func dependent(_ all: [Mod], _ leaving: [Mod], _ loader: String) -> [Mod] {
         var out: [Mod] = [], next = leaving
         while !next.isEmpty {
             let left = all.filter { $0.on && !leaving.contains($0) && !out.contains($0) }
             // the same mod in another file still does the job
             let gone = Set(next.map(\.mod)).subtracting(left.map(\.mod))
-            next = left.filter { !needs($0).isDisjoint(with: gone) }
+            next = left.filter { !needs($0, loader).isDisjoint(with: gone) }
             out += next
         }
         return out
@@ -143,7 +179,10 @@ enum Mods {
     /// Puts a checked file in the profile, in place of any older one of the same mod and of `old`. Returns its Mod.id.
     @discardableResult
     private static func put(_ p: Profile, _ kind: Kind, _ part: URL, _ mod: Mod, _ name: String, old: String? = nil) throws -> String {
-        if kind == .mods, p.loader != "quilt", Zip(part)?.names.contains("fabric.mod.json") == false { throw notOne(kind) }
+        if kind == .mods, !fits(mod, p) {
+            let whose = mod.loaders.sorted().map(Profile.title).joined(separator: ", ")
+            throw Problem(t("\(mod.name) to mod dla: \(whose). Ten profil ma \(p.loaderName).", "\(mod.name) is a mod for \(whose). This profile has \(p.loaderName)."))
+        }
         let files = FileManager.default, folder = p.dir.appending(path: kind.folder)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         let here = list(p, kind), before = here.filter { $0.id == old || kind == .mods && $0.mod == mod.mod }, others = here.filter { !before.contains($0) }.map(\.id)
@@ -175,7 +214,7 @@ enum Mods {
 
     private static func notOne(_ kind: Kind) -> Problem {
         switch kind {
-        case .mods: Problem(t("To nie jest mod na Fabric.", "This is not a Fabric mod."))
+        case .mods: Problem(t("To nie jest mod do Minecrafta Java.", "This is not a mod for Minecraft Java."))
         case .packs: Problem(t("To nie jest paczka zasobów do Minecrafta Java.", "This is not a resource pack for Minecraft Java."))
         case .shaders: Problem(t("To nie jest paczka shaderów.", "This is not a shader pack."))
         case .datapacks: Problem(t("To nie jest datapack do Minecrafta Java.", "This is not a datapack for Minecraft Java."))
@@ -237,7 +276,7 @@ enum Mods {
     @discardableResult
     static func install(_ p: Profile, _ kind: Kind, _ project: String, chosen: String = "", update: (old: Mod, new: Extra)? = nil) async throws -> [Hand] {
         let have = String(decoding: try JSONEncoder().encode(Array(projects(p))), as: UTF8.self)
-        var wanted: [Extra] = try await Core.shared.call("pick", project, kind.rawValue, p.version, have, chosen)
+        var wanted: [Extra] = try await Core.shared.call("pick", project, kind.rawValue, p.plays, have, chosen)
         if let update { wanted = [update.new] + wanted.filter { $0.project != project } }
         var ready: [(extra: Extra, part: URL, mod: Mod)] = []
         defer { for r in ready { try? FileManager.default.removeItem(at: r.part) } }
@@ -273,12 +312,12 @@ enum Mods {
     static func check(_ p: Profile) async throws -> [Trouble] {
         let files = FileManager.default
         let jars: [Jar] = list(p, .mods).filter(\.on).compactMap { m in
-            guard let zip = Zip(m.file), let own = saidBy(zip) else { return nil }
-            let inside: [String] = zip.names.filter { $0.hasPrefix("META-INF/jars/") && $0.hasSuffix(".jar") }.compactMap { name in
+            guard let zip = Zip(m.file), let own = saidBy(zip, p.loader) else { return nil }
+            let inside: [String] = zip.names.filter { ($0.hasPrefix("META-INF/jars/") || $0.hasPrefix("META-INF/jarjar/")) && $0.hasSuffix(".jar") }.compactMap { name in
                 let part = files.temporaryDirectory.appending(path: UUID().uuidString)
                 defer { try? files.removeItem(at: part) }
                 try? zip.extract(name, to: part)
-                return Zip(part).flatMap(saidBy).map { String(decoding: $0, as: UTF8.self) }
+                return Zip(part).flatMap { saidBy($0, p.loader) }.map { String(decoding: $0, as: UTF8.self) }
             }
             return Jar(file: m.id, own: String(decoding: own, as: UTF8.self), inside: inside)
         }
@@ -294,7 +333,7 @@ enum Mods {
                 try turn(mine, true)
                 continue
             }
-            let project: String = try await Core.shared.call("projectOf", id, p.version)
+            let project: String = try await Core.shared.call("projectOf", id, p.plays)
             if project.isEmpty { left.append(id) } else { try await install(p, .mods, project) }
         }
         return left
@@ -317,17 +356,25 @@ enum Mods {
     }
 
     /// The mods that make the game faster, as on a PC: Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast; and Mod Menu.
-    private static let faster = ["AANobbMI", "gvQqBUqZ", "uXXizFIs", "NNAgCjsB", "5ZwdcRci", "mOgUt4GM"]
-    static func missingFaster(_ p: Profile) -> [String] { let here = projects(p); return faster.filter { !here.contains($0) } }
+    private static let faster = ["AANobbMI", "gvQqBUqZ", "uXXizFIs", "NNAgCjsB", "5ZwdcRci", "mOgUt4GM"].map { [$0] }
+    /// NeoForge and Forge: Sodium or Embeddium (or Rubidium), FerriteCore, ModernFix, Entity Culling, ImmediatelyFast. The first of a few that has a version wins.
+    private static func faster(_ p: Profile) -> [[String]] {
+        guard p.installer else { return faster }
+        return [p.loader == "forge" ? ["sk9rgfiA", "4ZqxOvjD"] : ["AANobbMI", "sk9rgfiA"], ["uXXizFIs"], ["nmDcB62a"], ["NNAgCjsB"], ["5ZwdcRci"]]
+    }
+    static func missingFaster(_ p: Profile) -> [[String]] { let here = projects(p); return faster(p).filter { here.isDisjoint(with: $0) } }
 
     /// One without a version for this game is left out. Says how many came.
     static func installFaster(_ p: Profile) async throws -> Int {
         var came = 0
-        for project in missingFaster(p) {
-            let builds: [Build] = try await Core.shared.call("versionsOf", project, Kind.mods.rawValue, p.version)
-            guard !builds.isEmpty else { continue }
-            try await install(p, .mods, project)
-            came += 1
+        for some in missingFaster(p) {
+            for project in some {
+                let builds: [Build] = try await Core.shared.call("versionsOf", project, Kind.mods.rawValue, p.plays)
+                guard !builds.isEmpty else { continue }
+                try await install(p, .mods, project)
+                came += 1
+                break
+            }
         }
         return came
     }
@@ -336,7 +383,7 @@ enum Mods {
     static func updates(_ p: Profile, _ kind: Kind) async throws -> [(old: Mod, new: Extra)] {
         let files = try Dictionary(list(p, kind).map { (try Install.sha1($0.file), $0) }) { a, _ in a }
         guard !files.isEmpty else { return [] }
-        let new: [Extra] = try await Core.shared.call("updates", String(decoding: try JSONEncoder().encode(Array(files.keys)), as: UTF8.self), kind.rawValue, p.version, curse(p, kind, files))
+        let new: [Extra] = try await Core.shared.call("updates", String(decoding: try JSONEncoder().encode(Array(files.keys)), as: UTF8.self), kind.rawValue, p.plays, curse(p, kind, files))
         return new.compactMap { e in files[e.replaces ?? ""].map { (old: $0, new: e) } }
     }
 }

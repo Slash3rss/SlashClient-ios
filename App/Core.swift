@@ -65,7 +65,14 @@ struct DeviceCode: Decodable { let device, user, page: String; let interval: Dou
 struct Poll: Decodable { let account: Account? }
 struct GameFile: Decodable, Sendable { let path, url, sha1: String; let size: Int64? }
 /// What starts the game: its main class, the jars Java reads and the list of its sounds and languages.
-struct Launch: Codable, Sendable { let main: String; let classpath: [String]; let assets: String }
+/// The rest came later than the first versions of the app, so an older note on the phone lacks it: `natives` is the folder of an older LWJGL's
+/// libraries, `glfw` and `lwjgl2` say how the game wants its window, `log` its settings for Log4j, `named` where it looks for sounds by their names,
+/// and `id`, `unpack` and `steps` are about NeoForge and Forge.
+struct Launch: Codable, Sendable {
+    struct Part: Codable, Sendable { let name, path: String }
+    let main: String; let classpath: [String]; let assets: String
+    var natives, log, named, id: String?, glfw, lwjgl2, applet, session: Bool?, java, game: [String]?, unpack: [Part]?, steps: [[String]]?
+}
 struct Plan: Decodable { let index: String; let files: [GameFile]; let launch: Launch }
 
 /// Runs core/core.js, which is tested on a computer too, in the JavaScript engine that is part of iOS.

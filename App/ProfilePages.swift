@@ -126,7 +126,7 @@ struct ModsPage: View {
         case .shaders: t("Shadery wymagają moda Iris z zakładki „Mody” i mocnego telefonu; nie każdy zadziała. Włączysz je w opcjach grafiki w grze.", "Shaders need the Iris mod from the “Mods” tab and a strong phone; not every one will work. Turn them on in the game's video settings.")
         case .datapacks: world == nil ? t("Datapack instaluje się do wybranego świata, a w tym profilu nie ma jeszcze żadnego. Najpierw stwórz świat w grze.", "A datapack is installed into a chosen world, and this profile has none yet. Create a world in the game first.")
             : t("Datapack instaluje się do wybranego świata i zadziała, gdy znowu go otworzysz.", "A datapack is installed into a chosen world and works when you open it again.")
-        case .modpacks: t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica i Quilta. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric and Quilt work. Big packs written for computers may not start on a phone.")
+        case .modpacks: t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica, Quilta, NeoForge i Forge (od Minecrafta 1.17). Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric, Quilt, NeoForge and Forge (from Minecraft 1.17) work. Big packs written for computers may not start on a phone.")
         }
     }
 
@@ -176,7 +176,7 @@ struct ModsPage: View {
             if kind == .modpacks { app.unpackFile(result) } else if let place { attempt { try Mods.add(place, kind, result.get()) } }
         }
         .sheet(item: $choosing) { f in
-            Builds(found: f, kind: kind, version: profile.version) { b in
+            Builds(found: f, kind: kind, version: profile.plays) { b in
                 choosing = nil
                 add(f, b.id)
             }
@@ -310,7 +310,7 @@ struct ModsPage: View {
     /// Switches off or deletes; first asks when others need these, and before a delete always.
     private func leave(_ these: [Mod], delete: Bool) {
         guard !these.isEmpty else { return }
-        let broken = kind == .mods ? Mods.dependent(list, these.filter(\.on)) : []
+        let broken = kind == .mods ? Mods.dependent(list, these.filter(\.on), profile.loader) : []
         if !broken.isEmpty { leaving = Leaving(mods: these, delete: delete, broken: broken) } else if delete { deleted = these } else { away(these, delete: false) }
     }
 
@@ -397,7 +397,7 @@ struct ModsPage: View {
     private func look(from: Int) async {
         trouble = nil
         do {
-            let new: [Found] = try await Core.shared.call("search", text, kind.rawValue, profile.version, "\(from)", curse ? "curse" : "")
+            let new: [Found] = try await Core.shared.call("search", text, kind.rawValue, profile.plays, "\(from)", curse ? "curse" : "")
             guard !Task.isCancelled else { return }
             let old = from == 0 ? [] : found ?? []
             found = old + new.filter { n in !old.contains { $0.id == n.id } }

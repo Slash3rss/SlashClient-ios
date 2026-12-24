@@ -57,9 +57,6 @@ lwjgl-vma 88c822e641d78face58b4e8ec53ddced4463f35eb5420e7d754e8cd9daf2beb3
 lwjgl-shaderc e72b613dd7fa43410469ae10833f386feb1a5d203694ac1e4b8c64f482938b8d
 lwjgl-spvc b73c636a4063707ea51340d7c96f5e6fee8043c4464c02e4c8dd51ea59b2585b
 LIST
-fetch $maven/net/java/dev/jna/jna/5.17.0/jna-5.17.0.jar jna.jar b3a9408e7c51e08ef0e3bfcc08f443f6ec0f6191ba8cd7c18d53d2b22e5bdbc0
-unzip -p "$work/jna.jar" com/sun/jna/darwin-aarch64/libjnidispatch.jnilib > "$out/libjnidispatch.dylib"
-
 # the simulator has its own MoltenVK: its graphics can do less than a phone's. It lies outside the folder that goes into the app.
 fetch https://github.com/KhronosGroup/MoltenVK/releases/download/v1.4.2/MoltenVK-all.tar moltenvk.tar 562a15a29bc358446a56a4091c5f7e08f604184187c1d34f712148b61ef17276
 tar xf "$work/moltenvk.tar" -C "$work"
@@ -71,7 +68,27 @@ lipo -thin arm64 "$frameworks/ios-arm64_x86_64-simulator/MoltenVK.framework/Molt
 xcrun -sdk iphonesimulator clang -target arm64-apple-ios17.0-simulator -dynamiclib -O2 -I "$work/MoltenVK/MoltenVK/include" \
   -install_name @rpath/libMoltenVK.dylib -o "$sim/libMoltenVK.dylib" native/simulator.c
 
-for lib in "$out"/*.dylib; do
+# Games before 26.3 come with an older LWJGL, whose Java side needs its own: these two folders are looked into first (App/Game.swift).
+# 26.2 has 3.4.1, for which those above are right except the Vulkan memory library, and up to 1.21.11 the launcher gives all 3.3.3.
+while read -r folder module version hash; do
+  fetch "$maven/org/lwjgl/$module/$version/$module-$version-natives-macos-arm64.jar" "$module-$version.jar" "$hash"
+  mkdir -p "$out/$folder"
+  unzip -qoj "$work/$module-$version.jar" 'macos/*.dylib' -d "$out/$folder"
+done <<'LIST'
+333 lwjgl 3.3.3 50ac9ca09e59f051dcacf4dc0b2145e9e916e6ab14633b75694231bfe59314a8
+333 lwjgl-opengl 3.3.3 f1b3f1de83f973abae3a4bc32db5b229ae5d55cc80dbbc5f7c841812fe20b5fe
+333 lwjgl-stb 3.3.3 b1f65875fd9ddd28097be6076029e2b8fab5ebc1626e21cef761611dfca715c2
+341 lwjgl-vma 3.4.1 030494afc0a22d148bd8207273ea9f3f9e55e8302cb65a6032b520574f8ed056
+LIST
+# their window (GLFW) and its messages, over the same SDL
+for name in glfw:glfw lwjgl_tinyfd:tinyfd; do
+  xcrun -sdk iphoneos clang++ -target arm64-apple-ios17.0 -std=c++20 -O2 -fvisibility=hidden -dynamiclib -I "$work/sdl/include" -I "$work/MoltenVK/MoltenVK/include" \
+    -I "$JAVA_HOME_25_arm64/include" -I "$JAVA_HOME_25_arm64/include/darwin" -o "$out/lib${name%:*}.dylib" "native/glfw/${name#*:}.cpp" "$out/libSDL3.dylib" -Wl,-rpath,@loader_path
+done
+fetch $maven/net/java/dev/jna/jna/5.17.0/jna-5.17.0.jar jna.jar b3a9408e7c51e08ef0e3bfcc08f443f6ec0f6191ba8cd7c18d53d2b22e5bdbc0
+unzip -p "$work/jna.jar" com/sun/jna/darwin-aarch64/libjnidispatch.jnilib > "$out/libjnidispatch.dylib"
+
+for lib in "$out"/*.dylib "$out"/3*/*.dylib; do
   if vtool -show-build "$lib" | grep -q 'platform MACOS'; then xcrun vtool -set-build-version ios 17.0 27.2 -replace -output "$lib" "$lib"; fi
   names=(-id "@rpath/$(basename "$lib")")
   while read -r old; do names+=(-change "$old" "$(sed -E 's#/Versions/[^/]+##' <<< "$old")"); done < <(otool -L "$lib" | sed -nE 's#^[[:space:]]+(/System/.*/Versions/[^ ]+) .*#\1#p')
@@ -89,4 +106,4 @@ curl -fsSL "$raw/LWJGL/lwjgl3/3.4.3/LICENSE.md" > "$out/licenses/LWJGL.txt"
 curl -fsSL "$raw/libffi/libffi/master/LICENSE" > "$out/licenses/libffi.txt"
 curl -fsSL "$raw/KhronosGroup/SPIRV-Cross/main/LICENSE" > "$out/licenses/SPIRV-Cross.txt"
 curl -fsSL "$raw/google/shaderc/main/LICENSE" > "$out/licenses/shaderc.txt"
-for lib in "$out"/*.dylib; do vtool -show-build "$lib" | grep -E 'dylib|platform'; otool -L "$lib" | tail -n +3; done
+for lib in "$out"/*.dylib "$out"/3*/*.dylib; do vtool -show-build "$lib" | grep -E 'dylib|platform'; otool -L "$lib" | tail -n +3; done
