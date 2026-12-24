@@ -6,6 +6,7 @@
 #define VK_NO_PROTOTYPES
 #include <dlfcn.h>
 #include <pthread.h>
+#include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
 #include <vulkan/vulkan.h>
@@ -61,6 +62,16 @@ static void *kept(Room *rooms, const void *of, size_t size) {
 }
 
 static VKAPI_ATTR VkResult VKAPI_CALL steppedPipelines(VkDevice d, VkPipelineCache c, uint32_t count, const VkGraphicsPipelineCreateInfo *info, const VkAllocationCallbacks *a, VkPipeline *out) {
+    for (uint32_t i = 0; i < count; i++) {
+        // the simulator's Metal stops the app over a pipeline that draws into nothing, which a phone takes
+        for (VkBaseOutStructure *s = (VkBaseOutStructure *)info[i].pNext; s; s = s->pNext) {
+            if (s->sType != VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO) continue;
+            VkPipelineRenderingCreateInfo *r = (VkPipelineRenderingCreateInfo *)s;
+            bool any = r->depthAttachmentFormat || r->stencilAttachmentFormat;
+            for (uint32_t k = 0; k < r->colorAttachmentCount; k++) any |= r->pColorAttachmentFormats[k] != VK_FORMAT_UNDEFINED;
+            if (!any) r->depthAttachmentFormat = VK_FORMAT_D32_SFLOAT;
+        }
+    }
     VkResult result = createPipelines(d, c, count, info, a, out);
     for (uint32_t i = 0; i < count; i++) {
         Steps *s = out[i] ? kept(pipelines, (void *)out[i], sizeof *s) : NULL;
@@ -122,8 +133,16 @@ static VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL steppedProc(VkDevice device, con
     return stepped(name, deviceProc(device, name));
 }
 
+static void *from(const char *name) { return dlsym(dlopen("@loader_path/libMoltenVK-real.dylib", RTLD_NOW), name); }
+
+/// OpenGL (native/gl) asks for this one by itself.
+VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char *name) {
+    if (!deviceProc) deviceProc = (PFN_vkGetDeviceProcAddr)from("vkGetDeviceProcAddr");
+    return steppedProc(device, name);
+}
+
 VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *name) {
-    if (!real) real = (PFN_vkGetInstanceProcAddr)dlsym(dlopen("@loader_path/libMoltenVK-real.dylib", RTLD_NOW), "vkGetInstanceProcAddr");
+    if (!real) real = (PFN_vkGetInstanceProcAddr)from("vkGetInstanceProcAddr");
     PFN_vkVoidFunction found = real(instance, name);
     if (found && !strncmp(name, "vkGetPhysicalDeviceFeatures2", 28)) {
         features2 = (PFN_vkGetPhysicalDeviceFeatures2)found;
