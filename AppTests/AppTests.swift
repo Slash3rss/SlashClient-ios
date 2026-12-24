@@ -273,12 +273,13 @@ final class AppTests: XCTestCase {
             try Data(text.utf8).write(to: file)
         }
         for (path, text) in [("mods/moj.jar", "mod"), ("mods/off.jar.disabled", "x"), ("mods/slashclient-hud.jar", "x"), ("config/a/b.json", "{}"), ("saves/Świat/level.dat", "świat"), ("saves/Świat/session.lock", "x"), ("options.txt", "fov:1\npreferredGraphicsBackend:vulkan\n")] { try put(path, text) }
-        let bare = Set(try XCTUnwrap(Zip(try await Modpacks.save(p, worlds: false))).names)
+        let small = try await Modpacks.save(p, worlds: false), bare = Set(try XCTUnwrap(Zip(small)).names)
         XCTAssertEqual(bare, ["overrides/mods/moj.jar", "overrides/config/a/b.json", "overrides/options.txt", "slashclient.profile.json", "modrinth.index.json"])
         // what goes to other people
         try put("config/klucz.json", "{\"token\": \"abcdefgh\"}")
         XCTAssertEqual(Shares.risky(p), ["config/klucz.json"])
-        XCTAssertEqual(Set(try XCTUnwrap(Zip(try await Modpacks.save(p, worlds: false, without: Shares.risky(p)))).names), ["overrides/mods/moj.jar", "overrides/config/a/b.json", "slashclient.profile.json", "modrinth.index.json"])
+        let given = try await Modpacks.save(p, worlds: false, without: Shares.risky(p))
+        XCTAssertEqual(Set(try XCTUnwrap(Zip(given)).names), ["overrides/mods/moj.jar", "overrides/config/a/b.json", "slashclient.profile.json", "modrinth.index.json"])
         let file = try await Modpacks.save(p, worlds: true)
         XCTAssertEqual(file.lastPathComponent, "Żółw_1.mrpack")
         let made = try await Modpacks.install(file) { _ in }
