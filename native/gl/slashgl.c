@@ -15,6 +15,7 @@
 #include "mapi/glapi/glapi.h"
 #include "state_tracker/st_context.h"
 #include "util/log.h"
+#include "util/os_time.h"
 #include "util/u_atomic.h"
 #include "util/u_inlines.h"
 #include "util/u_memory.h"
@@ -147,7 +148,6 @@ VISIBLE void* slashgl_create(void* window, int major, int minor, int core, void*
     s->base.ID = ++id;
     s->base.stamp = 1;
     simple_mtx_unlock(&lock);
-    if (getenv("SLASH_THREAD")) _mesa_glthread_init(s->st->ctx);
     s->base.fscreen = &screen;
     s->base.visual = &visual;
     s->base.validate = validate;
@@ -160,7 +160,6 @@ VISIBLE void* slashgl_create(void* window, int major, int minor, int core, void*
 
 VISIBLE int slashgl_make_current(void* context) {
     struct slash* s = context;
-    if (st_api_get_current()) _mesa_glthread_finish(st_api_get_current()->ctx);
     if (st_api_make_current(s ? s->st : NULL, s ? &s->base : NULL, s ? &s->base : NULL)) return 1;
     fail("the context could not be made current");
     return 0;
@@ -171,7 +170,6 @@ VISIBLE void slashgl_window(void* context, void* layer) {
     struct slash* s = context;
     if (!s || s->window == window) return;
     bool current = st_api_get_current() == s->st;
-    if (current) _mesa_glthread_finish(s->st->ctx);
     if (s->back) finish(s);
     CAMetalLayer* old = s->window;
     s->window = window;
@@ -196,9 +194,37 @@ static void beforeSwap(void* context) {
     struct slash* s = context;
     if (s->back) s->st->pipe->flush_resource(s->st->pipe, s->back);
 }
+// Where the time of a picture goes, into the game's log. Every five seconds the next of three ways gets its turn (zink_kopper.c).
+static void measure(int64_t begin) {
+    extern int64_t slash_spent[4];
+    extern int slash_trial;
+    static int64_t since, before, own, longest, was[4];
+    static int pictures;
+    int64_t end = os_time_get_nano(), now[4];
+    if (before) {
+        own += begin - before;
+        longest = MAX2(longest, end - before);
+        pictures++;
+    } else since = end;
+    before = end;
+    if (end - since < 5000000000) return;
+    double each = 1e6 * pictures;
+    for (int i = 0; i < 4; i++) now[i] = p_atomic_read(&slash_spent[i]);
+    fprintf(stderr, "SLASHGL %d: %.0f FPS, %.1f ms (max %.0f): game %.1f, screen %.1f, chip %.1f, driver %.1f, show %.1f\n", slash_trial, pictures * 1e9 / (end - since), (end - since) / each, longest / 1e6,
+            own / each, (now[0] - was[0]) / each, (now[1] - was[1]) / each, (now[2] - was[2]) / each, (now[3] - was[3]) / each);
+    memcpy(was, now, sizeof was);
+    since = end;
+    own = longest = pictures = 0;
+    slash_trial = (slash_trial + 1) % 3;
+}
+static void swap(struct slash* s);
 VISIBLE void slashgl_swap(void* context) {
-    struct slash* s = context;
-    if (!s) return;
+    if (!context) return;
+    int64_t begin = os_time_get_nano();
+    swap(context);
+    measure(begin);
+}
+static void swap(struct slash* s) {
     _mesa_glthread_finish(s->st->ctx);
     st_context_flush(s->st, ST_FLUSH_END_OF_FRAME, NULL, beforeSwap, s);
     if (!s->window || !s->back) return;

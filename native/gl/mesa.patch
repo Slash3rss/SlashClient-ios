@@ -43,6 +43,33 @@ index e2a49ee..94d585e 100644
     size_t pos = b->debug_names.num_words;
     spirv_buffer_prepare(&b->debug_names, b->mem_ctx, 2);
     spirv_buffer_emit_word(&b->debug_names, SpvOpName);
+diff --git a/src/gallium/drivers/zink/zink_batch.c b/src/gallium/drivers/zink/zink_batch.c
+index ea63736..6b6192b 100644
+--- a/src/gallium/drivers/zink/zink_batch.c
++++ b/src/gallium/drivers/zink/zink_batch.c
+@@ -1,4 +1,5 @@
+ #include "zink_batch.h"
++#include "util/os_time.h"
+ #include "zink_context.h"
+ #include "zink_descriptors.h"
+ #include "zink_framebuffer.h"
+@@ -760,6 +761,8 @@ submit_queue(void *data, void *gdata, int thread_index)
+       num_si--;
+ 
+    simple_mtx_lock(&screen->queue_lock);
++   extern int64_t slash_spent[4];
++   int64_t from = os_time_get_nano();
+    VRAM_ALLOC_LOOP(result,
+       VKSCR(QueueSubmit)(screen->queue, num_si, submit, VK_NULL_HANDLE),
+       if (result != VK_SUCCESS) {
+@@ -767,6 +770,7 @@ submit_queue(void *data, void *gdata, int thread_index)
+          bs->is_device_lost = true;
+       }
+    );
++   p_atomic_add(&slash_spent[2], os_time_get_nano() - from);
+    simple_mtx_unlock(&screen->queue_lock);
+ 
+    unsigned i = 0;
 diff --git a/src/gallium/drivers/zink/zink_compiler.c b/src/gallium/drivers/zink/zink_compiler.c
 index 1d751d5..707680a 100644
 --- a/src/gallium/drivers/zink/zink_compiler.c
@@ -90,10 +117,34 @@ index 37aa8a1..23438a2 100644
  
  if platform.system() == "Darwin":
 diff --git a/src/gallium/drivers/zink/zink_kopper.c b/src/gallium/drivers/zink/zink_kopper.c
-index 53a73ec..d258d83 100644
+index 53a73ec..df76362 100644
 --- a/src/gallium/drivers/zink/zink_kopper.c
 +++ b/src/gallium/drivers/zink/zink_kopper.c
-@@ -46,7 +46,8 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
+@@ -29,6 +29,23 @@
+ #include "zink_surface.h"
+ #include "zink_resource.h"
+ #include "zink_kopper.h"
++#include "util/os_time.h"
++#include <pthread.h>
++
++/* What slashgl.c measures: ns spent waiting for the window's next picture, for the graphics chip, handing over
++ * the work and the picture. And what it tries: 0 as Zink does it, 1 no wait for the chip, 2 fast cores as well. */
++int64_t slash_spent[4];
++int slash_trial;
++static void
++slash_cores(void)
++{
++   static __thread int now;
++   int want = slash_trial;
++   if (now == want)
++      return;
++   now = want;
++   pthread_set_qos_class_self_np(want == 2 ? QOS_CLASS_USER_INTERACTIVE : QOS_CLASS_DEFAULT, 0);
++}
+ 
+ static void
+ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int interval)
+@@ -46,7 +63,8 @@ zink_kopper_set_present_mode_for_interval(struct kopper_displaytarget *cdt, int
     } else if (interval > 0) {
        cdt->present_mode = VK_PRESENT_MODE_FIFO_KHR;
     }
@@ -103,7 +154,7 @@ index 53a73ec..d258d83 100644
  #endif
  }
  
-@@ -69,6 +70,16 @@ init_dt_type(struct kopper_displaytarget *cdt)
+@@ -69,6 +87,16 @@ init_dt_type(struct kopper_displaytarget *cdt)
     case VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR:
        cdt->type = KOPPER_WIN32;
        break;
@@ -120,7 +171,7 @@ index 53a73ec..d258d83 100644
  #endif
     default:
        unreachable("unsupported!");
-@@ -108,6 +119,20 @@ kopper_CreateSurface(struct zink_screen *screen, struct kopper_displaytarget *cd
+@@ -108,6 +136,20 @@ kopper_CreateSurface(struct zink_screen *screen, struct kopper_displaytarget *cd
        error = VKSCR(CreateWin32SurfaceKHR)(screen->instance, win32, NULL, &surface);
        break;
     }
@@ -141,7 +192,7 @@ index 53a73ec..d258d83 100644
  #endif
     default:
        unreachable("unsupported!");
-@@ -223,6 +248,20 @@ find_dt_entry(struct zink_screen *screen, const struct kopper_displaytarget *cdt
+@@ -223,6 +265,20 @@ find_dt_entry(struct zink_screen *screen, const struct kopper_displaytarget *cdt
        he = _mesa_hash_table_search(&screen->dts, win32->hwnd);
        break;
     }
@@ -162,7 +213,7 @@ index 53a73ec..d258d83 100644
  #endif
     default:
        unreachable("unsupported!");
-@@ -292,6 +331,9 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+@@ -292,6 +348,9 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
     cswap->scci.presentMode = cdt->present_mode;
     cswap->scci.minImageCount = cdt->caps.minImageCount;
     cswap->scci.preTransform = cdt->caps.currentTransform;
@@ -172,7 +223,7 @@ index 53a73ec..d258d83 100644
     if (cdt->formats[1])
        cswap->scci.pNext = &cdt->format_list;
  
-@@ -317,6 +359,8 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
+@@ -317,6 +376,8 @@ kopper_CreateSwapchain(struct zink_screen *screen, struct kopper_displaytarget *
           cswap->scci.imageExtent.height = cdt->caps.currentExtent.height;
        }
        break;
@@ -181,7 +232,7 @@ index 53a73ec..d258d83 100644
     case KOPPER_WAYLAND:
        /* On Wayland, currentExtent is the special value (0xFFFFFFFF, 0xFFFFFFFF), indicating that the
         * surface size will be determined by the extent of a swapchain targeting the surface. Whatever the
-@@ -399,7 +443,7 @@ update_swapchain(struct zink_screen *screen, struct kopper_displaytarget *cdt, u
+@@ -399,7 +460,7 @@ update_swapchain(struct zink_screen *screen, struct kopper_displaytarget *cdt, u
     prune_old_swapchains(screen, cdt, false);
     struct kopper_swapchain **pswap = &cdt->old_swapchain;
     while (*pswap)
@@ -190,7 +241,7 @@ index 53a73ec..d258d83 100644
     *pswap = cdt->swapchain;
     cdt->swapchain = cswap;
  
-@@ -428,6 +472,8 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
+@@ -428,6 +489,8 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
              break;
           case KOPPER_WAYLAND:
           case KOPPER_WIN32:
@@ -199,7 +250,7 @@ index 53a73ec..d258d83 100644
              _mesa_hash_table_init(&screen->dts, screen, _mesa_hash_pointer, _mesa_key_pointer_equal);
              break;
           default:
-@@ -499,6 +545,20 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
+@@ -499,6 +562,20 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
        _mesa_hash_table_insert(&screen->dts, win32->hwnd, cdt);
        break;
     }
@@ -220,7 +271,7 @@ index 53a73ec..d258d83 100644
  #endif
     default:
        unreachable("unsupported!");
-@@ -520,6 +580,9 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
+@@ -520,6 +597,9 @@ zink_kopper_displaytarget_create(struct zink_screen *screen, unsigned tex_usage,
  
  //moar cleanup
  out:
@@ -230,16 +281,47 @@ index 53a73ec..d258d83 100644
     FREE(cdt);
     return NULL;
  }
-@@ -734,7 +797,7 @@ kopper_present(void *data, void *gdata, int thread_idx)
+@@ -591,7 +671,9 @@ kopper_acquire(struct zink_screen *screen, struct zink_resource *res, uint64_t t
+          if (!acquire)
+             return VK_ERROR_OUT_OF_HOST_MEMORY;
+       }
++      int64_t from = os_time_get_nano();
+       ret = VKSCR(AcquireNextImageKHR)(screen->dev, cdt->swapchain->swapchain, timeout, acquire, VK_NULL_HANDLE, &res->obj->dt_idx);
++      p_atomic_add(&slash_spent[0], os_time_get_nano() - from);
+       if (ret != VK_SUCCESS && ret != VK_SUBOPTIMAL_KHR) {
+          if (ret == VK_ERROR_OUT_OF_DATE_KHR) {
+             res->obj->new_dt = true;
+@@ -733,8 +815,9 @@ kopper_present(void *data, void *gdata, int thread_idx)
+    VkResult error = VK_SUCCESS;
     cpi->info.pResults = &error;
  
++   slash_cores();
     simple_mtx_lock(&screen->queue_lock);
 -   if (screen->driver_workarounds.implicit_sync && cdt->type != KOPPER_WIN32) {
-+   if (screen->driver_workarounds.implicit_sync && cdt->type != KOPPER_WIN32 && cdt->type != KOPPER_ANDROID) {
++   if (screen->driver_workarounds.implicit_sync && !slash_trial && cdt->type != KOPPER_WIN32 && cdt->type != KOPPER_ANDROID) {
        if (!screen->fence) {
           VkFenceCreateInfo fci = {0};
           fci.sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO;
-@@ -770,7 +833,8 @@ kopper_present(void *data, void *gdata, int thread_idx)
+@@ -754,7 +837,9 @@ kopper_present(void *data, void *gdata, int thread_idx)
+          VKSCR(DestroySemaphore)(screen->dev, cpi->sem, NULL);
+          goto out;
+       }
++      int64_t from = os_time_get_nano();
+       error = VKSCR(WaitForFences)(screen->dev, 1, &screen->fence, VK_TRUE, UINT64_MAX);
++      p_atomic_add(&slash_spent[1], os_time_get_nano() - from);
+       if (!zink_screen_handle_vkresult(screen, error)) {
+          simple_mtx_unlock(&screen->queue_lock);
+          VKSCR(DestroySemaphore)(screen->dev, cpi->sem, NULL);
+@@ -763,14 +848,17 @@ kopper_present(void *data, void *gdata, int thread_idx)
+       cpi->info.pWaitSemaphores = NULL;
+       cpi->info.waitSemaphoreCount = 0;
+    }
++   int64_t start = os_time_get_nano();
+    VkResult error2 = VKSCR(QueuePresentKHR)(screen->queue, &cpi->info);
++   p_atomic_add(&slash_spent[3], os_time_get_nano() - start);
+    zink_screen_debug_marker_end(screen, screen->frame_marker_emitted);
+    zink_screen_debug_marker_begin(screen, "frame");
+    simple_mtx_unlock(&screen->queue_lock);
     swapchain->last_present = cpi->image;
     if (cpi->indefinite_acquire)
        p_atomic_dec(&swapchain->num_acquires);
@@ -249,7 +331,7 @@ index 53a73ec..d258d83 100644
        cpi->res->obj->new_dt = true;
  
     /* it's illegal to destroy semaphores if they're in use by a cmdbuf.
-@@ -1087,7 +1151,7 @@ zink_kopper_update(struct pipe_screen *pscreen, struct pipe_resource *pres, int
+@@ -1087,7 +1175,7 @@ zink_kopper_update(struct pipe_screen *pscreen, struct pipe_resource *pres, int
     if (!res->obj->dt)
        return false;
     struct kopper_displaytarget *cdt = res->obj->dt;
@@ -307,7 +389,7 @@ index 01ead5c..d17d6cc 100644
              if (zink_resource_has_unflushed_usage(res))
                 goto overwrite;
 diff --git a/src/gallium/drivers/zink/zink_screen.c b/src/gallium/drivers/zink/zink_screen.c
-index 58f1f74..86d5dca 100644
+index 58f1f74..20bb6b4 100644
 --- a/src/gallium/drivers/zink/zink_screen.c
 +++ b/src/gallium/drivers/zink/zink_screen.c
 @@ -72,7 +72,7 @@ bool zink_tracing = false;
@@ -330,17 +412,7 @@ index 58f1f74..86d5dca 100644
  
     caps->max_vertex_streams = screen->info.tf_props.maxTransformFeedbackStreams;
  
-@@ -2773,7 +2773,8 @@ init_driver_workarounds(struct zink_screen *screen)
-    case VK_DRIVER_ID_MESA_V3DV:
-    case VK_DRIVER_ID_MESA_PANVK:
-    case VK_DRIVER_ID_MESA_NVK:
--      screen->driver_workarounds.implicit_sync = false;
-+   case VK_DRIVER_ID_MOLTENVK: /* Metal itself shows a picture only once it is drawn */
-+      screen->driver_workarounds.implicit_sync = getenv("SLASH_WAIT") != NULL;
-       break;
-    default:
-       break;
-@@ -2797,6 +2798,9 @@ init_driver_workarounds(struct zink_screen *screen)
+@@ -2797,6 +2797,9 @@ init_driver_workarounds(struct zink_screen *screen)
     /* EXT_vertex_input_dynamic_state is only used with EDS2 and above */
     if (!screen->info.have_EXT_extended_dynamic_state2)
        screen->info.have_EXT_vertex_input_dynamic_state = false;
@@ -350,7 +422,7 @@ index 58f1f74..86d5dca 100644
     if (screen->info.line_rast_feats.stippledRectangularLines &&
         screen->info.line_rast_feats.stippledBresenhamLines &&
         screen->info.line_rast_feats.stippledSmoothLines &&
-@@ -3257,7 +3261,9 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
+@@ -3257,7 +3260,9 @@ zink_internal_create_screen(const struct pipe_screen_config *config, int64_t dev
  
     u_trace_state_init();
  
@@ -622,27 +694,3 @@ index 5f2b48f..1955663 100644
     atrace_init();
  #endif /* HAVE_PERFETTO */
  
-diff --git a/src/util/u_thread.c b/src/util/u_thread.c
-index 255c5f6..bfe1991 100644
---- a/src/util/u_thread.c
-+++ b/src/util/u_thread.c
-@@ -6,6 +6,9 @@
-  */
- 
- #include "util/u_thread.h"
-+#if DETECT_OS_APPLE
-+#include <pthread/qos.h>
-+#endif
- 
- #include "macros.h"
- 
-@@ -90,6 +93,9 @@ void u_thread_setname( const char *name )
-    pthread_setname_np(pthread_self(), "%s", (void *)name);
- #elif DETECT_OS_APPLE
-    pthread_setname_np(name);
-+   /* the game waits for these two, so they belong on the fast cores as it does */
-+   if ((strstr(name, "zfq") || strstr(name, "gdrv")) && !getenv("SLASH_SLOW"))
-+      pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
- #elif DETECT_OS_HAIKU
-    rename_thread(find_thread(NULL), name);
- #else

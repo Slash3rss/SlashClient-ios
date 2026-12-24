@@ -41,18 +41,7 @@ jobs:
           cp ../native/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib .
           codesign -f -s - libslashgl.dylib libMoltenVK.dylib
           xcrun -sdk macosx clang -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
-          # where the time of a picture goes: the same library before its names were taken out
-          mkdir names && cp libMoltenVK.dylib test names/
-          xcrun vtool -set-build-version macos 14.0 27.2 -replace -output names/libslashgl.dylib ../native/gl/src/gallium/targets/slashgl/libslashgl.dylib
-          install_name_tool -id @rpath/libslashgl.dylib names/libslashgl.dylib; otool -l names/libslashgl.dylib | grep -q '@loader_path' || install_name_tool -add_rpath @loader_path names/libslashgl.dylib
-          codesign -f -s - names/libslashgl.dylib
-          for with in A=1 SLASH_WAIT=1; do
-            echo "== $with"
-            (export "$with"; cd names; ./test -4 & sleep 2; sample $! 4 -mayDie -file ../../$with.txt > /dev/null 2>&1 || true; wait)
-            grep -n -A45 'Sort by top of stack' ../$with.txt | cut -c1-170 || true
-            grep -E '^ +[0-9]+ Thread_' ../$with.txt || true
-          done
-          tar czf ../dumps.tgz -C .. A=1.txt SLASH_WAIT=1.txt
+          perl -e 'alarm shift; exec @ARGV' 60 ./test -8 2>&1 | grep -E 'SLASHGL|speed'
           ZINK_DEBUG=nir perl -e 'alarm shift; exec @ARGV' 20 ./test 0 12 2>&1 | grep -E 'decl_var shader_(in|out)|only' || true
           # after the graphics chip gives up the test would wait forever; then once more, with what Metal has to say about it
           perl -e 'alarm shift; exec @ARGV' 90 ./test 10 || {
@@ -70,7 +59,7 @@ jobs:
             tar czf ../dumps.tgz dump* nir*
             exit 1; }
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: failure()
         with:
           name: gl-dumps
           path: build/dumps.tgz
