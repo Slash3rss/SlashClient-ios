@@ -362,6 +362,98 @@ var core = (() => {
     return { ready, fine, missing: known.filter((h) => !fine.includes(h) && !ready.some((r) => r.replaces === h)), unknown: all.filter((h) => !now[h]) };
   }
 
+  // ---- whether the mods of a profile fit each other, before the game is started (modcheck.ts of the launcher for a PC)
+
+  // the game, the loader and what the launcher adds by itself; Fabric API is a few dozen mods called fabric-something
+  const BUILT_IN = /^(minecraft|java|fabricloader|fabric-loader|mixinextras|fabric|fabric-api|slashclient[-_]hud|fabric-[\w-]+-v\d+|fabric-api-base|)$/;
+
+  /** `list` (JSON): each jar's name, its own fabric.mod.json and those of the mods packed inside it. `missing` is the id of a mod to add. */
+  function modcheck(list, game) {
+    const read = (text) => { try { return JSON.parse(text); } catch { return null; } };
+    const mods = JSON.parse(list).flatMap(({ file, own, inside }) => {
+      const j = read(own);
+      if (typeof j?.id !== 'string') return [];
+      const versions = new Map();
+      for (const one of [j, ...inside.map(read)]) {
+        if (typeof one?.id !== 'string') continue;
+        for (const id of [one.id, ...(Array.isArray(one.provides) ? one.provides : [])]) if (!versions.has(id)) versions.set(id, String(one.version ?? ''));
+      }
+      const needs = (o) => Object.entries(o && typeof o === 'object' ? o : {}).map(([id, r]) => ({ id, ranges: Array.isArray(r) ? r.map(String) : typeof r === 'string' ? [r] : ['*'] }));
+      return [{ file, id: j.id, name: String(j.name ?? j.id), version: String(j.version ?? ''), versions, needs: needs(j.depends), breaks: needs(j.breaks) }];
+    });
+    const out = [], say = (text, stops, id = '') => out.push({ text, stops, missing: id });
+    for (const id of new Set(mods.map((m) => m.id))) {
+      const same = mods.filter((m) => m.id === id), files = same.map((m) => m.file).join(', ');
+      if (same.length > 1) say(t(`${same[0].name} jest dwa razy: ${files}.`, `${same[0].name} is there twice: ${files}.`), true);
+    }
+    // a mod itself comes before copies of it packed in other mods
+    const versions = new Map([...mods.flatMap((m) => [...m.versions]).reverse(), ...mods.map((m) => [m.id, m.version])]), names = new Map(mods.map((m) => [m.id, m.name]));
+    for (const m of mods) {
+      for (const n of m.needs) {
+        const wants = n.ranges.filter((r) => r && r !== '*').join(t(' lub ', ' or ')), name = names.get(n.id) ?? n.id;
+        if (n.id === 'minecraft') {
+          if (fits(game, n.ranges) === false) say(t(`${m.name} nie działa z Minecraftem ${game} (potrzebuje ${wants}).`, `${m.name} does not work with Minecraft ${game} (it needs ${wants}).`), true);
+        } else if (!BUILT_IN.test(n.id)) {
+          const have = versions.get(n.id);
+          if (have === undefined) say(t(`${m.name} potrzebuje moda „${n.id}”, którego brakuje.`, `${m.name} needs the mod “${n.id}”, which is missing.`), true, n.id);
+          else if (have && fits(have, n.ranges) === false) say(t(`${m.name} potrzebuje „${name}” w wersji ${wants}, a jest ${have}.`, `${m.name} needs “${name}” in version ${wants}, and there is ${have}.`), false);
+        }
+      }
+      for (const n of m.breaks) {
+        const have = versions.get(n.id);
+        if (BUILT_IN.test(n.id) || m.versions.has(n.id) || have === undefined) continue;
+        if (!have || fits(have, n.ranges) !== false) say(t(`${m.name} nie działa razem z „${names.get(n.id) ?? n.id}”.`, `${m.name} does not work together with “${names.get(n.id) ?? n.id}”.`), true);
+      }
+    }
+    // one line for a missing mod is enough, however many need it
+    const seen = new Set();
+    return out.filter((o) => { const k = o.missing ? `missing:${o.missing}` : o.text; return !seen.has(k) && seen.add(k); }).sort((a, b) => b.stops - a.stops);
+  }
+
+  /** "1.21.4", "0.9.2+mc1.21" and "26.1-rc1"; null for anything else. */
+  function numbers(v) {
+    const m = /^(\d+(?:\.\d+)*)(-.+)?$/.exec(v.trim().replace(/^v/, '').split('+')[0]);
+    return m && { parts: m[1].split('.').map(Number), early: !!m[2] };
+  }
+  function order(a, b) {
+    for (let i = 0; i < Math.max(a.parts.length, b.parts.length); i++) { const d = (a.parts[i] ?? 0) - (b.parts[i] ?? 0); if (d) return d; }
+    return b.early - a.early;
+  }
+
+  /** Whether a version is in one of `ranges`; null when that cannot be told, and then nobody is warned. */
+  function fits(version, ranges) {
+    const all = ranges.map((r) => inRange(version, r));
+    return all.includes(true) ? true : !all.length || all.includes(null) ? null : false;
+  }
+
+  /** ">=1.21 <1.22", "~1.21.1", "1.21.x" or "*". */
+  function inRange(version, range) {
+    const have = numbers(version);
+    let unsure = false;
+    for (const one of range.trim().split(/\s+/).filter((r) => r && !/^[*xX]$/.test(r))) {
+      const [, op, rest] = /^(>=|<=|>|<|=|~|\^)?(.*)$/.exec(one);
+      // "1.21.2-" also takes what came before the finished 1.21.2
+      const before = rest.endsWith('-'), target = before ? rest.slice(0, -1) : rest, open = /^(.*?)\.[xX*](\..*)?$/.exec(target), to = numbers(open?.[1] ?? target);
+      if (!have || !to) { unsure = true; continue; }
+      const c = order(have, to), same = have.parts.join('.') === to.parts.join('.'), below = (...parts) => order(have, { parts, early: false }) < 0;
+      const ok = open ? to.parts.every((n, i) => (have.parts[i] ?? 0) === n)
+        : op === '>=' ? c >= 0 || before && same : op === '<=' ? c <= 0 : op === '>' ? c > 0 : op === '<' ? c < 0 && !(before && same)
+        : op === '~' ? c >= 0 && below(to.parts[0], (to.parts[1] ?? 0) + 1) : op === '^' ? c >= 0 && below(to.parts[0] + 1) : c === 0;
+      if (!ok) return false;
+    }
+    return unsure ? null : true;
+  }
+
+  /** The Modrinth project of the mod called `id` that has a version for this game; empty when there is none. */
+  async function projectOf(id, version) {
+    const alias = { cloth_config: 'cloth-config', architectury: 'architectury-api' }[id];
+    for (const name of new Set([alias, id, id.replace(/_/g, '-')])) {
+      if (!name || !/^[\w-]+$/.test(name)) continue;
+      try { const all = await builds(name, 'mods', version); if (all.length) return all[0].project_id; } catch { /* the next name */ }
+    }
+    return '';
+  }
+
   /** What a modpack (its modrinth.index.json) wants: the version of the game and the files to download. */
   function pack(text) {
     const notOne = () => new Problem(t('To nie jest paczka modów z Modrinth (.mrpack).', 'This is not a modpack from Modrinth (.mrpack).'));
@@ -444,7 +536,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

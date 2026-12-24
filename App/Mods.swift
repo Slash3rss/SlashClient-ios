@@ -198,6 +198,37 @@ enum Mods {
         try remember(p, known)
     }
 
+    // ---- whether they fit each other
+
+    struct Trouble: Decodable, Identifiable { let text, missing: String; let stops: Bool; var id: String { text } }
+    private struct Jar: Encodable { let file, own: String; let inside: [String] }
+
+    /// What would stop the game, or could, before it is started. A mod can carry others inside.
+    static func check(_ p: Profile) async throws -> [Trouble] {
+        let files = FileManager.default
+        let jars: [Jar] = list(p, .mods).filter(\.on).compactMap { m in
+            guard let zip = Zip(m.file), let own = zip.read("fabric.mod.json") else { return nil }
+            let inside: [String] = zip.names.filter { $0.hasPrefix("META-INF/jars/") && $0.hasSuffix(".jar") }.compactMap { name in
+                let part = files.temporaryDirectory.appending(path: UUID().uuidString)
+                defer { try? files.removeItem(at: part) }
+                try? zip.extract(name, to: part)
+                return Zip(part)?.read("fabric.mod.json").map { String(decoding: $0, as: UTF8.self) }
+            }
+            return Jar(file: m.id, own: String(decoding: own, as: UTF8.self), inside: inside)
+        }
+        return try await Core.shared.call("modcheck", String(decoding: JSONEncoder().encode(jars), as: UTF8.self), p.version)
+    }
+
+    /// Adds the missing ones that Modrinth has; gives those it does not.
+    static func addMissing(_ p: Profile, _ ids: [String]) async throws -> [String] {
+        var left: [String] = []
+        for id in ids {
+            let project: String = try await Core.shared.call("projectOf", id, p.version)
+            if project.isEmpty { left.append(id) } else { try await install(p, .mods, project) }
+        }
+        return left
+    }
+
     /// The mods that make the game faster, as on a PC: Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast; and Mod Menu.
     private static let faster = ["AANobbMI", "gvQqBUqZ", "uXXizFIs", "NNAgCjsB", "5ZwdcRci", "mOgUt4GM"]
     static func missingFaster(_ p: Profile) -> [String] { let here = projects(p); return faster.filter { !here.contains($0) } }

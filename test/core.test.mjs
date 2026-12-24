@@ -88,6 +88,19 @@ test('move: which mods get a file for another version', async () => {
   assert.deepEqual([m.fine, m.missing, m.unknown], [['b'], ['d'], ['e']]);
 });
 
+test('modcheck: missing, double and unfit mods, and silence where nothing is wrong', async () => {
+  const run = load(() => ({}));
+  const jar = (file, own, inside = []) => ({ file, own: JSON.stringify(own), inside: inside.map((i) => JSON.stringify(i)) });
+  const check = (...mods) => run('modcheck', JSON.stringify(mods), '26.3');
+  const sodium = jar('sodium.jar', { id: 'sodium', name: 'Sodium', version: '0.9.4+mc26.3', depends: { minecraft: ['>=26.3 <26.4'], 'fabric-rendering-v1': '*', fabricloader: '>=0.20' } }, [{ id: 'packed', version: '1.2' }]);
+  assert.deepEqual(await check(sodium, jar('a.jar', { id: 'a', version: '1', depends: { packed: '~1.2', sodium: '0.9.x' } })), []);
+  const bad = await check(sodium, jar('b.jar', { id: 'b', name: 'B', version: '1', depends: { minecraft: '~1.21.1', lib: '*', sodium: '>=1.0' }, breaks: { sodium: '<1' } }), jar('c.jar', { id: 'c', version: '1', depends: { lib: '*' } }), jar('c2.jar', { id: 'c', version: '2' }));
+  assert.deepEqual(bad.map((o) => o.missing).filter(Boolean), ['lib']);
+  assert.deepEqual(bad.map((o) => o.stops), [true, true, true, true, false]);
+  for (const words of ['dwa razy: c.jar, c2.jar', 'Minecraftem 26.3', 'razem z „Sodium”', 'w wersji >=1.0']) assert.ok(bad.some((o) => o.text.includes(words)), words);
+  assert.deepEqual(await run('modcheck', JSON.stringify([{ file: 'x.jar', own: '{ "id": broken', inside: [] }]), '26.3'), []);
+});
+
 test('hud: modules leave the camera, what the player moved stays, a broken file is left to the mod', async () => {
   const run = load(internet());
   const first = JSON.parse(await run('hud', '', '38')).modules;

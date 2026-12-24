@@ -169,6 +169,8 @@ struct ModsPage: View {
     @State private var worlds: [URL] = []
     @State private var picked: URL?
     @State private var choosing: Found?
+    // nil until the player asks, and again after a change of the mods
+    @State private var troubles: [Mods.Trouble]?
 
     private var profile: Profile { app.profile }
     private var world: URL? { worlds.first { $0 == picked } ?? worlds.first }
@@ -204,6 +206,7 @@ struct ModsPage: View {
             if own && kind != .modpacks { if place != nil { installed } } else { search }
         }
         .onAppear { worlds = Worlds.list(profile); reload() }
+        .onChange(of: list) { troubles = nil }
         .onChange(of: kind) { fresh = nil; found = nil; reload() }
         // the kind too: another one is another search
         .task(id: text + kind.rawValue) {
@@ -245,6 +248,7 @@ struct ModsPage: View {
             }
             .disabled(busy)
         }
+        if kind == .mods, !list.isEmpty { check }
         if kind == .mods, !Mods.missingFaster(profile).isEmpty {
             Item(sign: Sign.fps, title: t("Dodaj mody wydajności", "Add mods that make it faster"), note: t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
                 work {
@@ -255,6 +259,32 @@ struct ModsPage: View {
             .disabled(busy)
         }
         fromFile(t("Dodaj z pliku", "Add from a file"))
+    }
+
+    /// Whether the mods fit each other, with a tap that adds those missing.
+    @ViewBuilder private var check: some View {
+        if let trouble = troubles {
+            let missing = trouble.map(\.missing).filter { !$0.isEmpty }
+            Card {
+                Heading(sign: trouble.isEmpty ? Sign.done : Sign.search, title: trouble.isEmpty ? t("Mody do siebie pasują", "The mods fit each other") : t("Z tym gra może nie ruszyć", "The game may not start with these"))
+                ForEach(trouble) { Note("• " + $0.text, $0.stops ? .bad : .ink) }
+                if !missing.isEmpty {
+                    Primary(t("Dodaj brakujące (\(missing.count))", "Add the missing ones (\(missing.count))")) {
+                        work {
+                            let left = try await Mods.addMissing(profile, missing)
+                            troubles = try await Mods.check(profile)
+                            if !left.isEmpty { throw Problem(t("Na Modrinth nie ma ich dla tej wersji gry: ", "Modrinth does not have these for this version of the game: ") + left.joined(separator: ", ") + ".") }
+                        }
+                    }
+                }
+            }
+            .disabled(busy)
+        } else {
+            Item(sign: Sign.search, title: t("Sprawdź, czy mody do siebie pasują", "Check whether the mods fit each other"), note: t("Brakujące, podwójne i dla innej wersji gry", "Missing ones, doubles and those for another version of the game")) {
+                work { troubles = try await Mods.check(profile) }
+            }
+            .disabled(busy)
+        }
     }
 
     private func fromFile(_ title: String) -> some View {
