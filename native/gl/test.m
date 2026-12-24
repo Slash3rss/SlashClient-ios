@@ -64,6 +64,7 @@ static void pixel(int x, int y, unsigned char* p) { ReadPixels(x, y, 1, 1, GL_RG
 #define LOAD(n) n = slashgl_proc("gl" #n); if (!n) CHECK(0, "gl" #n);
 
 // ---- how the games from before 1.17 draw: no shaders of their own, squares given corner by corner or from the game's memory
+static int only;
 static int old(CAMetalLayer* window) {
     static void (*Begin)(GLenum), (*End)(void), (*Vertex3f)(float, float, float), (*TexCoord2f)(float, float), (*Color4f)(float, float, float, float);
     static void (*MatrixMode)(GLenum), (*LoadIdentity)(void), (*Ortho)(double, double, double, double, double, double), (*Translatef)(float, float, float);
@@ -84,6 +85,26 @@ static int old(CAMetalLayer* window) {
     GenTextures(2, tex); BindTexture(GL_TEXTURE_2D, tex[0]);
     TexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture);
     TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); TexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    if (only) {  // one small piece at a time, to see which one the graphics chip gives up on
+        static const char* names[] = {"", "clear", "triangles", "triangles, color array", "triangles, one color", "squares, one color", "textured triangles", "textured squares", "textured squares, alpha test", "squares, color array"};
+        float at[] = {0, 360, 320, 360, 320, 0, 0, 360, 320, 0, 0, 0}, four[] = {0, 360, 320, 360, 320, 0, 0, 0};
+        float uv[] = {0, 1, 1, 1, 1, 0, 0, 1, 1, 0, 0, 0}, uv4[] = {0, 1, 1, 1, 1, 0, 0, 0};
+        unsigned char color[24];
+        for (int i = 0; i < 24; i++) color[i] = i % 4 == 1 ? 128 : i % 4 == 2 ? 0 : 255;
+        int quads = only == 5 || only >= 7, textured = only >= 6 && only <= 8;
+        Viewport(0, 0, 640, 360); Disable(GL_DEPTH_TEST);
+        ClearColor(0, 0, 1, 1); Clear(GL_COLOR_BUFFER_BIT);
+        MatrixMode(0x1701); LoadIdentity(); Ortho(0, 640, 360, 0, -1, 1); MatrixMode(0x1700); LoadIdentity();
+        if (only >= 4 && only != 9) Color4f(1, .5f, 0, 1);
+        if (textured) { Enable(GL_TEXTURE_2D); TexCoordPointer(2, GL_FLOAT, 0, quads ? uv4 : uv); EnableClientState(0x8078); }
+        if (only == 8) { Enable(0x0BC0); AlphaFunc(GL_GREATER, .1f); }
+        if (only == 3 || only == 9) { ColorPointer(4, GL_UNSIGNED_BYTE, 0, color); EnableClientState(0x8076); }
+        VertexPointer(2, GL_FLOAT, 0, quads ? four : at); EnableClientState(0x8074);
+        if (only > 1) DrawArrays(quads ? 7 : GL_TRIANGLES, 0, quads ? 4 : 6);
+        pixel(100, 100, a); pixel(500, 100, b);
+        CHECK(SAME(b, 0, 0, 255) && (only == 1 ? SAME(a, 0, 0, 255) : only == 2 ? SAME(a, 255, 255, 255) : SAME(a, 255, 128, 0)), "only %s: %d %d %d, %d %d %d", names[only], a[0], a[1], a[2], b[0], b[1], b[2]);
+        fflush(stdout); _exit(bad);
+    }
     // 0: to the window, as before 1.3; 1: to a picture of the game's own
     for (int way = 0; way < 2; way++) {
         if (way) {
@@ -142,6 +163,7 @@ int main(int argc, char** argv) {
     window.bounds = CGRectMake(0, 0, 640, 360);
     other.bounds = CGRectMake(0, 0, 320, 200);
 
+    only = argc > 2 ? atoi(argv[2]) : 0;
     if (pictures == 0) { old(window); printf(bad ? "%d FAILED\n" : "ALL GOOD\n", bad); return bad != 0; }
     CHECK(!slashgl_create(window, 9, 9, 1, NULL), "OpenGL 9.9 is refused: %s", slashgl_error());
     void* c = slashgl_create(window, 3, 2, 1, NULL);

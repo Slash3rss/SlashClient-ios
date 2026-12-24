@@ -43,6 +43,12 @@ jobs:
           xcrun -sdk macosx clang -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
           # after the graphics chip gives up the test would wait forever; then once more, with what Metal has to say about it
           perl -e 'alarm shift; exec @ARGV' 90 ./test 10 || {
-            MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 perl -e 'alarm shift; exec @ARGV' 60 ./test 0 || true
+            first=
+            for i in 1 2 3 4 5 6 7 8 9; do
+              perl -e 'alarm shift; exec @ARGV' 12 ./test 0 $i > one.log 2>&1 && ok=1 || ok=; grep -E "only|HANG|Hang|error" one.log | cut -c1-300 || true
+              [ -z "$ok" ] && [ -z "$first" ] && first=$i
+            done
+            echo "== the first that fails: ${first:-none}"
+            [ -n "$first" ] && MTL_DEBUG_LAYER=1 MVK_CONFIG_DEBUG=1 perl -e 'alarm shift; exec @ARGV' 20 ./test 0 $first 2>&1 | cut -c1-300 | tail -500 || true
             exit 1; }
       # not in the simulator: its Metal has neither a base vertex nor textures over buffers, which every phone has
