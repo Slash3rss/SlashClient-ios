@@ -43,8 +43,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.21.0"
-        CFBundleVersion: "25"
+        CFBundleShortVersionString: "0.21.1"
+        CFBundleVersion: "26"
         # the helper looks for the phone's own service (StikJIT's guide)
         NSLocalNetworkUsageDescription: The app looks for the service on this phone that turns JIT on.
         # "Save Image" in iOS's own sheet, for screenshots from the game
@@ -81,8 +81,8 @@ targets:
       path: build/Helper-Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.21.0"
-        CFBundleVersion: "25"
+        CFBundleShortVersionString: "0.21.1"
+        CFBundleVersion: "26"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.services
           NSExtensionPrincipalClass: Helper
@@ -103,3 +103,6 @@ schemes:
         SlashClient: all
     test:
       targets: [AppTests]
+      # the launcher under the tests: without its moving sky, which takes much of GitHub's computer
+      commandLineArguments:
+        "-calm YES": true

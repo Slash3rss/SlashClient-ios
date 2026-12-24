@@ -16,6 +16,12 @@ struct Storage: Sendable {
         }
     }
 
+    /// Free space; nil when iOS does not say, and then a download simply tries.
+    static func room() -> Int64? {
+        let v = try? URL.documentsDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        return [v?.volumeAvailableCapacityForImportantUsage, v?.volumeAvailableCapacity.map(Int64.init)].compactMap { $0 }.max().flatMap { $0 > 0 ? $0 : nil }
+    }
+
     static func look() async -> Storage {
         var s = Storage()
         // removed profiles too: their worlds are still here
@@ -27,7 +33,7 @@ struct Storage: Sendable {
         s.copies = every("backups")
         s.pictures = every("screenshots", "clips")
         s.other = max(0, size(Profiles.root) - s.worlds - s.mods - s.copies - s.pictures)
-        s.free = (try? Install.shared.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage) ?? 0
+        s.free = room() ?? 0
         if let keep = await needed(profiles) {
             for (file, size) in unneeded(keep) {
                 s.unused.append(file)

@@ -37,7 +37,7 @@ struct Wizard: View {
                 PairingCard()
                 Card {
                     Heading(sign: Sign.phone, title: t("VPN na telefonie", "The VPN on the phone"))
-                    Note(t("Zainstaluj LocalDevVPN z App Store i włącz go przed dotknięciem GRAJ. Łączy telefon sam ze sobą i nie wysyła niczego do internetu.", "Install LocalDevVPN from the App Store and turn it on before you tap PLAY. It connects the phone to itself and sends nothing to the internet."))
+                    Note(t("Zainstaluj LocalDevVPN z App Store, a jeśli go tam nie ma, Clash Mi. Włącz VPN przed dotknięciem GRAJ.", "Install LocalDevVPN from the App Store or, if it is not there, Clash Mi. Turn the VPN on before you tap PLAY."))
                 }
             case 3:
                 Item(sign: Sign.controls, title: t("Sterowanie", "Controls"), note: t("Położenie, wygląd i działanie przycisków w grze", "Where the buttons in the game are, how they look and what they do")) { ButtonEditor.open() }

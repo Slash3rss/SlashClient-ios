@@ -36,9 +36,10 @@ final class AppTests: XCTestCase {
     }
 
     func testInstallsTheGameWithOurMod() async throws {
+        XCTAssertNotNil(Storage.room())
         let install = Install(profile: Profiles.first("26.3"))
         var last = 0.0
-        try await install.run { last = $0 }
+        do { try await install.run { last = $0 } } catch { return XCTFail("\(String(reflecting: error)) at \(last), free: \(Storage.room() ?? -1)") }
         XCTAssertEqual(last, 1, accuracy: 0.001)
         XCTAssertTrue(install.ready)
         XCTAssertTrue(FileManager.default.fileExists(atPath: install.dir.appending(path: "mods/slashclient-hud.jar").path))

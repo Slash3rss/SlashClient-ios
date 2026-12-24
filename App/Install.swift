@@ -39,8 +39,7 @@ struct Install {
         let todo = missing(files)
         let total = files.reduce(0) { $0 + ($1.size ?? 0) }, left = todo.reduce(0) { $0 + ($1.size ?? 0) }
         let need = left + 300 << 20
-        let free = try Self.shared.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
-        guard left == 0 || free > need else {
+        if left > 0, let free = Storage.room(), free <= need {
             throw Problem(t("Za mało miejsca: potrzeba \(need >> 20) MB, a wolne jest \(free >> 20) MB.", "Not enough space: \(need >> 20) MB needed, \(free >> 20) MB free."))
         }
         var done = total - left

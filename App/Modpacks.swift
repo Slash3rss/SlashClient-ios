@@ -18,8 +18,7 @@ enum Modpacks {
         let pack: Pack = try await Core.shared.call("pack", String(decoding: index, as: UTF8.self))
         try files.createDirectory(at: stage, withIntermediateDirectories: true)
         let total = pack.files.reduce(0) { $0 + $1.size }, need = total + zip.names.reduce(100 << 20) { $0 + Int64(zip.size($1)) }
-        let room = try stage.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
-        guard room > need else { throw Problem(t("Za mało miejsca: potrzeba \(need >> 20) MB, a wolne jest \(room >> 20) MB.", "Not enough space: \(need >> 20) MB needed, \(room >> 20) MB free.")) }
+        if let room = Storage.room(), room <= need { throw Problem(t("Za mało miejsca: potrzeba \(need >> 20) MB, a wolne jest \(room >> 20) MB.", "Not enough space: \(need >> 20) MB needed, \(room >> 20) MB free.")) }
 
         var done: Int64 = 0
         try await withThrowingTaskGroup(of: Int64.self) { group in

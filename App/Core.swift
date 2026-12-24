@@ -63,7 +63,7 @@ final class Core {
             let fail: @convention(block) (String) -> Void = { waiting.resume(throwing: Problem($0)) }
             core.invokeMethod("run", withArguments: [name, args, unsafeBitCast(ok, to: AnyObject.self), unsafeBitCast(fail, to: AnyObject.self)])
         }
-        return try JSONDecoder().decode(T.self, from: Data(json.utf8))
+        do { return try JSONDecoder().decode(T.self, from: Data(json.utf8)) } catch { throw Problem("\(name): \(error) \(json.prefix(200))") }
     }
 
     private struct Request: Decodable { let url: String; let method: String?; let headers: [String: String]?; let body: String? }

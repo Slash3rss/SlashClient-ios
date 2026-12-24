@@ -104,8 +104,8 @@ enum Worlds {
         defer { try? files.removeItem(at: part) }
         try files.createDirectory(at: part, withIntermediateDirectories: true)
         let wantedFiles = zip.names.filter { $0.hasPrefix(inside) && !$0.hasSuffix("/") && !$0.hasSuffix("session.lock") }
-        let need = wantedFiles.reduce(100 << 20) { $0 + zip.size($1) }, room = try part.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
-        guard Int64(need) < room else { throw Problem(t("Za mało miejsca: potrzeba \(need >> 20) MB, a wolne jest \(room >> 20) MB.", "Not enough space: \(need >> 20) MB needed, \(room >> 20) MB free.")) }
+        let need = wantedFiles.reduce(100 << 20) { $0 + zip.size($1) }
+        if let room = Storage.room(), room <= Int64(need) { throw Problem(t("Za mało miejsca: potrzeba \(need >> 20) MB, a wolne jest \(room >> 20) MB.", "Not enough space: \(need >> 20) MB needed, \(room >> 20) MB free.")) }
         for file in wantedFiles {
             let path = String(file.dropFirst(inside.count))
             // a file must not land outside the world
