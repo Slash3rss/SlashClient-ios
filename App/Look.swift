@@ -6,10 +6,18 @@ extension Color {
         self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: alpha)
     }
 
-    static let back = Color(hex: 0x0A0D14), panel = Color(hex: 0x111622)
-    static let ink = Color(hex: 0xF3F4F6), muted = Color(hex: 0x9CA3AF), faint = Color(hex: 0x808896)
-    static let bad = Color(hex: 0xFCA5A5), good = Color(hex: 0x4ADE80), gold = Color(hex: 0xFACC15)
-    static let glass = Color.white.opacity(0.03), glassEdge = Color.white.opacity(0.07), well = Color.black.opacity(0.2)
+    static var back: Color { Dress.shared.paper.back }
+    static var panel: Color { Dress.shared.paper.panel }
+    static var ink: Color { Dress.shared.paper.ink }
+    static var muted: Color { Dress.shared.paper.muted }
+    static var faint: Color { Dress.shared.paper.faint }
+    static var bad: Color { Dress.shared.paper.bad }
+    static var good: Color { Dress.shared.paper.good }
+    static var gold: Color { Dress.shared.paper.gold }
+    static var glass: Color { Dress.shared.paper.glass }
+    static var glassEdge: Color { Dress.shared.paper.edge }
+    static var well: Color { Dress.shared.paper.well }
+    static var shine: Color { Dress.shared.paper.shine }
 }
 
 extension Font {
@@ -40,10 +48,11 @@ struct Icon: View {
     var body: some View { Text(sign).font(.custom([Sign.microsoft, Sign.discord].contains(sign) ? "FontAwesome7Brands-Regular" : "FontAwesome7Free-Solid", size: size)).foregroundStyle(color).accessibilityHidden(true) }
 }
 
-/// Colours of the time of year; the days are the same as on a PC and on Android.
+/// The colours in use: of a theme (Themes) or of the time of year; those days are the same as on a PC and on Android.
 struct Season {
     let logo: String, accent: Color, light: Color, dark: Color, button: [Color], brand: [Color], orbs: [Color], stars: Color
     var snow = false
+    var paper = Paper.dark
 
     static let usual = Season(
         logo: "logo", accent: Color(hex: 0x3B82F6), light: Color(hex: 0x60A5FA), dark: Color(hex: 0x1D4ED8), button: [Color(hex: 0x1E6FF5), Color(hex: 0x1D4ED8)],
@@ -61,14 +70,14 @@ struct Season {
         logo: "logo_newyear", accent: Color(hex: 0xEAB308), light: Color(hex: 0xFDE047), dark: Color(hex: 0xA16207), button: [Color(hex: 0xA16207), Color(hex: 0x854D0E)],
         brand: [Color(hex: 0xFEF9C3), Color(hex: 0xFACC15), Color(hex: 0xCA8A04)], orbs: [Color(hex: 0x1E3A8A, 0.5), Color(hex: 0xEAB308, 0.16), Color(hex: 0x6D28D9, 0.22)], stars: Color(hex: 0xFEF08A))
 
-    static func of(_ date: Date) -> Season {
+    static func of(_ date: Date) -> Season? {
         let day = Calendar(identifier: .gregorian).dateComponents([.month, .day], from: date)
         switch day.month! * 100 + day.day! {
         case 1025...1102: return halloween
         case 1108...1112: return independence
         case 1206...1226: return christmas
         case 1230...1231, 101...102: return newYear
-        default: return usual
+        default: return nil
         }
     }
 }
@@ -169,10 +178,10 @@ struct Brand: View {
 
 struct Title: View {
     let text: String
-    var size = 26.0
+    var size = 28.0
     var body: some View {
         Text(text).font(.outfit(size, bold: true))
-            .foregroundStyle(LinearGradient(stops: [.init(color: .white, location: 0.3), .init(color: .muted, location: 1)], startPoint: .leading, endPoint: .trailing))
+            .foregroundStyle(LinearGradient(stops: [.init(color: Dress.shared.paper.light ? .ink : .white, location: 0.3), .init(color: .muted, location: 1)], startPoint: .leading, endPoint: .trailing))
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -187,7 +196,7 @@ struct Note: View {
 struct Card<Content: View>: View {
     var edge = Color.glassEdge
     @ViewBuilder let content: Content
-    var body: some View { VStack(alignment: .leading, spacing: 12) { content }.frame(maxWidth: .infinity, alignment: .leading).padding(16).glass(edge: edge) }
+    var body: some View { VStack(alignment: .leading, spacing: 12) { content }.frame(maxWidth: .infinity, alignment: .leading).padding(18).glass(edge: edge) }
 }
 
 struct Heading: View {
@@ -195,8 +204,8 @@ struct Heading: View {
     let sign: String, title: String
     var body: some View {
         HStack(spacing: 12) {
-            Icon(sign: sign, color: app.look.light, size: 16)
-            Text(title).font(.outfit(16, bold: true)).accessibilityAddTraits(.isHeader)
+            Icon(sign: sign, color: app.look.light, size: 17)
+            Text(title).font(.outfit(17, bold: true)).accessibilityAddTraits(.isHeader)
         }
     }
 }
@@ -208,16 +217,16 @@ struct Item: View {
     let action: () -> Void
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                Icon(sign: sign, color: app.look.light, size: 17).frame(width: 24)
+            HStack(spacing: 16) {
+                Icon(sign: sign, color: app.look.light, size: 18).frame(width: 22)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.outfit(15, bold: true))
+                    Text(title).font(.outfit(16, bold: true))
                     if !note.isEmpty { Text(note).font(.outfit(13)).foregroundStyle(Color.muted) }
                 }
                 .multilineTextAlignment(.leading)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 16).padding(.vertical, 12).glass()
+            .padding(.horizontal, 18).padding(.vertical, 14).glass()
         }
         .buttonStyle(Pressed())
     }
@@ -235,14 +244,14 @@ struct Tile: View {
     let action: () -> Void
     var body: some View {
         let look = app.look
-        let fill = on ? [look.accent.opacity(0.18), look.dark.opacity(0.06)] : [Color.white.opacity(0.02)]
+        let fill = on ? [look.accent.opacity(0.18), look.dark.opacity(0.06)] : [Color.shine.opacity(0.02)]
         Button(action: action) {
-            HStack(spacing: 10) {
-                Icon(sign: sign, color: on ? look.light : .faint).frame(width: 22)
-                Text(title).font(.outfit(15, bold: true)).foregroundStyle(on ? Color.ink : Color.muted).lineLimit(1).minimumScaleFactor(0.6)
+            HStack(spacing: 12) {
+                Icon(sign: sign, color: on ? look.light : .faint, size: 16).frame(width: 22)
+                Text(title).font(.outfit(16, bold: true)).foregroundStyle(on ? Color.ink : Color.muted).lineLimit(1).minimumScaleFactor(0.6)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12).frame(minHeight: 46)
+            .padding(.horizontal, 14).frame(minHeight: 48)
             .background(LinearGradient(colors: fill, startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(on ? look.accent.opacity(0.35) : Color.glassEdge)).contentShape(.rect)
         }
@@ -258,7 +267,7 @@ struct Primary: View {
     init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
     var body: some View {
         Button(action: action) {
-            Text(title).font(.outfit(17, bold: true)).tracking(1).foregroundStyle(.white).multilineTextAlignment(.center).padding(.horizontal, 20).frame(maxWidth: .infinity, minHeight: 52)
+            Text(title).font(.outfit(17, bold: true)).tracking(1).foregroundStyle(.white).multilineTextAlignment(.center).padding(.horizontal, 24).frame(maxWidth: .infinity, minHeight: 54)
                 .background(LinearGradient(colors: app.look.button, startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 10))
         }
         .buttonStyle(Pressed())
@@ -326,8 +335,8 @@ struct Chips<Value: Hashable>: View {
                         if let sign = signs[value] { Icon(sign: sign, color: on ? .ink : .muted, size: 14) }
                         Text(label).font(.outfit(14, bold: true)).foregroundStyle(on ? Color.ink : Color.muted)
                     }
-                    .padding(.horizontal, 14).frame(minHeight: 44)
-                    .glass(22, fill: on ? app.look.accent.opacity(0.25) : .glass, edge: on ? app.look.accent.opacity(0.6) : .glassEdge)
+                    .padding(.horizontal, 16).frame(minHeight: 44)
+                    .glass(24, fill: on ? app.look.accent.opacity(0.25) : .glass, edge: on ? app.look.accent.opacity(0.6) : .glassEdge)
                 }
                 .buttonStyle(Pressed()).accessibilityAddTraits(on ? .isSelected : [])
             }
@@ -347,7 +356,7 @@ struct Field: View {
     @Binding var text: String
     var body: some View {
         TextField("", text: $text, prompt: Text(name).foregroundStyle(Color.faint)).accessibilityLabel(name)
-            .autocorrectionDisabled().padding(.horizontal, 14).frame(minHeight: 46).glass(10, fill: .well)
+            .autocorrectionDisabled().padding(.horizontal, 14).frame(minHeight: 48).glass(10, fill: .well)
     }
 }
 
@@ -366,19 +375,18 @@ struct Pick<Picture: View, Options: View>: View {
                     Spacer(minLength: 0)
                     Icon(sign: Sign.down, size: 11)
                 }
-                .padding(.horizontal, 12).frame(minHeight: 46).glass(10, fill: .well)
+                .padding(.horizontal, 12).frame(minHeight: 48).glass(10, fill: .well)
             }
             .accessibilityLabel("\(label): \(value)")
         }
     }
 }
 
-struct Page<Content: View>: View {
+/// A page's title, which leads back, and the pages next to it.
+struct PageHead: View {
     @Environment(Launcher.self) private var app
     let title: String
-    /// Where back leads when it is not the menu.
     var back: (() -> Void)?
-    @ViewBuilder let content: Content
     private var together: [(Launcher.Screen, String)]? {
         switch app.screen {
         case .profiles, .worlds, .gallery, .stats: [(.profiles, t("Profile", "Profiles")), (.worlds, t("Światy", "Worlds")), (.gallery, t("Galeria", "Gallery")), (.stats, t("Statystyki", "Statistics"))]
@@ -388,19 +396,29 @@ struct Page<Content: View>: View {
         }
     }
     var body: some View {
+        Button { if let back { back() } else { app.back() } } label: {
+            HStack(spacing: 14) {
+                Icon(sign: Sign.back, color: .muted, size: 18)
+                Title(text: title)
+                Spacer(minLength: 0)
+            }
+            .frame(minHeight: 44).contentShape(.rect)
+        }
+        .buttonStyle(Pressed()).accessibilityLabel(title).accessibilityHint(t("Wróć", "Back"))
+        // what a PC shows inside one tab stays together here too
+        if let together { Chips(options: together, chosen: app.screen) { app.screen = $0 } }
+    }
+}
+
+struct Page<Content: View>: View {
+    let title: String
+    /// Where back leads when it is not the menu.
+    var back: (() -> Void)?
+    @ViewBuilder let content: Content
+    var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Button { if let back { back() } else { app.back() } } label: {
-                    HStack(spacing: 14) {
-                        Icon(sign: Sign.back, color: .muted, size: 17)
-                        Title(text: title)
-                        Spacer(minLength: 0)
-                    }
-                    .frame(minHeight: 44).contentShape(.rect)
-                }
-                .buttonStyle(Pressed()).accessibilityLabel(title).accessibilityHint(t("Wróć", "Back"))
-                // what a PC shows inside one tab stays together here too
-                if let together { Chips(options: together, chosen: app.screen) { app.screen = $0 } }
+                PageHead(title: title, back: back)
                 content
             }
             .frame(maxWidth: 720).padding(16).padding(.top, 8).frame(maxWidth: .infinity)

@@ -201,11 +201,23 @@ struct FriendsPage: View {
     @State private var grouping = false
     @State private var groupName = ""
     @State private var picked: Set<String> = []
+    @State private var barred: Person?
+    @State private var clan: Json?
+    @State private var invites: Json?
 
     var body: some View {
         let social = Social.shared
         Page(title: t("Znajomi", "Friends")) { if social.signedIn { list(social) } else { SignInCard() } }
             .modifier(NewDevice())
+            .task(id: "\(social.me?.id ?? "") \(social.clanNews)") {
+                guard social.me != nil else { return }
+                clan = try? await social.call("GET", "/v1/clans/mine")
+                invites = try? await social.call("GET", "/v1/referrals")
+            }
+            .alert(t("Zablokować: \(barred?.name ?? "")?", "Block \(barred?.name ?? "")?"), isPresented: Binding($barred), presenting: barred) { p in
+                Button(t("Zablokuj", "Block"), role: .destructive) { app.talk { try await social.blockInvite(p) } }
+                Button(t("Anuluj", "Cancel"), role: .cancel) {}
+            } message: { _ in Text(t("Ta osoba nie wyśle Ci już zaproszenia ani wiadomości. Odblokujesz ją na dole tej strony.", "This person will not be able to invite or message you. You can unblock them at the bottom of this page.")) }
     }
 
     @ViewBuilder private func list(_ social: Social) -> some View {
@@ -233,15 +245,13 @@ struct FriendsPage: View {
                 ForEach(social.incoming) { p in
                     Row(person: p, line: "@\(p.handle)") {
                         Tool(sign: Sign.done, name: t("Przyjmij: \(p.name)", "Accept: \(p.name)"), color: app.look.light) { app.talk { try await social.accept(p) } }
-                        Menu {
-                            Button(t("Odrzuć", "Decline")) { app.talk { try await social.decline(p) } }
-                            if social.blocked != nil { Button(t("Zablokuj", "Block"), role: .destructive) { app.talk { try await social.blockInvite(p) } } }
-                        } label: { Icon(sign: Sign.more, color: .muted).frame(width: 44, height: 44).contentShape(.rect) }
-                        .accessibilityLabel(t("Więcej: \(p.name)", "More: \(p.name)"))
+                        Tool(sign: Sign.close, name: t("Odrzuć: \(p.name)", "Decline: \(p.name)")) { app.talk { try await social.decline(p) } }
+                        if social.blocked != nil { Tool(sign: Sign.block, name: t("Zablokuj: \(p.name)", "Block: \(p.name)")) { barred = p } }
                     }
                 }
             }
         }
+        if query.isEmpty { Suggestions() }
         let typed = query.trimmingCharacters(in: .whitespaces), nick = String((typed.hasPrefix("@") ? String(typed.dropFirst()) : typed).prefix(32))
         Field(name: t("Szukaj albo wpisz nick, żeby zaprosić", "Search, or type a nick to invite"), text: $query).textInputAutocapitalization(.never)
         if !nick.isEmpty, !social.friends.contains(where: { $0.person.handle.caseInsensitiveCompare(nick) == .orderedSame }) {
@@ -261,13 +271,20 @@ struct FriendsPage: View {
                 Row(person: f.person, line: social.typing.contains(f.id) ? t("pisze…", "typing…") : f.line, dot: f.dot, unread: f.unread, rank: f.rank, clan: f.clan, open: { app.openChat(f.id, false) }) { FriendMenu(friend: f) }
             }
         }
+        if nick.isEmpty, !social.friends.isEmpty { PartyCard() }
         groups(social, nick)
         if nick.isEmpty {
-            Item(sign: Signs.of("shield-halved"), title: t("Klan", "Clan"), note: t("Tag przy nicku i wspólny czat", "A tag by the nick and a shared chat")) { app.screen = .clan }
-            Item(sign: Sign.group, title: t("Społeczności", "Communities") + (social.communities.news > 0 ? " (\(social.communities.news))" : ""), note: t("Duże grupy z kanałami i ankietami", "Big groups with channels and polls")) { app.screen = .communities }
-            if !social.friends.isEmpty { PartyCard() }
+            let names = social.communities.list.map(\.name).joined(separator: ", ")
+            Item(sign: "\u{e594}", title: t("Społeczności", "Communities") + (social.communities.news > 0 ? " (\(social.communities.news))" : ""), note: names.isEmpty ? t("Duże czaty na wspólny temat", "Big chats about one thing") : names) { app.screen = .communities }
+            let asked = clan?.list("invites").count ?? 0
+            Item(sign: Signs.of("shield-halved"), title: t("Klan", "Clan") + (asked > 0 ? " (\(asked))" : ""), note: clan?.object("clan").map { "[\($0.text("tag"))] \($0.text("name"))" } ?? t("Załóż klan albo przyjmij zaproszenie", "Start a clan or accept an invitation")) { app.screen = .clan }
+            if invites?.yes("enabled") == true {
+                Item(sign: Signs.of("gift"), title: t("Poleć SlashClient", "Recommend SlashClient"), note: t("Twój kod i link; gdy znajomy pogra, oboje dostaniecie Iskry", "Your code and link; when a friend plays, you both get Sparks")) {
+                    app.shelf = "invites"
+                    app.screen = .rewards
+                }
+            }
         }
-        if nick.isEmpty { Suggestions() }
         if !social.outgoing.isEmpty {
             Card {
                 Heading(sign: Sign.invite, title: t("Wysłane zaproszenia", "Invitations sent"))
@@ -290,9 +307,10 @@ struct FriendsPage: View {
             Card {
                 Heading(sign: Sign.group, title: t("Grupy", "Groups"))
                 ForEach(shown) { g in
+                    HStack(spacing: 4) {
                     Button { app.openChat(g.id, true) } label: {
                         HStack(spacing: 12) {
-                            Icon(sign: Sign.group, color: app.look.light).frame(width: 40, height: 40).glass(10, fill: .well)
+                            Icon(sign: g.clan ? Signs.of("shield-halved") : Sign.group, color: app.look.light).frame(width: 40, height: 40).glass(10, fill: .well)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(g.name).font(.outfit(15, bold: true))
                                 Text(g.members.map(\.name).joined(separator: ", ")).font(.outfit(13)).foregroundStyle(Color.muted)
@@ -304,6 +322,8 @@ struct FriendsPage: View {
                         .frame(minHeight: 48).contentShape(.rect)
                     }
                     .buttonStyle(Pressed())
+                    if g.unread > 0 { Tool(sign: Sign.done, name: t("Oznacz jako przeczytane: \(g.name)", "Mark as read: \(g.name)")) { app.talk { try await social.markRead(g.id, true) } } }
+                    }
                 }
                 if grouping {
                     Field(name: t("Nazwa grupy", "Group name"), text: $groupName)
@@ -515,7 +535,7 @@ private struct Bubble: View {
                 .font(.outfit(11)).foregroundStyle(Color.faint)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
-        .glass(14, fill: mine ? app.look.accent.opacity(0.22) : Color.white.opacity(0.05))
+        .glass(14, fill: mine ? app.look.accent.opacity(0.22) : Color.shine.opacity(0.05))
         .frame(maxWidth: 300, alignment: mine ? .trailing : .leading)
     }
 
@@ -667,8 +687,11 @@ struct SocialPage: View {
         Page(title: t("Konto i czat", "Account and chat"), back: { app.screen = .friends }) {
             if social.signedIn {
                 if let me = social.me {
-                    LoginCard(me: me)
                     account(social, me)
+                    LoginCard(me: me)
+                    BadgeChoice(me: me)
+                    Privacy()
+                    StreamsCard()
                 }
                 if social.keys.revoked { Revoked() }
                 if social.keys.supported { Encryption() }
@@ -684,9 +707,6 @@ struct SocialPage: View {
 
     @ViewBuilder private func account(_ social: Social, _ me: Me) -> some View {
         Card { Switch(title: t("Pokazuj znajomym, na jakim serwerze gram", "Show friends which server I play on"), on: Binding(get: { me.showServer }, set: { on in app.talk { try await social.setShowServer(on) } })) }
-        Privacy()
-        BadgeChoice(me: me)
-        StreamsCard()
         if let at = me.nickAt {
             Card {
                 Heading(sign: Sign.edit, title: "@\(me.person.handle)")

@@ -1,17 +1,28 @@
 import SwiftUI
 
-/// The three wikis. Their articles come from core/wiki.js as simple blocks, the same ones the game draws.
+/// The wikis. Their articles come from core/wiki.js as simple blocks, the same ones the game draws.
 enum Wiki: String, CaseIterable {
-    case minecraft, ours, skyup
-    var title: String { self == .minecraft ? "Minecraft" : self == .ours ? "SlashClient" : "SkyUp.pl" }
+    case ours, minecraft, english, skyup
+    /// The English one apart from the Polish only for those who have both.
+    static var all: [Wiki] { allCases.filter { $0 != .english || polish } }
+    /// Minecraft's are too big for a list and are only searched.
+    var big: Bool { self == .minecraft || self == .english }
+    var title: String {
+        switch self {
+        case .ours: "SlashClient"
+        case .minecraft: "Minecraft"
+        case .english: t("Minecraft (po angielsku)", "Minecraft")
+        case .skyup: "SkyUp.pl"
+        }
+    }
 
     @MainActor private var core: Core { .shared }
-    private var lang: String { t("pl", "en") }
+    private var lang: String { self == .english ? "en" : t("pl", "en") }
 
     /// The list of articles; Minecraft's wiki is too big for one.
     @MainActor func index() async throws -> [Json] {
         switch self {
-        case .minecraft: []
+        case .minecraft, .english: []
         case .ours: try await core.list("slashIndex", Social.address, lang).map { ["name": $0.text("title"), "articles": $0.list("pages")] }
         case .skyup: try await core.list("skyupIndex")
         }
@@ -19,7 +30,7 @@ enum Wiki: String, CaseIterable {
 
     @MainActor func search(_ words: String) async throws -> [Json] {
         switch self {
-        case .minecraft: try await core.list("mcSearch", lang, words)
+        case .minecraft, .english: try await core.list("mcSearch", lang, words)
         case .ours: try await core.list("slashSearch", Social.address, lang, words)
         case .skyup: try await core.list("skyupSearch", words)
         }
@@ -27,14 +38,14 @@ enum Wiki: String, CaseIterable {
 
     @MainActor func article(_ id: String) async throws -> Json {
         switch self {
-        case .minecraft: Json.of(Data(try await core.text("mcArticle", [lang, id]).utf8))
+        case .minecraft, .english: Json.of(Data(try await core.text("mcArticle", [lang, id]).utf8))
         case .ours: Json.of(Data(try await core.text("slashArticle", [Social.address, id, lang]).utf8))
         case .skyup: Json.of(Data(try await core.text("skyupArticle", [id]).utf8))
         }
     }
 
     /// An article is found by its slug, or by its title on Minecraft's wiki.
-    func id(_ j: Json) -> String { j.text(self == .minecraft ? "title" : "slug") }
+    func id(_ j: Json) -> String { j.text(big ? "title" : "slug") }
 }
 
 private extension Core {
@@ -57,12 +68,15 @@ struct WikiHome: View {
     @State private var round = 0
 
     var body: some View {
-        Chips(options: Wiki.allCases.map { ($0, $0.title) }, chosen: wiki) { wiki = $0 }
+        Chips(options: Wiki.all.map { ($0, "Wiki: " + $0.title) }, chosen: wiki) { wiki = $0 }
         Card {
-            Field(name: wiki == .minecraft ? t("Szukaj, np. Creeper", "Search, like Creeper") : t("Szukaj (co najmniej 3 litery)", "Search (at least 3 letters)"), text: $typed).submitLabel(.search).onSubmit(search)
+            Field(name: wiki.big ? t("Szukaj, np. Creeper", "Search, like Creeper") : t("Szukaj (co najmniej 3 litery)", "Search (at least 3 letters)"), text: $typed).submitLabel(.search).onSubmit(search)
             Primary(t("Szukaj", "Search"), action: search).disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty)
         }
-        if wiki == .minecraft { Note(t("Treści z minecraft.fandom.com/pl, licencja CC BY-NC-SA 3.0.", "Content from minecraft.wiki, licence CC BY-NC-SA 3.0.")) }
+        if wiki.big {
+            let from = wiki == .english ? "minecraft.wiki" : t("minecraft.fandom.com/pl", "minecraft.wiki")
+            Note(t("Treści z \(from), licencja CC BY-NC-SA 3.0.", "Content from \(from), licence CC BY-NC-SA 3.0."))
+        }
         if let trouble {
             Note(trouble, .bad)
             Small(t("Spróbuj ponownie", "Try again")) { round += 1 }
@@ -73,7 +87,7 @@ struct WikiHome: View {
                 let id = wiki.id(f)
                 Item(sign: Sign.list, title: f.text("title"), note: f.text("snippet") + f.text("description")) { open(WikiStop(wiki: wiki, id: id, anchor: f.text("anchor"))) }.disabled(id.isEmpty)
             }
-        } else if !asked.isEmpty || (index.isEmpty && wiki != .minecraft), trouble == nil { Note(t("Wczytuję…", "Loading…")) } else {
+        } else if !asked.isEmpty || (index.isEmpty && !wiki.big), trouble == nil { Note(t("Wczytuję…", "Loading…")) } else {
             ForEach(Array(index.enumerated()), id: \.offset) { _, group in
                 Card {
                     Heading(sign: Sign.list, title: group.text("name"))
@@ -117,8 +131,17 @@ struct WikiArticle: View {
             VStack(alignment: .leading, spacing: 12) {
                 if let article {
                     Title(text: article.text("title"), size: 22)
+                    let heads = article.list("blocks").filter { $0.text("k") == "h" && $0.int("level") <= 3 && !$0.text("anchor").isEmpty }
+                    HStack(spacing: 4) {
+                        if heads.count > 2 {
+                            Menu {
+                                ForEach(Array(heads.enumerated()), id: \.offset) { _, h in Button((h.int("level") > 2 ? "   " : "") + h.text("text")) { withAnimation { place.scrollTo("#" + h.text("anchor"), anchor: .top) } } }
+                            } label: { Icon(sign: Sign.list, color: Launcher.shared.look.light).frame(width: 44, height: 44).contentShape(.rect) }
+                            .accessibilityLabel(t("Spis treści", "Contents"))
+                        }
+                        if let url = URL(string: article.text("url")), url.scheme == "https" { Tool(sign: Sign.web, name: t("Otwórz w przeglądarce", "Open in the browser"), color: Launcher.shared.look.light) { web(url) } }
+                    }
                     ForEach(Array(article.list("blocks").enumerated()), id: \.offset) { i, b in block(b).id(b.text("anchor").isEmpty ? "\(i)" : "#" + b.text("anchor")) }
-                    if let url = URL(string: article.text("url")), url.scheme == "https" { Item(sign: Sign.web, title: t("Otwórz na stronie wiki", "Open on the wiki's website"), note: url.host() ?? "") { web(url) } }
                 } else {
                     Note(trouble ?? t("Wczytuję…", "Loading…"))
                     if trouble != nil { Small(t("Spróbuj ponownie", "Try again")) { round += 1 } }

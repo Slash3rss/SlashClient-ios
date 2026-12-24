@@ -9,7 +9,7 @@ struct Rank: Identifiable {
         guard let j, !j.text("id").isEmpty else { return nil }
         id = j.text("id")
         name = j.both("name")
-        color = j.text("color").range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) == nil ? .white : Color(hex: UInt32(j.text("color").dropFirst(), radix: 16) ?? 0xFFFFFF)
+        color = j.text("color").range(of: "^#[0-9a-fA-F]{6}$", options: .regularExpression) == nil ? .primary : Color(hex: UInt32(j.text("color").dropFirst(), radix: 16) ?? 0xFFFFFF)
         icon = j.text("icon").range(of: #"^/v1/ranks/[\w-]+/logo\.png(\?v=[\w.-]+)?$"#, options: .regularExpression) == nil ? nil : j.text("icon")
     }
 }

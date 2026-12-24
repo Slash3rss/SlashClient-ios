@@ -460,7 +460,7 @@ struct Builds: View {
                 .padding(20)
             }
         }
-        .font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(.dark).presentationDetents([.medium, .large])
+        .font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(Dress.shared.scheme).presentationDetents([.medium, .large])
         .task { do { all = try await Core.shared.call("versionsOf", found.project, kind.rawValue, version) } catch { trouble = true } }
     }
 }

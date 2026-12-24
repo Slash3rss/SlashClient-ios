@@ -188,7 +188,7 @@ private struct ConfigEditor: View {
             Code(text: $text).clipShape(.rect(cornerRadius: 10)).glass(10)
             Primary(t("Zapisz", "Save")) { Task { await save(anyway: false) } }.disabled(!dirty)
         }
-        .padding(.horizontal, 12).padding(.bottom, 8).background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(.dark)
+        .padding(.horizontal, 12).padding(.bottom, 8).background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(Dress.shared.scheme)
         .onAppear { if file == nil { show(first) } }
         .alert(t("Błąd w pliku", "An error in the file"), isPresented: Binding($trouble)) {
             Button(t("Zapisz mimo to", "Save anyway"), role: .destructive) { Task { await save(anyway: true) } }
@@ -372,7 +372,7 @@ struct TrimClip: View {
                 Spacer(minLength: 0)
             }
             ZStack {
-                Color.black
+                Color.back
                 if let picture { Image(uiImage: picture).resizable().scaledToFit() }
             }
             if let clip, clip.frames.count > 1 {
@@ -382,7 +382,7 @@ struct TrimClip: View {
                 Primary(busy ? t("Chwila…", "One moment…") : t("Zapisz jako nowy klip", "Save as a new clip")) { save() }.disabled(busy)
             } else { Note(clip == nil ? t("Wczytuję…", "Loading…") : t("Tego klipu nie da się przyciąć.", "This clip cannot be trimmed.")) }
         }
-        .padding(12).background(.black).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(.dark)
+        .padding(12).background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(Dress.shared.scheme)
         .task {
             let file = shot.file
             clip = await Task.detached { Clip(file) }.value

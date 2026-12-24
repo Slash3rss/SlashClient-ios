@@ -712,8 +712,8 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(bare, ["overrides/mods/moj.jar", "overrides/config/a/b.json", "overrides/options.txt", "slashclient.profile.json", "modrinth.index.json"])
         // what goes to other people
         try put("config/klucz.json", "{\"token\": \"abcdefgh\"}")
-        XCTAssertEqual(Shares.risky(p), ["config/klucz.json"])
-        let given = try await Modpacks.save(p, worlds: false, without: Shares.risky(p))
+        XCTAssertEqual(Shares.risky(p, options: true), ["config/klucz.json": ["token"]])
+        let given = try await Modpacks.save(p, worlds: false, options: false, servers: false, without: ["config/klucz.json"])
         XCTAssertEqual(Set(try XCTUnwrap(Zip(given)).names), ["overrides/mods/moj.jar", "overrides/config/a/b.json", "slashclient.profile.json", "modrinth.index.json"])
         let file = try await Modpacks.save(p, worlds: true)
         XCTAssertEqual(file.lastPathComponent, "Żółw_1.mrpack")
@@ -727,8 +727,8 @@ final class AppTests: XCTestCase {
     func testCodes() throws {
         XCTAssertEqual(["abcd-efgh", " ABCDEFGH ", "Mój profil „X” w SlashClient: ABCD-EFGH", "ABCD-EFG0", "nic"].map(Shares.code), ["ABCDEFGH", "ABCDEFGH", "ABCDEFGH", nil, nil])
         XCTAssertEqual(Shares.shown("ABCDEFGH"), "ABCD-EFGH")
-        XCTAssertEqual(["{\"password\": \"tajne123\"}", "api_key = abcdef", "https://discord.com/api/webhooks/1/ab"].map(Shares.secret), [true, true, true])
-        XCTAssertEqual(["{\"tokenCount\": \"12345\"}", "password = none", "fov: 90.5", "token: true"].map(Shares.secret), [false, false, false, false])
+        XCTAssertEqual(["{\"password\": \"tajne123\"}", "api_key = abcdef", "https://discord.com/api/webhooks/1/ab"].map { Shares.secrets($0) }, [["password"], ["api_key"], ["webhook URL"]])
+        XCTAssertEqual(["{\"tokenCount\": \"12345\"}", "password = none", "fov: 90.5", "token: true"].map { Shares.secrets($0) }, [[], [], [], []])
     }
 
     func testStorageAndLog() throws {
@@ -805,8 +805,24 @@ final class AppTests: XCTestCase {
     func testFonts() {
         for name in ["Outfit-Medium", "Outfit-Bold", "FontAwesome7Free-Solid"] { XCTAssertEqual(UIFont(name: name, size: 12)?.fontName, name) }
         for name in ["grass", "logo", "logo_christmas", "logo_halloween", "logo_independence", "logo_newyear"] { XCTAssertNotNil(UIImage(named: name), name) }
-        func look(_ day: String) -> String { Season.of(ISO8601DateFormatter().date(from: day + "T12:00:00Z")!).logo }
-        XCTAssertEqual(["2026-12-05", "2026-12-24", "2027-01-01", "2026-10-31", "2026-11-11"].map(look), ["logo", "logo_christmas", "logo_newyear", "logo_halloween", "logo_independence"])
+        func look(_ day: String) -> String? { Season.of(ISO8601DateFormatter().date(from: day + "T12:00:00Z")!)?.logo }
+        XCTAssertEqual(["2026-12-05", "2026-12-24", "2027-01-01", "2026-10-31", "2026-11-11"].map(look), [nil, "logo_christmas", "logo_newyear", "logo_halloween", "logo_independence"])
+    }
+
+    func testThemes() throws {
+        XCTAssertEqual(Set(Themes.all.map(\.id)).count, 9)
+        for hex: UInt32 in [0x8B5CF6, 0x10B981, 0xF59E0B, 0xFFFFFF, 0x3B82F6] { XCTAssertGreaterThanOrEqual(Shade(hex).readable.contrast, 4.5) }
+        for text in ["#8b5cf6", "#10b981", "#000000", "#ffffff", "#808080", "#ff0001"] {
+            let color = try XCTUnwrap(Shade(text)), (h, s, l) = color.hsl, b = color.hsb
+            XCTAssertEqual([color.hex, Shade(h: h, s: s, l: l).hex, Shade(hue: b[0], saturation: b[1], brightness: b[2]).hex], [text, text, text])
+        }
+        XCTAssertNil(Shade("#12345") ?? Shade("3b82f6") ?? Shade("#3b82f6\n"))
+        // a holiday's look covers the theme, one put on by hand covers that of the day, and the admin can take both away
+        let eve = ISO8601DateFormatter().date(from: "2026-12-24T12:00:00Z")!
+        func worn(_ picked: String, seasonal: Bool = true, on: Bool = true, picks: Bool = true) -> String { Themes.worn(eve, "light", Themes.accent, seasonal: seasonal, picked: picked, on: on, picks: picks).logo }
+        XCTAssertEqual([worn(""), worn("halloween"), worn("halloween", picks: false), worn("halloween", on: false), worn("", seasonal: false)], ["logo_christmas", "logo_halloween", "logo_christmas", "logo", "logo"])
+        XCTAssertTrue(Themes.of("light", "").paper.light)
+        XCTAssertFalse(Themes.of("new one", "not a colour").paper.light)
     }
 
     func testPlayTime() {
@@ -820,6 +836,8 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(PlayTime.sums(today: ago(0)), PlayTime.Sums(today: 0, week: 210_000, all: 270_000, streak: 2))
         PlayTime.add("Minecraft 26.4.1", 5_000, start: true, day: ago(0))
         XCTAssertEqual(PlayTime.sums(today: ago(0)), PlayTime.Sums(today: 5_000, week: 215_000, all: 275_000, streak: 3))
+        XCTAssertEqual(PlayTime.byProfile().map(\.played.ms), [270_000, 5_000])
+        XCTAssertEqual(PlayTime.byProfile().map(\.played.games), [4, 1])
         XCTAssertEqual([PlayTime.text(40_000), PlayTime.text(720_000), PlayTime.text(7_500_000)], ["40 s", "12 min", "2 h 05 min"])
     }
 

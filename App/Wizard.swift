@@ -95,10 +95,8 @@ struct Wizard: View {
             }
         case 4:
             Item(sign: Sign.controls, title: t("Sterowanie", "Controls"), note: t("Położenie, wygląd i działanie przycisków w grze", "Where the buttons in the game are, how they look and what they do")) { ButtonEditor.open() }
+            TextSizeChoice()
             Card {
-                Heading(sign: Sign.palette, title: t("Wygląd", "Look"))
-                Note(t("Wielkość napisów w launcherze", "Size of the launcher's text"))
-                TextSizeChoice()
                 Switch(title: t("Ogranicz animacje (dla słabszych telefonów)", "Fewer animations (for slower phones)"), on: $app.calm)
             }
         default:

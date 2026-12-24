@@ -74,7 +74,7 @@ struct StoragePage: View {
     @State private var clearing = false
 
     var body: some View {
-        Page(title: t("Pamięć telefonu", "Phone storage"), back: { app.screen = .settings }) {
+        Page(title: t("Miejsce w telefonie", "Space on the phone"), back: { app.screen = .settings }) {
             if let s {
                 Card {
                     Line(what: t("Gra z Fabricem i Quiltem", "The game with Fabric and Quilt"), value: text(s.game))

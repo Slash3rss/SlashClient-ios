@@ -309,7 +309,6 @@ final class ButtonEditor: UIViewController {
 
     private func menu(_ point: CGPoint) {
         ask(nil, [
-            (t("Gotowe", "Done"), .default, { [weak self] in self?.dismiss(animated: true) }),
             (t("Dodaj przycisk tutaj", "Add a button here"), .default, { [weak self] in
                 self?.ask(t("Co ma robić?", "What should it do?"), GameButton.keys.map { key in (key.name, .default, { self?.add(key.code, key.label, point) }) })
             }),
@@ -323,6 +322,7 @@ final class ButtonEditor: UIViewController {
                     self?.changed()
                 })])
             }),
+            (t("Gotowe", "Done"), .default, { [weak self] in self?.dismiss(animated: true) }),
         ])
     }
 

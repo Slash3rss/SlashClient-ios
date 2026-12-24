@@ -195,6 +195,10 @@ final class Social {
     private(set) var profiles = true
     /// Where bugs are reported: "site", "discord", or "" for nowhere.
     private(set) var bugs = ""
+    /// The website has a page for supporting the project.
+    private(set) var support = true
+    /// Sparks can be spent.
+    private(set) var shop = true
     private(set) var newGroups = true
     var status: String { kept.status }
     var unread: Int { friends.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) } + groups.reduce(0) { $0 + $1.unread } + incoming.count + communities.news }
@@ -626,6 +630,9 @@ final class Social {
         pictures = !f.has("chatImages") || f.yes("chatImages")
         mediaLinks = !f.has("media") || f.yes("media")
         bugs = j.text("bugs")
+        shop = !f.has("shop") || f.yes("shop")
+        support = !f.has("support") || f.yes("support")
+        Launcher.shared.seasons = (!f.has("seasonal") || f.yes("seasonal"), !f.has("seasonalPick") || f.yes("seasonalPick"))
         profiles = !f.has("profiles") || f.yes("profiles")
         newGroups = !f.has("groups") || f.yes("groups")
         let g = try? await call("GET", "/v1/gifs", auth: false)

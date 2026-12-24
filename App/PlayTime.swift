@@ -67,6 +67,17 @@ enum PlayTime {
         return Sums(today: days[ago(0)] ?? 0, week: (0..<7).reduce(0) { $0 + (days[ago($1)] ?? 0) }, all: days.values.reduce(0, +), streak: streak)
     }
 
+    /// Every profile ever played with its whole time, the most played first. A name is the last one it had.
+    static func byProfile() -> [(key: String, played: Played)] {
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []).filter { $0.pathExtension == "json" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        var all: [String: Played] = [:]
+        for (key, day) in files.flatMap({ Array(read($0)) }) {
+            let before = all[key]
+            all[key] = Played(name: day.name, ms: (before?.ms ?? 0) + day.ms, games: (before?.games ?? 0) + day.games)
+        }
+        return all.sorted { $0.value.ms > $1.value.ms }.map { (key: $0.key, played: $0.value) }
+    }
+
     /// "2 h 05 min", "12 min", "40 s".
     static func text(_ ms: Int) -> String {
         let s = ms / 1000

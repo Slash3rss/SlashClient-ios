@@ -155,7 +155,7 @@ struct CosmeticPicture: View {
 struct CosmeticsPage: View {
     @Environment(Launcher.self) private var app
     @State private var round = 0
-    @State private var shelf = "items"
+    @State private var shelf = Launcher.shared.shelf ?? "items"
     @State private var slot = "cape"
     @State private var mine = false
     @State private var character = ""
@@ -167,7 +167,9 @@ struct CosmeticsPage: View {
             if Social.shared.signedIn {
                 Asked(path: "/v1/cosmetics", key: round) { all in Asked(path: "/v1/me", key: round) { me in shelves(all, me) } }
             } else { SignInCard() }
+            if Social.shared.support { Item(sign: Signs.of("heart"), title: t("Wesprzyj projekt", "Support the project"), note: t("Ranga i peleryna wspierającego", "A supporter's rank and cape")) { if let url = URL(string: Social.address + t("/wsparcie", "/support")) { UIApplication.shared.open(url) } } }
         }
+        .onAppear { app.shelf = nil }
     }
 
     private func history(_ list: [Json]) -> some View {
@@ -307,7 +309,7 @@ struct RewardsPage: View {
     @State private var invites: Json?
     @State private var unseen = 0
     @State private var code = ""
-    @State private var part = UserDefaults.standard.string(forKey: "part") ?? "list"
+    @State private var part = Launcher.shared.shelf ?? UserDefaults.standard.string(forKey: "part") ?? "list"
     @State private var category = ""
 
     var body: some View {
@@ -321,7 +323,12 @@ struct RewardsPage: View {
                         Small("OK") { app.talk { _ = try await Social.shared.call("POST", "/v1/wallet/seen"); unseen = 0 } }
                     }
                 }
-                if friend == nil { Item(sign: Sign.store, title: t("Kosmetyki i sklep", "Cosmetics and the shop"), note: t("Tu wydasz zebrane Iskry", "Where the Sparks you collected are spent")) { app.screen = .cosmetics } }
+                if friend == nil, Social.shared.shop {
+                    Item(sign: Sign.store, title: t("Sklep", "Shop"), note: t("Kosmetyki za zebrane Iskry", "Cosmetics for the Sparks you collected")) {
+                        app.shelf = "shop"
+                        app.screen = .cosmetics
+                    }
+                }
                 // challenges and invites: only some servers have them
                 Chips(options: parts(friend), chosen: part) { part = $0 }
                 if part == "now", let challenges { tasks(challenges) } else if part == "invites", let invites { recommend(invites) } else if part == "profile", let who = friend ?? me?.person {
@@ -330,6 +337,7 @@ struct RewardsPage: View {
             } else { SignInCard() }
         }
         .task(id: Social.shared.me?.id) {
+            app.shelf = nil
             guard app.friend == nil else { return }
             challenges = try? await Social.shared.call("GET", "/v1/challenges")
             unseen = (try? await Social.shared.call("GET", "/v1/wallet?limit=1"))?.object("unseen")?.int("amount") ?? 0
@@ -479,6 +487,11 @@ struct RewardsPage: View {
         Card {
             Heading(sign: Signs.of("trophy"), title: t("Zdobyte: \(got) z \(every.count)", "Unlocked: \(got) of \(every.count)"))
             if let s = all.object("sparks") { Note(t("Zdobyte Iskry: \(s.int("earned")) z \(s.int("total"))", "Sparks earned: \(s.int("earned")) of \(s.int("total"))")) }
+            if let s = all.object("stats") {
+                let hours = s.double("hours").formatted(.number.precision(.fractionLength(0...1)))
+                Note(t("Czas gry liczony przez serwer: \(hours) h · dni z rzędu: \(s.int("streak")) (najwięcej \(s.int("bestStreak")))", "Play time counted by the server: \(hours) h · days in a row: \(s.int("streak")) (best \(s.int("bestStreak")))"))
+            }
+            if let r = all.object("rules") { Note(t("Dzień się liczy, gdy grasz co najmniej \(r.int("minMinutesPerDay")) min. Nagrody dochodzą same.", "A day counts when you play at least \(r.int("minMinutesPerDay")) min. Rewards come by themselves.")) }
         }
         Chips(options: known.map { c in
             let these = every.filter { $0.text("category") == c }

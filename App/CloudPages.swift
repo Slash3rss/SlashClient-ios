@@ -37,6 +37,7 @@ struct CloudCard: View {
         VStack(alignment: .leading, spacing: 12) {
             Card {
                 Heading(sign: Sign.cloud, title: t("Na koncie: \(list.count) z \(limits.int("maxProfiles"))", "On the account: \(list.count) of \(limits.int("maxProfiles"))"))
+                if limits.int("quotaBytes") > 0 { Note(t("Zajęte: ", "Used: ") + Int64(limits.int("used")).formatted(.byteCount(style: .file)) + t(" z ", " of ") + Int64(limits.int("quotaBytes")).formatted(.byteCount(style: .file))) }
                 Note(t("Pobranie zawsze tworzy nowy profil, a Twoje zostają bez zmian.", "A download always makes a new profile, and yours stay as they are."))
                 ForEach(Array(list.enumerated()), id: \.offset) { _, c in one(c) }
             }
@@ -76,7 +77,7 @@ struct CloudCard: View {
         return HStack(spacing: 4) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.outfit(15, bold: true)).lineLimit(1)
-                Text(["Minecraft \(c.text("gameVersion")) \(c.text("loader").capitalized)", c.text("device"), ago(Date(timeIntervalSince1970: Double(c.int("updatedAt")) / 1000))].filter { !$0.isEmpty }.joined(separator: " · ")).font(.outfit(13)).foregroundStyle(Color.muted)
+                Text(["Minecraft \(c.text("gameVersion")) \(c.text("loader").capitalized)", c.text("device"), c.int("size") > 0 ? Int64(c.int("size")).formatted(.byteCount(style: .file)) : "", ago(Date(timeIntervalSince1970: Double(c.int("updatedAt")) / 1000))].filter { !$0.isEmpty }.joined(separator: " · ")).font(.outfit(13)).foregroundStyle(Color.muted)
                 if !fits { Text(t("Tej wersji nie da się jeszcze uruchomić na iPhonie.", "This version cannot run on an iPhone yet.")).font(.outfit(13)).foregroundStyle(Color.gold) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

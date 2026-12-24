@@ -31,7 +31,7 @@ private struct SkinOf: View {
                 if let who { Text(who.name).font(.outfit(17, bold: true)) }
                 if let shown = picked ?? worn {
                     SkinView(skin: shown, cape: (tried ?? capes.first(where: \.worn))?.picture, back: tried != nil).frame(height: 320).id(tried != nil)
-                    Note(picked != nil || tried != nil ? t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") : t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."))
+                    Note(picked != nil || tried != nil ? t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") : who?.offline == true ? t("Konto offline: to skin gracza premium o tym samym nicku. Na serwerach offline inni zobaczą domyślny skin.", "An offline account: this is the skin of the premium player with the same nick. On offline servers others will see the default skin.") : t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."))
                 } else { Note(note) }
             }
             if let picked {

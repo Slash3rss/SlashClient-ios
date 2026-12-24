@@ -170,6 +170,8 @@ struct ProfileOptions: View {
     @State private var back: Snapshot?
     @State private var to = ""
     @State private var move: Move?
+    /// The card of the version is open.
+    @State private var moving = false
     @State private var worlds = 0
     @State private var keepWorlds = true
     @State private var busy = false
@@ -197,7 +199,7 @@ struct ProfileOptions: View {
                     }
                 }
             }
-            version
+            if moving { version } else { Item(sign: Sign.version, title: t("Zmień wersję gry", "Change the game's version"), note: t("Światy i mody zostają, a mody dostaną pasujące wersje", "Worlds and mods stay, and the mods get versions that fit")) { moving = true } }
             backups
             GameFiles(p: p)
             leaving
@@ -352,11 +354,17 @@ struct ProfileOptions: View {
                             let (moved, off) = try await move.run(p, worlds: keepWorlds && worlds > 0)
                             p = moved
                             self.move = nil
+                            moving = false
                             app.message = t("Profil „\(moved.name)” działa teraz w Minecrafcie \(moved.version). Poprzedni zestaw modów jest w kopiach modów.", "The profile “\(moved.name)” now runs Minecraft \(moved.version). The mods from before are under copies of mods.")
                                 + (off.isEmpty ? "" : t("\n\nWyłączone mody: ", "\n\nMods switched off: ") + off.joined(separator: ", ") + ".")
                         }
                     }
                 } else { Primary(t("Sprawdź mody", "Check the mods")) { work { move = try await Move.check(p, to) } } }
+            }
+            Small(t("Anuluj", "Cancel"), .muted) {
+                moving = false
+                move = nil
+                to = p.version
             }
         }
     }

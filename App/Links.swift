@@ -140,7 +140,7 @@ struct ShareByLink: View {
             }
             .padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(.dark)
+        .background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(Dress.shared.scheme)
         .presentationDetents([.medium, .large])
         // cannot be left while the file goes: the player would not learn how it ended
         .interactiveDismissDisabled(sending)
@@ -183,7 +183,7 @@ struct MyLinks: View {
             }
             .padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(.dark)
+        .background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(Dress.shared.scheme)
         .task { await look() }
         .alert(t("Usunąć ten link?", "Delete this link?"), isPresented: Binding($removing), presenting: removing) { m in
             Button(t("Usuń", "Delete"), role: .destructive) {

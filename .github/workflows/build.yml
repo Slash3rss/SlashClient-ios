@@ -194,6 +194,10 @@ jobs:
           for step in 0 1 2; do picture strona-nowy-profil-$step -AppleLanguages '(pl)' -nick Notch -screen profiles -part new -step $step; done
           # the look of an ordinary day
           picture strona-zwykla -AppleLanguages '(en)' -nick Notch -seasonal NO
+          picture strona-jasny -AppleLanguages '(pl)' -nick Notch -theme light -seasonal NO
+          picture strona-jasny-ustawienia -AppleLanguages '(pl)' -nick Notch -theme light -seasonal NO -screen settings
+          picture strona-fiolet -AppleLanguages '(pl)' -nick Notch -theme violet -seasonal NO
+          picture strona-halloween -AppleLanguages '(pl)' -nick Notch -season halloween
           rm -r "$game/saves/Testowy"
       # the tests have downloaded the game
       - name: The game in the simulator

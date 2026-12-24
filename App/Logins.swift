@@ -204,7 +204,7 @@ private struct LoginSteps: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) { if let l = logins.state { step(logins, l) } }.padding(20).frame(maxWidth: .infinity, alignment: .leading)
         }
-        .background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(.dark)
+        .background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(Dress.shared.scheme)
         .presentationDetents([.medium, .large])
         .onChange(of: logins.state?.signup) { nick = logins.state?.nick ?? "" }
     }

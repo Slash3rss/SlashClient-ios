@@ -3,8 +3,13 @@ import SwiftUI
 @main
 struct SlashClientApp: App {
     var body: some Scene {
-        WindowGroup { Main().modifier(TextSize()).environment(Launcher.shared).preferredColorScheme(.dark).font(.outfit(15)).foregroundStyle(Color.ink).tint(Launcher.shared.look.light) }
+        WindowGroup { Main().modifier(TextSize()).environment(Launcher.shared).modifier(Dressed()) }
     }
+}
+
+/// The theme's colours for everything that asks for none.
+private struct Dressed: ViewModifier {
+    func body(content: Content) -> some View { content.preferredColorScheme(Dress.shared.scheme).font(.outfit(15)).foregroundStyle(Color.ink).tint(Launcher.shared.look.light) }
 }
 
 /// The launcher's text and the buttons that grow with it, when the player wants another size than the phone's.
@@ -25,7 +30,7 @@ struct Main: View {
         @Bindable var app = app
         GeometryReader { space in
             // the first start guide is over everything
-            let wide = space.size.width > 700 && app.screen != .wizard
+            let wide = (space.size.width > 700 || space.size.width > 560 && space.size.width > space.size.height) && app.screen != .wizard
             ZStack(alignment: .top) {
                 Sky()
                 if wide {
@@ -145,7 +150,7 @@ private struct ComeBack: View {
     var body: some View {
         VStack {
             if let place, app.player != nil, app.ready, !app.starting, app.progress == nil {
-                Item(sign: place.sign, title: t("Wróć do gry", "Back to the game"), note: place.words) { app.play(place.arguments) }.padding(.top, 14)
+                Item(sign: place.sign, title: t("Wróć do gry", "Back to the game"), note: place.words) { app.play(place.arguments) }.padding(.top, 8)
             }
         }
         .task(id: "\(app.profile.id) \(app.playing)") {
@@ -162,24 +167,24 @@ struct Home: View {
     var body: some View {
         VStack(spacing: 16) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 8) {
                     if !wide {
-                        VStack(spacing: 4) {
+                        VStack(spacing: 2) {
                             Image(app.look.logo).resizable().frame(width: 84, height: 84).accessibilityHidden(true)
-                            Brand(text: 25)
+                            Brand(text: 26)
                         }
-                        .frame(maxWidth: .infinity).padding(.top, 26)
+                        .frame(maxWidth: .infinity).padding(.top, 26).padding(.bottom, 14)
                     }
                     VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 14) {
-                            ProfilePicture(profile: app.profile, size: 50)
+                        HStack(spacing: 16) {
+                            ProfilePicture(profile: app.profile, size: 52)
                             VStack(alignment: .leading, spacing: 2) {
                                 Title(text: app.profile.name)
-                                if app.profile.name != "Minecraft \(app.profile.version)" { Text("Minecraft \(app.profile.version)").font(.outfit(14, bold: true)).foregroundStyle(Color.muted) }
-                                Text(app.status).font(.outfit(14)).foregroundStyle(Color.muted)
+                                if app.profile.name != "Minecraft \(app.profile.version)" { Text("Minecraft \(app.profile.version)").font(.outfit(15, bold: true)).foregroundStyle(Color.muted) }
+                                Text(app.status).foregroundStyle(Color.muted)
                             }
                         }
-                        .padding(.top, wide ? 20 : 6)
+                        .padding(.top, wide ? 24 : 6).padding(.bottom, 10)
                         ComeBack()
                     }
                     if !wide { Tiles(inRow: 2) }
@@ -188,6 +193,7 @@ struct Home: View {
                         Tile(sign: Signs.of("newspaper"), title: t("Nowości", "News"), on: false) { app.screen = .news }
                         Tile(sign: Sign.console, title: t("Konsola", "Console"), on: false) { app.screen = .console }
                     }
+                    .padding(.top, 8)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -217,10 +223,10 @@ struct Home: View {
                 }
             }
             .disabled(app.progress != nil || app.starting)
-            if let progress = app.progress { ProgressView(value: progress).tint(app.look.accent).frame(height: 52) } else {
+            if let progress = app.progress { ProgressView(value: progress).tint(app.look.accent).frame(height: 54) } else {
                 Primary(app.account == nil ? t("Zaloguj przez Microsoft", "Sign in with Microsoft") : t("GRAJ", "PLAY")) { app.play() }.disabled(app.starting)
             }
         }
-        .padding(14).glass()
+        .padding(16).glass()
     }
 }

@@ -13,7 +13,12 @@ struct NewsPage: View {
     @State private var trouble = false
     @State private var round = 0
     @State private var most = 20
-    @State private var wiki = Wiki.minecraft
+    /// All of Mojang's notes, or only those of releases or of test versions.
+    @State private var kind = 0
+    /// The server has older ones of ours.
+    @State private var older = false
+    @State private var release: Json?
+    @State private var wiki = Wiki.ours
     /// The way through the articles, the open one last.
     @State private var stops: [WikiStop] = []
     @State private var story: Story?
@@ -25,9 +30,9 @@ struct NewsPage: View {
 
     var body: some View {
         let plain = reading ? "Wiki" : t("Nowości", "News")
-        Page(title: story?.title ?? stops.last.map { t("Wiki: \($0.wiki.title)", "\($0.wiki.title) wiki") } ?? plain, back: { if !stops.isEmpty { stops.removeLast() } else if story == nil { app.screen = .home } else { story = nil } }) {
-            if let stop = stops.last { WikiArticle(stop: stop) { stops.append($0) } web: { web = Web(id: $0) } } else if let story { PatchNotes(path: story.path) { web = Web(id: $0) } } else {
-                if !reading { Chips(options: [("minecraft", "Minecraft"), ("ours", "SlashClient")], chosen: part) { part = $0 } }
+        Page(title: story?.title ?? release.map { "SlashClient " + $0.text("version") } ?? stops.last.map { t("Wiki: \($0.wiki.title)", "\($0.wiki.title) wiki") } ?? plain, back: { if !stops.isEmpty { stops.removeLast() } else if story != nil { story = nil } else if release != nil { release = nil } else { app.screen = .home } }) {
+            if let stop = stops.last { WikiArticle(stop: stop) { stops.append($0) } web: { web = Web(id: $0) } } else if let story { PatchNotes(path: story.path) { web = Web(id: $0) } } else if let release { notes(release) } else {
+                if !reading { Chips(options: [("minecraft", t("Nowości: Minecraft", "News: Minecraft")), ("ours", t("Nowości: SlashClient", "News: SlashClient"))], chosen: part) { part = $0 } }
                 if trouble {
                     Note(t("Nie udało się wczytać. Sprawdź internet.", "This could not be loaded. Check your connection."))
                     Small(t("Spróbuj ponownie", "Try again")) { round += 1 }
@@ -45,8 +50,16 @@ struct NewsPage: View {
         do {
             if part == "minecraft" {
                 if minecraft.isEmpty { minecraft = try await read(Self.mojang + "/v2/javaPatchNotes.json").list("entries").sorted { $0.text("date") > $1.text("date") } }
-            } else if ours.isEmpty { ours = try await read(Social.address + "/v1/changelog?limit=30&lang=" + t("pl", "en")).list("releases") }
+            } else if ours.isEmpty { try await more() }
         } catch { if !Task.isCancelled { trouble = true } }
+    }
+
+    /// Our next releases, from the one after the last here.
+    private func more() async throws {
+        let before = ours.last.map { "&before=" + $0.text("version") } ?? "", j = try await read(Social.address + "/v1/changelog?limit=20&lang=" + t("pl", "en") + before)
+        let known = Set(ours.map { $0.text("version") })
+        ours += j.list("releases").filter { !known.contains($0.text("version")) }
+        older = j.yes("more")
     }
 
     private func read(_ url: String) async throws -> Json {
@@ -61,36 +74,48 @@ struct NewsPage: View {
     }
 
     @ViewBuilder private var stories: some View {
+        let some = minecraft.filter { kind == 0 || ($0.text("type") == "release") == (kind == 1) }
+        Chips(options: [(0, t("Wszystkie", "All")), (1, t("Wydania", "Releases")), (2, t("Testowe", "Snapshots"))], chosen: kind) { kind = $0; most = 20 }
         if minecraft.isEmpty, !trouble { Note(t("Wczytuję…", "Loading…")) }
-        ForEach(Array(minecraft.prefix(most).enumerated()), id: \.offset) { _, e in
+        ForEach(Array(some.prefix(most).enumerated()), id: \.offset) { _, e in
             let path = e.text("contentPath"), name = e.text("title")
             Button { story = Story(title: name, path: path) } label: {
                 HStack(spacing: 12) {
                     AsyncImage(url: URL(string: Self.mojang + (e.object("image")?.text("url") ?? ""))) { $0.resizable().scaledToFill() } placeholder: { Color.well }
-                        .frame(width: 60, height: 60).clipShape(.rect(cornerRadius: 8)).accessibilityHidden(true)
+                        .frame(width: 64, height: 64).clipShape(.rect(cornerRadius: 8)).accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).font(.outfit(15, bold: true)).foregroundStyle(Color.ink).multilineTextAlignment(.leading)
                         Text(day(e.text("date"))).font(.outfit(13)).foregroundStyle(Color.muted)
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(12).glass()
+                .padding(14).glass()
             }
             .buttonStyle(Pressed()).disabled(path.range(of: #"^[\w\-/]+\.json\z"#, options: .regularExpression) == nil)
         }
-        if minecraft.count > most { Small(t("Pokaż starsze", "Show older"), .muted) { most += 20 } }
+        if some.count > most { Small(t("Pokaż starsze", "Show older"), .muted) { most += 20 } }
     }
 
     @ViewBuilder private var releases: some View {
         Note(t("Zmiany w launcherze na komputer i w modzie SlashClient.", "Changes in the launcher for computers and in the SlashClient mod."))
         if ours.isEmpty, !trouble { Note(t("Wczytuję…", "Loading…")) }
         ForEach(Array(ours.enumerated()), id: \.offset) { _, r in
-            Card {
-                Text("SlashClient \(r.text("version"))").font(.outfit(17, bold: true))
-                Text(day(r.text("date"))).font(.outfit(13)).foregroundStyle(Color.muted)
-                ForEach(Array(r.text("notes").components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.enumerated()), id: \.offset) { _, l in line(l) }
+            Button { release = r } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("SlashClient \(r.text("version"))").font(.outfit(16, bold: true))
+                    if !r.text("title").isEmpty { Text(r.text("title")).font(.outfit(14)).foregroundStyle(app.look.light).multilineTextAlignment(.leading) }
+                    Text(day(r.text("date"))).font(.outfit(13)).foregroundStyle(Color.muted)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading).padding(14).glass()
             }
+            .buttonStyle(Pressed())
         }
+        if older, !ours.isEmpty { Item(sign: Sign.down, title: t("Pokaż starsze", "Show older"), note: "") { app.talk { try await more() } } }
+    }
+
+    @ViewBuilder private func notes(_ r: Json) -> some View {
+        if let url = URL(string: "https://slashclient.pl/" + t("zmiany", "changelog") + "#" + r.text("version")) { Tool(sign: Sign.web, name: t("Otwórz w przeglądarce", "Open in the browser"), color: app.look.light) { web = Web(id: url) } }
+        ForEach(Array(r.text("notes").components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.enumerated()), id: \.offset) { _, l in line(l) }
     }
 
     /// One line of the notes: a heading, a point of a list or plain words.
@@ -145,7 +170,8 @@ private struct Html: UIViewRepresentable {
         view.isOpaque = false
         view.backgroundColor = .clear
         view.navigationDelegate = context.coordinator
-        let style = "<meta name=viewport content='width=device-width'><style>body{background:#111622;color:#F3F4F6;font:16px -apple-system;padding:12px;line-height:1.45;overflow-wrap:anywhere}a{color:#93C5FD}img,video{max-width:100%;height:auto}pre{white-space:pre-wrap}</style>"
+        let (paper, ink, link) = Dress.shared.paper.light ? ("#FFFFFF", "#0F172A", "#1D4ED8") : ("#111622", "#F3F4F6", "#93C5FD")
+        let style = "<meta name=viewport content='width=device-width'><style>body{background:\(paper);color:\(ink);font:16px -apple-system;padding:12px;line-height:1.45;overflow-wrap:anywhere}a{color:\(link)}img,video{max-width:100%;height:auto}pre{white-space:pre-wrap}</style>"
         view.loadHTMLString(style + html, baseURL: URL(string: "https://launchercontent.mojang.com"))
         return view
     }

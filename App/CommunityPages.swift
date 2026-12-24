@@ -299,11 +299,15 @@ private struct ChannelView: View {
                 .frame(minHeight: 44).contentShape(.rect)
             }
             .buttonStyle(Pressed()).accessibilityHint(t("Wróć", "Back"))
+            let pins = now?.pins ?? 0, asks = c.can("requests") ? c.j.int("pending") : 0, told = c.can("reports") ? c.j.int("reports") : 0
+            if pins > 0 { Tool(sign: "\u{f08d}", name: t("Przypięte wiadomości: \(pins)", "Pinned messages: \(pins)")) { go("pins") } }
+            if asks > 0 { Tool(sign: Sign.invite, name: t("Prośby o dołączenie: \(asks)", "Requests to join: \(asks)"), color: .gold) { go("requests") } }
+            if told > 0 { Tool(sign: Signs.of("flag"), name: t("Zgłoszenia wiadomości: \(told)", "Reported messages: \(told)"), color: .gold) { go("reports") } }
             Tool(sign: Sign.group, name: t("Członkowie", "Members")) { go("members") }
             Menu {
                 Button(t("O społeczności i powiadomienia", "About and notifications")) { go("about") }
                 if (now?.pins ?? 0) > 0 { Button(t("Przypięte wiadomości", "Pinned messages") + " (\(now?.pins ?? 0))") { go("pins") } }
-                if all.limits.int("pollOptions") > 0, ch?.canPost == true { Button(t("Nowa ankieta", "New poll")) { go("poll") } }
+                if all.limits.int("pollOptions") > 0, ch?.canPost == true, !future(max(c.j.int("mutedUntil"), now?.mutedUntil ?? 0)) { Button(t("Nowa ankieta", "New poll")) { go("poll") } }
                 if c.can("requests") { Button(t("Prośby o dołączenie", "Requests to join") + " (\(c.j.int("pending")))") { go("requests") } }
                 if c.can("reports") { Button(t("Zgłoszenia wiadomości", "Reported messages") + " (\(c.j.int("reports")))") { go("reports") } }
                 if c.links { Button(t("Linki zaproszeń", "Invite links")) { go("links") } }
@@ -352,6 +356,11 @@ private struct ChannelView: View {
             if c.can("pin") { Button(p.pinned ? t("Odepnij", "Unpin") : t("Przypnij", "Pin")) { change(p, "POST", "/pin", ["pinned": !p.pinned]) } }
             if p.pollOpen, mine || c.can("pin") { Button(t("Zakończ ankietę", "End the poll")) { change(p, "POST", "/poll/close", nil) } }
             if mine || removes {
+                if p.picture != nil {
+                    Button(t("Usuń samo zdjęcie", "Delete only the picture"), role: .destructive) {
+                        sure = Sure(title: t("Usunąć zdjęcie?", "Delete the picture?"), text: t("Zniknie u wszystkich, a wiadomość zostanie z napisem „Zdjęcia już nie ma”. Tego nie da się cofnąć.", "It disappears for everyone; the message stays and says “The picture is gone”. This cannot be undone."), yes: t("Usuń", "Delete")) { _ in change(p, "DELETE", "/image", nil) }
+                    }
+                }
                 Button(t("Usuń", "Delete"), role: .destructive) {
                     sure = Sure(title: t("Usunąć wiadomość?", "Delete the message?"), text: t("Zniknie u wszystkich w społeczności. Tego nie da się cofnąć.", "It disappears for everyone in the community. This cannot be undone."), yes: t("Usuń", "Delete")) { _ in change(p, "DELETE", "", nil) }
                 }
@@ -438,7 +447,7 @@ private struct PostView<Options: View>: View {
         let me = Social.shared.me?.id ?? "", mine = p.from == me, side: HorizontalAlignment = mine ? .trailing : .leading
         VStack(alignment: side, spacing: 4) {
             bubble(mine).padding(.horizontal, 12).padding(.vertical, 8)
-                .glass(14, fill: p.mentions.contains(me) ? Color.gold.opacity(0.16) : mine ? app.look.accent.opacity(0.22) : Color.white.opacity(0.05))
+                .glass(14, fill: p.mentions.contains(me) ? Color.gold.opacity(0.16) : mine ? app.look.accent.opacity(0.22) : Color.shine.opacity(0.05))
                 .frame(maxWidth: 300, alignment: mine ? .trailing : .leading)
                 .contextMenu { options }
             if !p.deleted, !p.j.list("reactions").isEmpty { reactions }
@@ -525,6 +534,7 @@ private struct Part: View {
     @State private var hours = 0
     @State private var minutes = 10080
     @State private var address = ""
+    @State private var version = ""
     @State private var sure: Sure?
 
     private var all: Communities { Social.shared.communities }
@@ -715,7 +725,8 @@ private struct Part: View {
         let m = r.object("message") ?? [:], id = (r["id"] as? NSNumber)?.stringValue ?? r.text("id")
         return Card {
             Text((m.object("author")?.text("name") ?? "?") + ": " + m.text("text"))
-            Note(t("Zgłasza: ", "Reported by: ") + (r.object("reporter")?.text("name") ?? "") + " · " + (r.text("reason").isEmpty ? t("bez powodu", "no reason") : r.text("reason")))
+            let others = r.int("count") - 1
+            Note(t("Zgłasza: ", "Reported by: ") + (r.object("reporter")?.text("name") ?? "") + (others > 0 ? t(" (i \(others) innych)", " (and \(others) more)") : "") + " · " + (r.text("reason").isEmpty ? t("bez powodu", "no reason") : r.text("reason")))
             HStack(spacing: 8) {
                 Small(t("Odrzuć zgłoszenie", "Dismiss")) { act("POST", "/reports/\(id)/resolve", ["action": "dismiss"]) }
                 if m.object("current")?.yes("deleted") == false { Small(t("Usuń wiadomość", "Delete the message"), .bad) { act("POST", "/reports/\(id)/resolve", ["action": "delete"]) } }
@@ -773,8 +784,12 @@ private struct Part: View {
         }
         Card {
             Heading(sign: Sign.servers, title: t("Serwer społeczności", "The community's server"))
-            Field(name: t("Adres (puste: bez serwera)", "Address (empty: no server)"), text: $address).textInputAutocapitalization(.never).onAppear { address = c.server }
-            Small(t("Zapisz serwer", "Save the server")) { act("POST", "/server", ["address": address.trimmingCharacters(in: .whitespaces), "version": c.j.object("server")?.text("version") ?? ""], t("Zapisano.", "Saved.")) }
+            Field(name: t("Adres (puste: bez serwera)", "Address (empty: no server)"), text: $address).textInputAutocapitalization(.never).onAppear {
+                address = c.server
+                version = c.j.object("server")?.text("version") ?? ""
+            }
+            Field(name: t("Wersja gry (opcjonalnie)", "Game version (optional)"), text: $version).textInputAutocapitalization(.never)
+            Small(t("Zapisz serwer", "Save the server")) { act("POST", "/server", ["address": address.trimmingCharacters(in: .whitespaces), "version": version.trimmingCharacters(in: .whitespaces)], t("Zapisano.", "Saved.")) }
         }
         if c.role == "owner" {
             Item(sign: Sign.delete, title: t("Usuń społeczność", "Delete the community"), note: t("Razem z całym czatem, dla wszystkich", "With all its chat, for everyone")) {

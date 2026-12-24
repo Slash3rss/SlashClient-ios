@@ -13,6 +13,8 @@ final class Launcher {
     var account: Account? { accounts.chosen }
     /// Who plays the chosen profile: it can have an account of its own.
     var player: Account? { accounts.all.first { $0.uuid == profile.account } ?? account }
+    /// The part a page opens on, when something else than its usual one was asked for.
+    var shelf: String?
     /// The profile on the page `profile`.
     var edited: Profile?
     /// Grows when a skin changes, so the heads on the screen are drawn again.
@@ -38,6 +40,8 @@ final class Launcher {
     private(set) var paired = Pairing.saved != nil
     var message: String?
     var ended: String?
+    /// The same, for the console after the window is closed.
+    private(set) var cause: String?
     /// How a game went, until the player closes it.
     var summary: Session?
     var jitProblem: String?
@@ -48,12 +52,32 @@ final class Launcher {
     private var java: [String] = []
     private var signingIn: Task<Void, Never>?
 
-    var seasonal = UserDefaults.standard.object(forKey: "seasonal") == nil || UserDefaults.standard.bool(forKey: "seasonal") { didSet { UserDefaults.standard.set(seasonal, forKey: "seasonal") } }
+    var seasonal = UserDefaults.standard.object(forKey: "seasonal") == nil || UserDefaults.standard.bool(forKey: "seasonal") { didSet { UserDefaults.standard.set(seasonal, forKey: "seasonal"); dress() } }
+    /// The launcher's own look (Themes); `season` is a holiday's look put on by hand, or empty.
+    private(set) var theme = UserDefaults.standard.string(forKey: "theme") ?? Themes.usual { didSet { UserDefaults.standard.set(theme, forKey: "theme"); dress() } }
+    var themeAccent = UserDefaults.standard.string(forKey: "themeAccent") ?? Themes.accent { didSet { UserDefaults.standard.set(themeAccent, forKey: "themeAccent"); dress() } }
+    var season = UserDefaults.standard.string(forKey: "season") ?? "" { didSet { UserDefaults.standard.set(season, forKey: "season"); dress() } }
+    /// Whether the admin allows seasonal looks, and putting them on by hand.
+    var seasons = (on: true, picks: true) { didSet { dress() } }
     /// Nothing in the launcher moves by itself.
     var calm = UserDefaults.standard.bool(forKey: "calm") { didSet { UserDefaults.standard.set(calm, forKey: "calm") } }
-    var look: Season { seasonal ? Season.of(.now) : .usual }
+    private(set) var look = Season.usual
 
-    private init() { ready = Install(profile: profile).ready }
+    private init() {
+        ready = Install(profile: profile).ready
+        dress()
+    }
+
+    private func dress() {
+        look = Themes.worn(.now, theme, themeAccent, seasonal: seasonal, picked: season, on: seasons.on, picks: seasons.picks)
+        Dress.shared.wear(look.paper)
+    }
+
+    /// A seasonal look put on by hand covers the theme, so picking a theme takes it off.
+    func wear(theme id: String) {
+        season = ""
+        theme = id
+    }
 
     var status: String {
         if let progress { return t("Pobieranie: \(Int(progress * 100))%", "Downloading: \(Int(progress * 100))%") }
@@ -78,6 +102,7 @@ final class Launcher {
             UserDefaults.standard.set(String(decoding: saved, as: UTF8.self), forKey: "versions")
         }
         ended = await Game.lastEnd()
+        cause = ended
         if let last = await Sessions.finish(), Sessions.shown, ended == nil { summary = last }
         if accounts.all.isEmpty, !UserDefaults.standard.bool(forKey: "wizardDone") { screen = .wizard }
         if UserDefaults.standard.bool(forKey: "benchmarked") {
@@ -107,6 +132,8 @@ final class Launcher {
     }
 
     func refresh() {
+        // the day may have changed since
+        dress()
         debugged = Phone.debugged
         memory = Phone.memory
         // a tool on a computer may have put the file there

@@ -24,7 +24,8 @@ struct WorldsPage: View {
     @State private var said: String?
 
     var body: some View {
-        let p = app.profile
+        // the test is a part of our mod
+        let p = app.profile, able = Install(profile: p).withHud
         Page(title: t("Światy", "Worlds")) {
             Note(t("Światy z profilu „\(p.name)”. Każdy profil ma osobne.", "Worlds of the profile “\(p.name)”. Every profile has its own."))
             Item(sign: Sign.take, title: t("Wczytaj świat z pliku ZIP", "Add a world from a ZIP file"), note: t("Nie nadpisze światów, które już masz", "Never writes over the worlds you have")) { picking = true }
@@ -40,6 +41,7 @@ struct WorldsPage: View {
                                 app.screen = .home // it shows the download and the start
                                 app.play(["--quickPlaySingleplayer", name])
                             }
+                            if able { Tool(sign: Sign.benchmark, name: t("Benchmark w tym świecie: \(name)", "Benchmark in this world: \(name)")) { app.benchmark(name) } }
                             Tool(sign: Sign.backup, name: t("Zrób kopię w telefonie: \(name)", "Make a copy on the phone: \(name)"), color: app.look.light) {
                                 work {
                                     try Worlds.backup(p, w)
@@ -168,6 +170,45 @@ struct GalleryPage: View {
 }
 
 /// One picture as big as the screen, or a clip going round and round.
+/// Which friend or group gets the picture.
+private struct SendTo: View {
+    @Environment(Launcher.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let shot: Shot, done: () -> Void
+    @State private var busy = false
+    @State private var problem: String?
+
+    var body: some View {
+        let social = Social.shared
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Title(text: t("Wyślij na czacie", "Send in a chat"), size: 22)
+                if busy { Note(t("Wysyłam…", "Sending…"), app.look.light) }
+                if let problem { Note(problem, .bad) }
+                if social.friends.isEmpty, social.groups.isEmpty { Note(t("Nie masz jeszcze znajomych.", "You have no friends yet.")) }
+                ForEach(social.friends.sorted { $0.lastAt > $1.lastAt }) { f in Item(sign: Sign.user, title: f.name, note: f.line) { send(f.id, false, f.name) } }
+                ForEach(social.groups) { g in Item(sign: Sign.group, title: g.name, note: "") { send(g.id, true, g.name) } }
+            }
+            .padding(20)
+        }
+        .background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(Dress.shared.scheme).disabled(busy)
+    }
+
+    private func send(_ id: String, _ group: Bool, _ name: String) {
+        busy = true
+        problem = nil
+        Task {
+            defer { busy = false }
+            do {
+                try await Social.shared.sendPicture(id, group, Data(contentsOf: shot.file))
+                app.message = t("Zrzut wysłany: \(name).", "The screenshot is sent: \(name).")
+                dismiss()
+                done()
+            } catch { problem = error.localizedDescription }
+        }
+    }
+}
+
 private struct ShotPage: View {
     @Environment(\.dismiss) private var dismiss
     let shot: Shot
@@ -176,6 +217,7 @@ private struct ShotPage: View {
     @State private var deletes = false
     @State private var cuts = false
     @State private var shares = false
+    @State private var sends = false
     @State private var problem: String?
 
     var body: some View {
@@ -184,21 +226,23 @@ private struct ShotPage: View {
                 Tool(sign: Sign.back, name: t("Wróć", "Back"), color: .ink) { dismiss() }
                 Text(day(shot.at)).font(.outfit(13)).foregroundStyle(Color.muted)
                 Spacer(minLength: 0)
+                if !shot.clip, Social.shared.signedIn, Social.shared.pictures { Tool(sign: Sign.send, name: t("Wyślij na czacie", "Send in a chat"), color: .ink) { sends = true } }
+                if shot.clip { Tool(sign: "\u{f0c4}", name: t("Przytnij", "Trim"), color: .ink) { cuts = true } }
                 // shortcut: a clip goes out as the .avi the mod wrote, which iPhones do not play; turn it into .mp4 when players ask
                 ShareLink(item: shot.file) { Icon(sign: Sign.share, color: .ink).frame(width: 44, height: 44) }.accessibilityLabel(t("Udostępnij", "Share"))
                 if Social.shared.signedIn, Social.shared.mediaLinks { Tool(sign: Sign.link, name: t("Udostępnij linkiem", "Share by link"), color: .ink) { shares = true } }
-                if shot.clip { Tool(sign: "\u{f0c4}", name: t("Przytnij", "Trim"), color: .ink) { cuts = true } }
                 Tool(sign: Sign.delete, name: t("Usuń", "Delete"), color: .ink) { deletes = true }
             }
             ZStack {
-                Color.black
+                Color.back
                 if let picture { Image(uiImage: picture).resizable().scaledToFit() }
                 if broken { Note(t("Tego pliku nie da się pokazać.", "This file cannot be shown.")).fixedSize() }
             }
         }
-        .padding(.horizontal, 8).background(.black).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(.dark)
+        .padding(.horizontal, 8).background(Color.back).font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(Dress.shared.scheme)
         .task { await show() }
         .sheet(isPresented: $shares) { ShareByLink(shot: shot) }
+        .sheet(isPresented: $sends) { SendTo(shot: shot) { dismiss() } }
         .fullScreenCover(isPresented: $cuts) { TrimClip(shot: shot) { dismiss() } }
         .alert(t("Usunąć na zawsze?", "Delete for good?"), isPresented: $deletes) {
             Button(t("Usuń", "Delete"), role: .destructive) { do { try FileManager.default.removeItem(at: shot.file); dismiss() } catch { problem = error.localizedDescription } }

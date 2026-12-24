@@ -177,8 +177,8 @@ enum Modpacks {
     private struct Saved: Decodable { let linked: [String], index: String }
 
     /// The profile as one file, which the launcher for a PC and for Android open too. Accounts are never in it.
-    /// With `without` it goes to other people: those files, the servers and the game's options stay home.
-    static func save(_ p: Profile, worlds: Bool, without: Set<String>? = nil) async throws -> URL {
+    /// Files named in `without` stay home.
+    static func save(_ p: Profile, worlds: Bool, options: Bool = true, servers: Bool = true, without: Set<String> = []) async throws -> URL {
         let files = FileManager.default, folder = files.temporaryDirectory.appending(path: "export")
         try? files.removeItem(at: folder)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -196,20 +196,20 @@ enum Modpacks {
         func pack(_ file: URL, _ path: String) throws {
             if file.hasDirectoryPath {
                 for one in try files.contentsOfDirectory(at: file, includingPropertiesForKeys: nil) { try pack(one, path + "/" + one.lastPathComponent) }
-            } else if file.lastPathComponent != "session.lock", without?.contains(path) != true { try autoreleasepool { try zip.put("overrides/" + path, Data(contentsOf: file, options: .mappedIfSafe)) } }
+            } else if file.lastPathComponent != "session.lock", !without.contains(path) { try autoreleasepool { try zip.put("overrides/" + path, Data(contentsOf: file, options: .mappedIfSafe)) } }
         }
         for one in content where !saved.linked.contains(one.path) { try pack(one.file, one.path) }
-        for name in ["config", "defaultconfigs"] + (without == nil ? ["servers.dat"] : []) + (worlds ? ["saves"] : []) {
+        for name in ["config", "defaultconfigs"] + (servers ? ["servers.dat"] : []) + (worlds ? ["saves"] : []) {
             let file = p.dir.appending(path: name)
             var folder: ObjCBool = false
             if files.fileExists(atPath: file.path, isDirectory: &folder) { try pack(URL(filePath: file.path, directoryHint: folder.boolValue ? .isDirectory : .notDirectory), name) }
         }
         // Vulkan is this phone's need, a PC picks for itself
-        if without == nil, let options = try? String(contentsOf: Install(profile: p).options, encoding: .utf8) {
+        if options, !without.contains("options.txt"), let options = try? String(contentsOf: Install(profile: p).options, encoding: .utf8) {
             try zip.put("overrides/options.txt", Data(options.components(separatedBy: "\n").filter { !$0.hasPrefix("preferredGraphicsBackend:") }.joined(separator: "\n").utf8))
         }
         if files.fileExists(atPath: p.icon.path) { try pack(p.icon, ".slashclient/icon.png") }
-        let parts = ["mods", "resourcepacks", "shaderpacks", "config", "settings"] + (without == nil ? ["options", "servers"] : []) + (worlds ? ["worlds"] : [])
+        let parts = ["mods", "resourcepacks", "shaderpacks", "config", "settings"] + (options ? ["options"] : []) + (servers ? ["servers"] : []) + (worlds ? ["worlds"] : [])
         try zip.put("slashclient.profile.json", (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": p.loaderName.lowercased(), "loaderVersion": p.loaderVersion, "icon": p.iconName, "hud": !p.plain && p.loader != Profile.noHud] as Json).data)
         try zip.put("modrinth.index.json", Data(saved.index.utf8))
         try zip.close()

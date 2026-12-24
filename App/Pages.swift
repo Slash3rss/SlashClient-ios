@@ -7,16 +7,19 @@ struct AccountsPage: View {
 
     var body: some View {
         Page(title: t("Konta", "Accounts")) {
+            if app.accounts.all.isEmpty { Note(t("Nie dodano jeszcze żadnego konta.", "No account has been added yet.")) }
             ForEach(app.accounts.all, id: \.uuid) { account in
                 let on = account.uuid == app.account?.uuid
                 Card(edge: on ? app.look.accent.opacity(0.5) : .glassEdge) {
                     HStack(spacing: 12) {
                         Head(account: account, size: 40)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(account.label).font(.outfit(16, bold: true))
+                            Text(account.name).font(.outfit(16, bold: true))
                             Text(account.uuid).font(.outfit(11)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
                         }
                         Spacer(minLength: 0)
+                        Text(account.offline ? "Offline" : "Microsoft").font(.outfit(12, bold: true)).foregroundStyle(account.offline ? Color.muted : .white).padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(LinearGradient(colors: account.offline ? [.well, .well] : app.look.button, startPoint: .topLeading, endPoint: .bottomTrailing), in: .capsule)
                     }
                     HStack {
                         if on { Text(t("✓ W użyciu", "✓ In use")).font(.outfit(14, bold: true)).foregroundStyle(Color.good) } else { Small(t("Użyj", "Use")) { app.choose(account) } }
@@ -28,7 +31,7 @@ struct AccountsPage: View {
             SignIn()
             OfflineAccount()
         }
-        .alert(t("Usunąć konto z telefonu?", "Remove the account from the phone?"), isPresented: Binding($leaving), presenting: leaving) { a in
+        .alert(t("Usunąć konto \(leaving?.name ?? "") z telefonu?", "Remove \(leaving?.name ?? "") from the phone?"), isPresented: Binding($leaving), presenting: leaving) { a in
             Button(t("Usuń z telefonu", "Remove"), role: .destructive) { app.signOut(a) }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
         } message: { a in Text(a.offline ? t("Światy i ustawienia zostają. To konto dodasz znów, wpisując ten sam nick.", "Worlds and settings stay. Type the same nick to add this account again.") : t("Światy i ustawienia zostają. Żeby znów grać na tym koncie, trzeba się będzie zalogować.", "Worlds and settings stay. To play on this account again you will have to sign in.")) }
@@ -83,7 +86,11 @@ struct SignIn: View {
 struct TextSizeChoice: View {
     @AppStorage("textSize") private var text = ""
     var body: some View {
-        Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("small", t("Mała", "Small")), ("large", t("Duża", "Large")), ("larger", t("Bardzo duża", "Very large"))], chosen: text) { text = $0 }
+        Card {
+            Heading(sign: Sign.search, title: t("Wielkość interfejsu", "Interface size"))
+            Note(t("Napisy i przyciski w launcherze. Gry nie zmienia.", "Text and buttons in the launcher. The game stays as it is."))
+            Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("small", t("Mała", "Small")), ("large", t("Duża", "Large")), ("larger", t("Bardzo duża", "Very large"))], chosen: text) { text = $0 }
+        }
     }
 }
 
@@ -97,11 +104,9 @@ struct SettingsPage: View {
     @State private var fps = 60
 
     var body: some View {
-        @Bindable var app = app
         Page(title: t("Ustawienia", "Settings")) {
             Item(sign: Sign.controls, title: t("Sterowanie", "Controls"), note: t("Położenie, wygląd i działanie przycisków w grze", "Where the buttons in the game are, how they look and what they do")) { ButtonEditor.open() }
             Item(sign: Sign.phone, title: t("Telefon i JIT", "Phone and JIT"), note: t("Plik parowania i sprawdzenie JIT", "The pairing file and a test of JIT")) { app.screen = .phone }
-            Item(sign: Sign.benchmark, title: "Benchmark", note: t("Sprawdź, ile FPS wyciąga ten telefon", "See how many FPS this phone gives")) { app.screen = .benchmark }
             Note(t("Zmiany działają od następnego uruchomienia gry.", "Changes work from the next start of the game."))
             Card {
                 Heading(sign: Sign.fps, title: t("Limit FPS", "FPS limit"))
@@ -121,9 +126,12 @@ struct SettingsPage: View {
                 }
             }
             Card {
-                Heading(sign: Sign.heat, title: t("Nagrzanie telefonu", "Phone heat"))
-                Switch(title: t("Pokazuj w rogu gry", "Show in the game's corner"), on: $heat)
+                Heading(sign: Sign.heat, title: t("Temperatura w grze", "Temperature in the game"))
+                Switch(title: t("Pokazuj w rogu ekranu", "Show in the corner of the screen"), on: $heat)
+                // iOS says no degrees
+                TimelineView(.periodic(from: .now, by: 5)) { _ in Note(t("Teraz: ", "Now: ") + ProcessInfo.processInfo.thermalState.label.text) }
             }
+            Item(sign: Sign.benchmark, title: "Benchmark", note: t("Ile FPS wyciąga ten telefon", "How many FPS this phone reaches")) { app.screen = .benchmark }
             Card {
                 Heading(sign: Sign.memory, title: t("Pamięć dla gry", "Memory for the game"))
                 Note(t("Zbyt duża sprawi, że iOS zamknie grę. Ten telefon daje aplikacji \(app.memory) MB.", "Too much makes iOS close the game. This phone gives the app \(app.memory) MB."))
@@ -131,24 +139,20 @@ struct SettingsPage: View {
             }
             Card {
                 Heading(sign: Sign.look, title: t("Czułość rozglądania: \(Int(turn))%", "Look sensitivity: \(Int(turn))%"))
-                Slider(value: $turn, in: 20...300, step: 10) { Text(t("Czułość rozglądania", "Look sensitivity")) }.tint(app.look.accent)
-                Switch(title: t("Wibracje przycisków", "Button vibration"), on: $vibration)
+                Slider(value: $turn, in: 30...250, step: 5) { Text(t("Czułość rozglądania", "Look sensitivity")) }.tint(app.look.accent)
+                Switch(title: t("Wibracja przycisków", "Button vibration"), on: $vibration)
             }
+            LookCard()
             Card {
-                Heading(sign: Sign.palette, title: t("Wygląd", "Look"))
-                Switch(title: t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), on: $app.seasonal)
-                Switch(title: t("Ogranicz animacje", "Fewer animations"), on: $app.calm)
-                Note(t("Wielkość napisów w launcherze", "Size of the launcher's text"))
-                TextSizeChoice()
-            }
-            Card {
-                Heading(sign: Sign.language, title: t("Język", "Language"))
+                Heading(sign: Sign.language, title: t("Język launchera", "Launcher language"))
+                Note(t("Język gry zmienisz w opcjach Minecrafta.", "The game's language is in Minecraft's own options."))
                 Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("pl", "Polski"), ("en", "English")], chosen: app.language) { app.language = $0 }
             }
-            Item(sign: Sign.storage, title: t("Pamięć telefonu", "Phone storage"), note: t("Ile miejsca zajmuje gra i co można usunąć", "How much space the game takes and what can go")) { app.screen = .storage }
+            TextSizeChoice()
             if Social.shared.bugs == "site" { Item(sign: Sign.bug, title: t("Zgłoś błąd", "Report a bug"), note: t("Opisz, co nie działa, i zobacz odpowiedzi", "Say what does not work and see the answers")) { app.screen = .bugs } } else { BugReport() }
-            Item(sign: Sign.guide, title: t("Kreator pierwszego uruchomienia", "First start guide"), note: t("Przejdź go jeszcze raz", "Go through it again")) { app.screen = .wizard }
-            Item(sign: Sign.licences, title: t("Licencje", "Licences"), note: t("Programy innych autorów w tej aplikacji", "Other authors' programs in this app")) { app.screen = .licences }
+            Item(sign: Sign.storage, title: t("Miejsce w telefonie", "Space on the phone"), note: t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { app.screen = .storage }
+            Item(sign: Sign.guide, title: t("Kreator", "Guide"), note: t("Język, konto, profil i wygoda krok po kroku", "Language, account, profile and comfort step by step")) { app.screen = .wizard }
+            Item(sign: Sign.licences, title: t("Licencje", "Licences"), note: t("Otwarte oprogramowanie, z którego korzystamy", "Open source software we use")) { app.screen = .licences }
         }
         .onAppear { fps = Settings.fps(Install(profile: app.profile).options) }
         // before the session starts nobody asked the server for this yet
@@ -217,9 +221,16 @@ struct StatsPage: View {
     @Environment(Launcher.self) private var app
     @State private var sums = PlayTime.sums()
     @State private var days = PlayTime.last(14)
+    @State private var profiles = PlayTime.byProfile()
 
     var body: some View {
         Page(title: t("Statystyki", "Statistics")) {
+            if profiles.isEmpty { Note(t("Jeszcze nic tu nie ma. Czas gry liczy się sam, bez konta SlashClient, i zostaje w telefonie.", "Nothing here yet. Play time is counted by itself, without a SlashClient account, and stays on the phone.")) } else { times }
+        }
+    }
+
+    @ViewBuilder private var times: some View {
+            let names = Dictionary(Profiles.all().map { ($0.key, $0.name) }) { a, _ in a }
             Card {
                 Heading(sign: Sign.stats, title: t("Czas gry", "Play time"))
                 Line(what: t("Dzisiaj", "Today"), value: PlayTime.text(sums.today))
@@ -229,7 +240,9 @@ struct StatsPage: View {
             }
             Card {
                 let most = max(days.map(\.ms).max() ?? 0, 1)
+                let longest = PlayTime.text(days.map(\.ms).max() ?? 0)
                 Text(t("Ostatnie 14 dni", "Last 14 days")).font(.outfit(15, bold: true))
+                Note(t("Najdłuższy dzień: \(longest)", "Longest day: \(longest)"))
                 HStack(alignment: .bottom, spacing: 4) {
                     ForEach(days, id: \.day) { d in
                         VStack(spacing: 6) {
@@ -241,8 +254,11 @@ struct StatsPage: View {
                 }
                 .frame(height: 135, alignment: .bottom)
             }
+            Card {
+                Heading(sign: Sign.profiles, title: t("Profile", "Profiles"))
+                ForEach(profiles, id: \.key) { one in Line(what: names[one.key] ?? one.played.name, value: PlayTime.text(one.played.ms) + t(" · gier: \(one.played.games)", " · games: \(one.played.games)")) }
+            }
             LastSessions()
-        }
     }
 }
 
@@ -304,36 +320,47 @@ struct BugReport: View {
     }
 }
 
-/// What the game last said.
+/// The log of the last game, without sign-in data.
 struct ConsolePage: View {
-    @State private var lines: [String] = []
+    @Environment(Launcher.self) private var app
+    @State private var lines: [String]?
     @State private var query = ""
-    private static let file = URL.documentsDirectory.appending(path: "java.log")
 
     var body: some View {
-        let asked = query.trimmingCharacters(in: .whitespaces)
-        let shown = asked.isEmpty ? lines : lines.filter { $0.localizedCaseInsensitiveContains(asked) }
-        Page(title: t("Konsola", "Console")) {
+        let asked = query.trimmingCharacters(in: .whitespaces), all = lines ?? []
+        let shown = asked.isEmpty ? all : all.filter { $0.localizedCaseInsensitiveContains(asked) }
+        VStack(alignment: .leading, spacing: 12) {
+            PageHead(title: t("Konsola", "Console"))
+            if let cause = app.cause {
+                Card {
+                    Text(t("Dlaczego gra się zamknęła", "Why the game closed")).font(.outfit(15, bold: true))
+                    Note(cause)
+                }
+            }
             HStack(spacing: 4) {
                 Field(name: t("Szukaj w logu", "Search the log"), text: $query)
-                Tool(sign: Sign.refresh, name: t("Wczytaj ponownie", "Load again")) { read() }
-                if !lines.isEmpty { ShareLink(item: Bugs.log(), preview: SharePreview("java.log")) { Icon(sign: Sign.share, color: .muted).frame(width: 44, height: 44) }.accessibilityLabel(t("Udostępnij log", "Share the log")) }
+                Tool(sign: Sign.refresh, name: t("Wczytaj ponownie", "Load again")) { Task { await read() } }
+                if !all.isEmpty { ShareLink(item: Bugs.log(), preview: SharePreview("java.log")) { Icon(sign: Sign.share, color: app.look.light).frame(width: 44, height: 44) }.accessibilityLabel(t("Udostępnij log", "Share the log")) }
             }
-            if shown.isEmpty { Note(lines.isEmpty ? t("Log pojawi się po uruchomieniu gry.", "The log appears after the game was started.") : t("Nic nie pasuje.", "Nothing matches.")) } else {
-                Note(t("Najnowsze na górze.", "The newest first."))
+            Note(lines == nil ? t("Wczytuję…", "Loading…") : all.isEmpty ? t("Log pojawi się po pierwszym uruchomieniu gry.", "The log will be here after the first start of the game.")
+                : asked.isEmpty ? t("Linie: \(shown.count). Bez danych logowania.", "Lines: \(shown.count). Without sign-in data.") : t("Znalezione linie: \(shown.count)", "Lines found: \(shown.count)"))
+            ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
                     ForEach(Array(shown.enumerated()), id: \.offset) { _, line in
                         Text(line).font(.caption2.monospaced()).foregroundStyle(line.contains("ERROR") || line.contains("Exception") ? Color.bad : Color.muted).textSelection(.enabled)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // the newest lines are at the end; a new search starts there too
+            .defaultScrollAnchor(.bottom).id("\(asked) \(all.count)").scrollDismissesKeyboard(.immediately)
         }
-        .onAppear { read() }
+        .frame(maxWidth: 720).padding(.horizontal, 16).padding(.top, 24).frame(maxWidth: .infinity)
+        .task { await read() }
     }
 
     /// Only its end, where the trouble is: a mod can write hundreds of thousands of lines.
-    private func read() {
-        let text = String(decoding: ((try? Data(contentsOf: Self.file, options: .mappedIfSafe)) ?? Data()).suffix(1 << 20), as: UTF8.self)
-        lines = text.split(separator: "\n").suffix(5000).reversed().map(String.init)
+    private func read() async {
+        lines = await Task.detached { Bugs.log().split(separator: "\n").suffix(5000).map(String.init) }.value
     }
 }
