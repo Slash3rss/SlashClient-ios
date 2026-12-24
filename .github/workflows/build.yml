@@ -47,8 +47,13 @@ jobs:
           path: hud/build/bundle/*.jar
 
   app:
-    name: Aplikacja na iPhone'a
+    name: Aplikacja na iPhone'a (${{ matrix.part }})
     needs: mod
+    # side by side: the phone's file does not wait for the simulator
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [testy, ipa]
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -89,9 +94,8 @@ jobs:
           "$JAVA_HOME_25_arm64/bin/jar" --create --file build/natives/boot.jar -C build/boot .
       # Java and the libraries exist only for phones; the simulator runs the same code once it is marked as its own
       - name: Java and libraries for the simulator
+        if: matrix.part == 'testy'
         run: |
-          cp -R build/java build/java-phone
-          cp -R build/natives build/natives-phone
           cp build/natives-simulator/* build/natives/
           find build/java build/natives -name '*.dylib' | while read -r lib; do
             xcrun vtool -set-build-version iossim 17.0 27.2 -replace -output "$lib" "$lib"
@@ -99,6 +103,7 @@ jobs:
           done
       - run: brew install xcodegen && xcodegen
       - name: Pick a simulator
+        if: matrix.part == 'testy'
         run: |
           SIM=$(xcrun simctl list devices available -j | jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"][] | select(.name == "iPhone 17") | .udid')
           test -n "$SIM"
@@ -106,29 +111,35 @@ jobs:
           # it takes minutes to be ready, so it starts while the app is being built
           xcrun simctl boot "$SIM"
       - name: Tests in the simulator
+        if: matrix.part == 'testy'
+        timeout-minutes: 20
         run: xcodebuild test -project SlashClient.xcodeproj -scheme SlashClient -destination "id=$SIM" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
       # from there on the console of the tests goes to Java's log
       - name: What Java said
-        if: always()
+        if: always() && matrix.part == 'testy'
         run: find ~/Library/Developer/CoreSimulator/Devices/"$SIM"/data/Containers/Data/Application -name java.log -exec cat {} +
-      - name: Screenshot
+      # the simulator sometimes stops answering, so each command has a time limit and a missing picture stops nothing
+      - name: Screenshots
+        if: matrix.part == 'testy'
+        timeout-minutes: 15
         run: |
-          xcrun simctl bootstatus "$SIM"
-          xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
-          xcrun simctl launch "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)'
-          sleep 8
-          xcrun simctl io "$SIM" screenshot build/ekran.png
-          for page in home profiles stats mods accounts settings phone console; do
-            xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -nick Notch -screen $page
+          limited() { perl -e 'alarm shift; exec @ARGV' "$@" || echo "::warning::Too slow or failed: ${*:2}"; }
+          picture() {
+            limited 60 xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher "${@:2}"
             sleep 5
-            xcrun simctl io "$SIM" screenshot "build/strona-$page.png"
+            limited 60 xcrun simctl io "$SIM" screenshot "build/$1.png"
+          }
+          limited 120 xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
+          picture ekran -AppleLanguages '(pl)'
+          for page in home profiles stats mods accounts settings phone console; do
+            picture "strona-$page" -AppleLanguages '(pl)' -nick Notch -screen $page
           done
           # the look of an ordinary day
-          xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(en)' -nick Notch -seasonal NO
-          sleep 5
-          xcrun simctl io "$SIM" screenshot build/strona-zwykla.png
+          picture strona-zwykla -AppleLanguages '(en)' -nick Notch -seasonal NO
       # the tests have downloaded the game
       - name: The game in the simulator
+        if: matrix.part == 'testy'
+        timeout-minutes: 10
         run: |
           app=$(xcrun simctl get_app_container "$SIM" pl.slashclient.launcher data)/Documents
           xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -play YES
@@ -142,21 +153,22 @@ jobs:
           head -150 "$app"/java-crash.log "$app"/*/crash-reports/* 2>/dev/null || true
           tail -5 "$app"/*/logs/latest.log
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && matrix.part == 'testy'
         with:
           name: symulator
           path: |
             build/*.png
             build/*.log
       - name: Unsigned .ipa
+        if: matrix.part == 'ipa'
         run: |
-          rm -rf build/java build/natives && mv build/java-phone build/java && mv build/natives-phone build/natives
           xcodebuild build -project SlashClient.xcodeproj -scheme SlashClient -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
           mkdir -p build/ipa/Payload
           cp -R build/dd/Build/Products/Release-iphoneos/SlashClient.app build/ipa/Payload/
           # without -y links become files: iloader on Windows may not make links
           (cd build/ipa && zip -qr ../SlashClient-niepodpisany.ipa Payload)
       - uses: actions/upload-artifact@v7
+        if: matrix.part == 'ipa'
         with:
           name: SlashClient-ios
           path: build/SlashClient-niepodpisany.ipa

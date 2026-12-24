@@ -43,8 +43,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.11.0"
-        CFBundleVersion: "14"
+        CFBundleShortVersionString: "0.11.1"
+        CFBundleVersion: "15"
         # the helper looks for the phone's own service (StikJIT's guide)
         NSLocalNetworkUsageDescription: The app looks for the service on this phone that turns JIT on.
         NSBonjourServices: [_remotepairing._tcp]
@@ -77,8 +77,8 @@ targets:
       path: build/Helper-Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.11.0"
-        CFBundleVersion: "14"
+        CFBundleShortVersionString: "0.11.1"
+        CFBundleVersion: "15"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.services
           NSExtensionPrincipalClass: Helper
