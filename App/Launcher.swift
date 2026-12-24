@@ -1,0 +1,168 @@
+import SwiftUI
+
+/// What the pages show and what their buttons do.
+@MainActor @Observable
+final class Launcher {
+    static let shared = Launcher()
+    enum Screen: String { case home, profiles, stats, mods, accounts, settings, phone, console }
+
+    var screen = Screen.home
+    private(set) var account = Keychain.load()
+    private(set) var code: DeviceCode?
+    private(set) var versions: [String] = []
+    var profile = Profiles.current() { didSet { ready = Install(profile: profile).ready } }
+    private(set) var ready = false
+    private(set) var progress: Double?
+    private(set) var starting = false
+    /// The game is on the screen, over the launcher.
+    var playing = false
+    private(set) var debugged = Phone.debugged
+    private(set) var memory = Phone.memory
+    private(set) var testing = false
+    private(set) var testResult = UserDefaults.standard.string(forKey: "testResult") ?? "" { didSet { UserDefaults.standard.set(testResult, forKey: "testResult") } }
+    private(set) var paired = Pairing.saved != nil
+    var message: String?
+    var ended: String?
+    var jitProblem: String?
+    var asksDownload = false
+    private var again: (() async -> Void)?
+    private var signingIn: Task<Void, Never>?
+
+    var seasonal = UserDefaults.standard.object(forKey: "seasonal") == nil || UserDefaults.standard.bool(forKey: "seasonal") { didSet { UserDefaults.standard.set(seasonal, forKey: "seasonal") } }
+    /// Nothing in the launcher moves by itself.
+    var calm = UserDefaults.standard.bool(forKey: "calm") { didSet { UserDefaults.standard.set(calm, forKey: "calm") } }
+    var look: Season { seasonal ? Season.of(.now) : .usual }
+
+    private init() { ready = Install(profile: profile).ready }
+
+    var status: String {
+        if let progress { return t("Pobieranie: \(Int(progress * 100))%", "Downloading: \(Int(progress * 100))%") }
+        if starting { return t("Włączam JIT i grę…", "Turning on JIT and the game…") }
+        if account == nil { return t("Zaloguj się kontem Microsoft, na którym masz Minecrafta.", "Sign in with the Microsoft account that owns Minecraft.") }
+        if !ready { return t("Dotknij GRAJ, a pobierzemy to, czego brakuje.", "Tap PLAY and we will download what is missing.") }
+        if !paired && !debugged { return t("Brakuje pliku parowania: wybierz go w „Telefon i JIT”.", "The pairing file is missing: pick it under “Phone and JIT”.") }
+        return t("Gotowe do gry", "Ready to play")
+    }
+
+    /// Once, when the app opens.
+    func begin() async {
+        if Phone.testRunning {
+            Phone.testRunning = false
+            testResult = t("nie działa: iOS zamknął aplikację", "does not work: iOS closed the app")
+        }
+        ended = await Game.lastEnd()
+        await attempt { versions = try await Core.shared.call("versions") }
+        #if targetEnvironment(simulator)
+        // the build on GitHub has no fingers and no account: `simctl launch … -play YES -screen mods -nick Notch`
+        let trial = UserDefaults.standard
+        if let nick = trial.string(forKey: "nick") { account = Account(name: nick, uuid: "069a79f444e94726a5befca90e38aaf5", token: "0", refresh: "", expiresAt: 4e12) }
+        if let page = trial.string(forKey: "screen").flatMap(Screen.init) { screen = page }
+        if trial.bool(forKey: "play") { await start() }
+        #endif
+    }
+
+    func refresh() {
+        debugged = Phone.debugged
+        memory = Phone.memory
+        // a tool on a computer may have put the file there
+        paired = Pairing.saved != nil
+    }
+
+    func back() { screen = .home }
+
+    // ---- the account
+
+    func signIn() {
+        screen = .accounts
+        signingIn?.cancel()
+        signingIn = Task {
+            await attempt {
+                let asked: DeviceCode = try await Core.shared.call("startCode")
+                try Task.checkCancellation()
+                code = asked
+                while true {
+                    try await Task.sleep(for: .seconds(asked.interval))
+                    let answer: Poll = try await Core.shared.call("poll", asked.device)
+                    try Task.checkCancellation()
+                    if let found = answer.account {
+                        try Keychain.save(found)
+                        account = found
+                        break
+                    }
+                }
+            }
+            // a cancelled one may already have another in its place
+            if !Task.isCancelled { code = nil }
+        }
+    }
+
+    func cancelSignIn() {
+        signingIn?.cancel()
+        code = nil
+    }
+
+    func signOut() {
+        Keychain.remove()
+        account = nil
+    }
+
+    // ---- the game
+
+    func play() {
+        guard !starting, progress == nil else { return }
+        if account == nil { signIn() } else if !ready { asksDownload = true } else { Task { await start() } }
+    }
+
+    func download() async {
+        let installed = Install(profile: profile)
+        progress = 0
+        // the screen going dark would stop the download
+        UIApplication.shared.isIdleTimerDisabled = true
+        await attempt { try await installed.run { self.progress = $0 } }
+        UIApplication.shared.isIdleTimerDisabled = false
+        progress = nil
+        ready = installed.ready
+        if ready { await start() }
+    }
+
+    private func start() async {
+        starting = true
+        again = { await self.start() }
+        await attempt {
+            if let saved = account {
+                let fresh: Account = try await Core.shared.call("refresh", String(decoding: JSONEncoder().encode(saved), as: UTF8.self))
+                try Keychain.save(fresh)
+                account = fresh
+            }
+            try await Game.play(Install(profile: profile), account)
+        }
+        starting = false
+    }
+
+    // ---- the phone
+
+    func test(_ what: @escaping () async throws -> String) async {
+        testing = true
+        testResult = ""
+        again = { await self.test(what) }
+        await attempt { testResult = try await what() }
+        testing = false
+        debugged = Phone.debugged
+    }
+
+    func useStikDebug() {
+        Phone.useStikDebug = true
+        let what = again
+        Task { await what?() }
+    }
+
+    func takePairing(_ picked: Result<URL, Error>) {
+        do { try Pairing.take(picked.get()) } catch { message = error.localizedDescription }
+        paired = Pairing.saved != nil
+        Phone.useStikDebug = false
+    }
+
+    private func attempt(_ work: () async throws -> Void) async {
+        do { try await work() } catch is CancellationError {} catch let e as JITProblem { jitProblem = e.localizedDescription } catch { message = error.localizedDescription }
+    }
+}

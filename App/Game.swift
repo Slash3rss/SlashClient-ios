@@ -18,6 +18,7 @@ enum Game {
         #endif
         UIApplication.shared.isIdleTimerDisabled = true
         let java = options(install, launch), game = arguments(install, launch, account, screen)
+        Launcher.shared.playing = true
         // A timer and not a task: the game stays inside this call until it ends, and iOS would keep everything else that waits
         // for the main thread waiting with it if this were one of those things.
         Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in

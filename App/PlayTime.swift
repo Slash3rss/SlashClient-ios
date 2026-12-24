@@ -44,10 +44,19 @@ enum PlayTime {
 
     struct Sums: Equatable { var today = 0, week = 0, all = 0, streak = 0 }
 
-    static func sums(today: Date = .now) -> Sums {
+    /// The last days, the newest at the end.
+    static func last(_ n: Int, today: Date = .now) -> [(day: String, ms: Int)] {
+        let days = perDay()
+        return (0..<n).reversed().map { names.string(from: Calendar(identifier: .gregorian).date(byAdding: .day, value: -$0, to: today)!) }.map { ($0, days[$0] ?? 0) }
+    }
+
+    private static func perDay() -> [String: Int] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
-        let days = Dictionary(files.filter { $0.pathExtension == "json" }.map { ($0.deletingPathExtension().lastPathComponent, read($0).values.reduce(0) { $0 + $1.ms }) }) { a, _ in a }
-        let calendar = Calendar(identifier: .gregorian)
+        return Dictionary(files.filter { $0.pathExtension == "json" }.map { ($0.deletingPathExtension().lastPathComponent, read($0).values.reduce(0) { $0 + $1.ms }) }) { a, _ in a }
+    }
+
+    static func sums(today: Date = .now) -> Sums {
+        let days = perDay(), calendar = Calendar(identifier: .gregorian)
         func ago(_ n: Int) -> String { names.string(from: calendar.date(byAdding: .day, value: -n, to: today)!) }
         // days in a row up to today, or up to yesterday while today's game is still ahead
         var n = days[ago(0)] == nil ? 1 : 0, streak = 0

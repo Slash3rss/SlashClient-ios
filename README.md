@@ -5,7 +5,7 @@ Aplikacja loguje przez Microsoft, pobiera grę z modem, włącza ją i pokazuje,
 Bez kodu z innych launcherów.
 
 - `core/core.js` – logowanie Microsoft i lista plików gry; działa w silniku JavaScript, który jest w iOS, a testy w Node
-- `App/` – aplikacja w SwiftUI: `Core.swift` uruchamia `core.js`, `Install.swift` pobiera grę, `Profiles.swift` to profile (foldery w „Pliki”), `Mods.swift` mody i paczki z Modrinth, `Buttons.swift` przyciski i ich edytor, `PlayTime.swift` czas gry, `Phone.swift` to konto, JIT i pamięć, `JIT.c` test JIT, `Java.c` uruchamia Javę w aplikacji, `Game.swift` włącza w niej Minecrafta, `TouchControls.swift` to przyciski na ekranie gry (przez `Input.c` do SDL)
+- `App/` – aplikacja w SwiftUI: `Core.swift` uruchamia `core.js`, `Install.swift` pobiera grę, `Look.swift` to wygląd (jak na komputerze i Androidzie), `Launcher.swift` stan aplikacji, `Profiles.swift` to profile (foldery w „Pliki”), `Mods.swift` mody i paczki z Modrinth, `Buttons.swift` przyciski i ich edytor, `PlayTime.swift` czas gry, `Phone.swift` to konto, JIT i pamięć, `JIT.c` test JIT, `Java.c` uruchamia Javę w aplikacji, `Game.swift` włącza w niej Minecrafta, `TouchControls.swift` to przyciski na ekranie gry (przez `Input.c` do SDL)
 - `java/` – `build.sh` buduje Javę 25 na iPhone'a, `Proba.java` to pierwszy program, który ona uruchamia
 - `native/build.sh` – biblioteki gry: SDL3 (z dopisanym `native/input.c` dla przycisków), OpenAL Soft i FreeType ze źródeł, reszta z gotowych wersji na Maca przestawionych na iOS
 - `boot/` – `Main.java` uruchamia się przed grą i o adresy serwerów pyta iOS (`App/Dns.c`); reszta to klasy Javy zamiast tych, które działają tylko na Macu
@@ -29,6 +29,8 @@ Biblioteki gry (teksty licencji są w aplikacji w `natives/licenses`):
 | JNA | Apache-2.0 / LGPL-2.1 |
 | libffi | MIT |
 | [StikJIT](https://github.com/StikDebug/StikJIT) 2.0.1, bez zmian | MPL-2.0 |
+| [Outfit](https://github.com/Outfitio/Outfit-Fonts) (napisy) | OFL-1.1 |
+| [Font Awesome Free](https://fontawesome.com) (ikony) | OFL-1.1, CC BY 4.0 |
 | [idevice](https://github.com/jkcoxson/idevice) (w StikJIT) | MIT |
 
 Na macOS: jary moda (`slashclient-hud-26.3.jar`, `slashclient-hud-26.4.1.jar`) do `mods/`, Java do `build/java`, `bash native/build.sh`, `bash jit/build.sh` i `boot.jar` jak w `build.yml`, potem `xcodegen` i Xcode.

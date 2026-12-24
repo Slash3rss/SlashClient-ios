@@ -140,6 +140,14 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(Mods.projects(p).isEmpty)
     }
 
+    /// Without them the launcher would show Apple's letters and empty squares, and say nothing.
+    func testFonts() {
+        for name in ["Outfit-Medium", "Outfit-Bold", "FontAwesome7Free-Solid"] { XCTAssertEqual(UIFont(name: name, size: 12)?.fontName, name) }
+        for name in ["grass", "logo", "logo_christmas", "logo_halloween", "logo_independence", "logo_newyear"] { XCTAssertNotNil(UIImage(named: name), name) }
+        func look(_ day: String) -> String { Season.of(ISO8601DateFormatter().date(from: day + "T12:00:00Z")!).logo }
+        XCTAssertEqual(["2026-12-05", "2026-12-24", "2027-01-01", "2026-10-31", "2026-11-11"].map(look), ["logo", "logo_christmas", "logo_newyear", "logo_halloween", "logo_independence"])
+    }
+
     func testPlayTime() {
         let kept = PlayTime.folder
         PlayTime.folder = .temporaryDirectory.appending(path: UUID().uuidString)

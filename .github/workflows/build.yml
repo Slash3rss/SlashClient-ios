@@ -118,6 +118,15 @@ jobs:
           xcrun simctl launch "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)'
           sleep 8
           xcrun simctl io "$SIM" screenshot build/ekran.png
+          for page in home profiles stats mods accounts settings phone console; do
+            xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -nick Notch -screen $page
+            sleep 5
+            xcrun simctl io "$SIM" screenshot "build/strona-$page.png"
+          done
+          # the look of an ordinary day
+          xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(en)' -nick Notch -seasonal NO
+          sleep 5
+          xcrun simctl io "$SIM" screenshot build/strona-zwykla.png
       # the tests have downloaded the game
       - name: The game in the simulator
         run: |

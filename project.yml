@@ -43,13 +43,14 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.10.0"
-        CFBundleVersion: "13"
+        CFBundleShortVersionString: "0.11.0"
+        CFBundleVersion: "14"
         # the helper looks for the phone's own service (StikJIT's guide)
         NSLocalNetworkUsageDescription: The app looks for the service on this phone that turns JIT on.
         NSBonjourServices: [_remotepairing._tcp]
         CFBundleLocalizations: [pl, en]
         UILaunchScreen: {}
+        UIAppFonts: [Outfit-Medium.ttf, Outfit-Bold.ttf, icons.ttf]
         # without it SDL refuses to let the game hold the mouse, and the touch buttons cannot tell a world from a menu
         UIApplicationSupportsIndirectInputEvents: true
         # iPhones with a 120 Hz screen give an app 60 without it
@@ -76,8 +77,8 @@ targets:
       path: build/Helper-Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.10.0"
-        CFBundleVersion: "13"
+        CFBundleShortVersionString: "0.11.0"
+        CFBundleVersion: "14"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.services
           NSExtensionPrincipalClass: Helper

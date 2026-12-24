@@ -52,7 +52,7 @@ enum Phone {
     @MainActor private static func withJIT(_ work: @escaping @Sendable () -> String?) async throws -> String {
         if useStikDebug { return try await withStikDebug(work) }
         guard signature & 4 != 0 else { throw JITProblem(t("Aplikacja jest podpisana tak, że iOS nie pozwoli włączyć JIT. Zainstaluj ją jeszcze raz przez iloader.", "The app is signed in a way that keeps iOS from turning JIT on. Install it again with iloader.")) }
-        guard let pairing = Pairing.saved else { throw JITProblem(t("Brakuje pliku parowania. Wybierz go w części „Ten telefon”.", "The pairing file is missing. Pick it under “This phone”.")) }
+        guard let pairing = Pairing.saved else { throw JITProblem(t("Brakuje pliku parowania. Wybierz go w „Telefon i JIT”.", "The pairing file is missing. Pick it under “Phone and JIT”.")) }
         let helper = Task { () -> String? in
             await withCheckedContinuation { done in
                 helper_ask(["pid": Int(getpid()), "pairing": pairing]) { answer, problem in
