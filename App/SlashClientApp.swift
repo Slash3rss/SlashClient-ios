@@ -140,7 +140,7 @@ struct Home: View {
         }
     }
 
-    private func test(_ what: () async throws -> String) async {
+    private func test(_ what: @escaping () async throws -> String) async {
         testing = true
         testResult = ""
         again = { await test(what) }
