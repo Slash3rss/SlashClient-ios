@@ -28,6 +28,7 @@ const internet = (change = {}) => ({ url }) => {
       ].map(([name, os]) => ({ name, rules: os && [{ action: 'allow', os: { name: os } }], downloads: { artifact: { path: `${name.replaceAll(':', '/')}.jar`, url: 'https://x/l.jar', sha1: SHA, size: 3 } } })),
     },
     'https://meta.fabricmc.net/v2/versions/loader/26.3/0.20.1/profile/json': {
+      mainClass: 'Knot',
       libraries: [{ name: 'org.ow2.asm:asm:9.10.1', url: 'https://maven.fabricmc.net/', sha1: SHA, size: 4 }, { name: 'net.fabricmc:fabric-loader:0.20.1', url: 'https://maven.fabricmc.net/' }],
     },
     ...change,
@@ -36,13 +37,42 @@ const internet = (change = {}) => ({ url }) => {
 };
 
 test('plan: libraries for macOS without native parts, one copy of each, every file with a hash', async () => {
-  const { index, files } = await load(internet())('plan', '26.3');
+  const { index, files, launch } = await load(internet())('plan', '26.3');
   assert.equal(index, 'assets/indexes/34.json');
   assert.deepEqual(files.map((f) => f.path), [
-    'versions/26.3/client.jar', 'assets/indexes/34.json', 'libraries/org.lwjgl/lwjgl/3.4.3.jar', 'libraries/ca.weblite/java-objc-bridge/1.1.jar',
+    'versions/26.3/client.jar', 'assets/indexes/34.json', 'libraries/org.lwjgl/lwjgl/3.4.3.jar',
     'libraries/org/ow2/asm/asm/9.10.1/asm-9.10.1.jar', 'libraries/net/fabricmc/fabric-loader/0.20.1/fabric-loader-0.20.1.jar', 'mods/fabric-api-0.170.0+26.3.jar',
   ]);
   assert.ok(files.every((f) => /^[ab]{40}$/.test(f.sha1)));
+  assert.equal(launch.main, 'Knot');
+  assert.equal(launch.assets, '34');
+  assert.deepEqual(launch.classpath, files.map((f) => f.path).filter((p) => /^(versions|libraries)\//.test(p)));
+});
+
+test('options: the first start gets ours, later the player\'s stay and only the graphics are put right', async () => {
+  const run = load(internet());
+  const first = await run('options', '');
+  assert.match(first, /^onboardAccessibility:false$/m);
+  assert.match(first, /^lang:pl_pl$/m);
+  const later = await run('options', 'version:4900\r\nmaxFps:120\r\npreferredGraphicsBackend:"opengl"\r\nkey_key.attack:key.mouse.left\r\n');
+  assert.equal(later, 'version:4900\nmaxFps:120\nkey_key.attack:key.mouse.left\nrenderDistance:8\nonboardAccessibility:false\ntutorialStep:none\nlang:pl_pl\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\n');
+});
+
+test('refresh: a good token stays, an old one is exchanged, no internet keeps the old one', async () => {
+  const account = (expiresAt) => JSON.stringify({ name: 'A', uuid: 'u', token: 'old', refresh: 'r', expiresAt });
+  const none = () => assert.fail('asked the internet');
+  assert.equal((await load(none)('refresh', account(Date.now() + 1e6))).token, 'old');
+  assert.equal((await load(() => ({ status: 0 }))('refresh', account(1))).token, 'old');
+  await assert.rejects(load(() => ({ status: 400, body: { error: 'invalid_grant' } }))('refresh', account(1)), /wygasło/);
+  const pages = {
+    'https://login.microsoftonline.com/consumers/oauth2/v2.0/token': { access_token: 'ms', refresh_token: 'r2' },
+    'https://user.auth.xboxlive.com/user/authenticate': { Token: 'x' },
+    'https://xsts.auth.xboxlive.com/xsts/authorize': { Token: 'y', DisplayClaims: { xui: [{ uhs: 'h' }] } },
+    'https://api.minecraftservices.com/authentication/login_with_xbox': { access_token: 'new', expires_in: 86400 },
+    'https://api.minecraftservices.com/minecraft/profile': { name: 'A', id: 'a'.repeat(32) },
+  };
+  const fresh = await load(({ url }) => ({ body: pages[url] }))('refresh', account(1));
+  assert.deepEqual([fresh.token, fresh.refresh], ['new', 'r2']);
 });
 
 test('plan: a name that leads outside the game folder is refused', async () => {

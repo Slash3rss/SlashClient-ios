@@ -19,6 +19,7 @@ struct Home: View {
     @State private var debugged = Phone.debugged
     @State private var memory = Phone.memory
     @State private var testing = false
+    @State private var starting = false
     @AppStorage("testResult") private var testResult = ""
     @State private var problem: String?
 
@@ -39,6 +40,10 @@ struct Home: View {
             }
             await attempt { versions = try await Core.shared.call("versions") }
             if !versions.isEmpty, !versions.contains(version) { version = versions[0] }
+            #if targetEnvironment(simulator)
+            // the build on GitHub has no fingers and no account: `simctl launch … -play YES`
+            if UserDefaults.standard.bool(forKey: "play") { await play() }
+            #endif
         }
         // ends by itself when the player cancels, or when the account is here
         .task(id: code?.device) {
@@ -90,11 +95,12 @@ struct Home: View {
             } else {
                 Button(t("Pobierz grę z modem SlashClient", "Download the game with the SlashClient mod")) { Task { await install() } }.disabled(versions.isEmpty)
             }
-            Button(t("Graj", "Play")) {}.disabled(true)
+            Button(t("Graj", "Play")) { Task { await play() } }.disabled(!ready || account == nil || starting || progress != nil)
+            if starting { Text(t("Czekam na StikDebug…", "Waiting for StikDebug…")) }
         } header: {
             Text("Minecraft")
         } footer: {
-            Text(t("Gra jeszcze się nie uruchamia: Java jest dopiero w próbach, a grafiki i dźwięku gry jeszcze brakuje.", "The game does not start yet: Java is only being tried out, and the game's graphics and sound are still missing."))
+            Text(t("To pierwsza próba: gra ma dojść do menu. Przycisków do grania jeszcze nie ma.", "This is a first trial: the game should reach its menu. There are no buttons for playing yet."))
         }
     }
 
@@ -120,6 +126,19 @@ struct Home: View {
         await attempt { testResult = try await what() }
         testing = false
         debugged = Phone.debugged
+    }
+
+    private func play() async {
+        starting = true
+        await attempt {
+            if let saved = account {
+                let fresh: Account = try await Core.shared.call("refresh", String(decoding: JSONEncoder().encode(saved), as: UTF8.self))
+                try Keychain.save(fresh)
+                account = fresh
+            }
+            try await Game.play(Install(version: version), account)
+        }
+        starting = false
     }
 
     private func install() async {

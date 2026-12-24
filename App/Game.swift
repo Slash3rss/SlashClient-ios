@@ -1,0 +1,76 @@
+import Foundation
+import UIKit
+
+/// Starts Minecraft inside this app. What it prints is in java.log, next to the player's worlds.
+enum Game {
+    /// `account` nil: the game opens as a player who is not signed in, only for trials in the simulator.
+    @MainActor static func play(_ install: Install, _ account: Account?) async throws {
+        guard let launch = install.launch else { throw Problem(t("Najpierw pobierz grę.", "Download the game first.")) }
+        try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? ""))
+        #if targetEnvironment(simulator)
+        let asks = false
+        #else
+        let asks = true
+        try await Phone.readyForJava()
+        #endif
+        UIApplication.shared.isIdleTimerDisabled = true
+        let screen = UIScreen.main.bounds.size
+        let java = options(install, launch), game = arguments(install, launch, account, screen)
+        // A timer and not a task: the game stays inside this call until it ends, and iOS would keep everything else that waits
+        // for the main thread waiting with it if this were one of those things.
+        Timer.scheduledTimer(withTimeInterval: 0.1, repeats: false) { _ in
+            chdir(install.dir.path)
+            setenv("HOME", install.dir.path, 1)
+            setenv("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight", 1)
+            if let problem = Phone.startJava(asks: asks, java) {
+                print("Java did not start:", problem)
+                exit(1)
+            }
+            Phone.testRunning = false
+            var list = game.map { strdup($0) }
+            java_game(natives, launch.main.replacingOccurrences(of: ".", with: "/"), &list, Int32(list.count))
+        }
+    }
+
+    private static let natives = Bundle.main.bundleURL.appending(path: "natives").path
+
+    private static func prepareOptions(_ install: Install, _ text: String) throws {
+        try FileManager.default.createDirectory(at: install.dir, withIntermediateDirectories: true)
+        try text.write(to: install.options, atomically: true, encoding: .utf8)
+    }
+
+    private static func options(_ install: Install, _ launch: Launch) -> [String] {
+        let classes = ["\(natives)/boot.jar"] + launch.classpath.map { Install.shared.appending(path: $0).path }
+        return [
+            "-Djava.class.path=" + classes.joined(separator: ":"),
+            "-Xmx2048m",
+            "-XX:StackShadowPages=32",
+            "--enable-native-access=ALL-UNNAMED",
+            "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",
+            "-Djava.io.tmpdir=" + FileManager.default.temporaryDirectory.path,
+            "-Duser.home=" + install.dir.path,
+            "-Djava.awt.headless=true",
+            "-Djava.library.path=" + natives,
+            "-Dorg.lwjgl.librarypath=" + natives,
+            // the game checks that some OpenGL can be loaded, even when it draws with Vulkan
+            "-Dorg.lwjgl.opengl.libname=/System/Library/Frameworks/OpenGLES.framework/OpenGLES",
+            // the phone's own allocator, instead of one more library
+            "-Dorg.lwjgl.system.allocator=system",
+            "-Djna.boot.library.path=" + natives,
+            "-Djna.nosys=true",
+            "-DFabricMcEmu=net.minecraft.client.main.Main",
+            "-Dminecraft.launcher.brand=SlashClient",
+        ]
+    }
+
+    private static func arguments(_ install: Install, _ launch: Launch, _ account: Account?, _ screen: CGSize) -> [String] {
+        [
+            // the game is always played with the phone on its side
+            "--width", "\(Int(max(screen.width, screen.height)))", "--height", "\(Int(min(screen.width, screen.height)))",
+            "--username", account?.name ?? "Proba", "--uuid", (account?.uuid ?? "00000000-0000-4000-8000-000000000000").replacingOccurrences(of: "-", with: ""),
+            "--accessToken", account?.token ?? "0",
+            "--version", install.version, "--gameDir", install.dir.path,
+            "--assetsDir", Install.shared.appending(path: "assets").path, "--assetIndex", launch.assets, "--versionType", "release",
+        ]
+    }
+}

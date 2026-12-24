@@ -78,25 +78,46 @@ enum Phone {
     @MainActor static func testJIT() async throws -> String { try await withStikDebug(tryCode) }
 
     @MainActor static func testJava() async throws -> String {
+        try mayStartJava()
+        return try await withStikDebug { listening() ? tryJava(asks: true) : nil }
+    }
+
+    /// For the game, which starts Java on the main thread right after this. `testRunning` then stays on until Java runs.
+    @MainActor static func readyForJava() async throws {
+        try mayStartJava()
+        _ = try await withStikDebug { listening() ? "" : nil }
+        testRunning = true
+    }
+
+    private static func mayStartJava() throws {
         // iOS keeps Java in the app until the app is closed, and it can be started only once
         guard !javaStarted else { throw Problem(t("Zamknij aplikację i otwórz ją jeszcze raz.", "Close the app and open it again.")) }
-        return try await withStikDebug {
-            // only to be sure the script listens: without it Java would take the app down
-            var answered = false
-            guard jit_prepare(Int(getpagesize()), &answered) != nil, answered else { return nil }
-            return tryJava(asks: true)
-        }
+    }
+
+    /// Without the script listening Java would take the app down.
+    @Sendable private static func listening() -> Bool {
+        var answered = false
+        return jit_prepare(Int(getpagesize()), &answered) != nil && answered
     }
 
     nonisolated(unsafe) private static var javaStarted = false
 
     @Sendable static func tryJava(asks: Bool) -> String {
+        if let problem = startJava(asks: asks, ["-Djava.class.path=\(javaHome)/proba.jar", "-Xmx512m"]) { return problem }
+        var answer = [CChar](repeating: 0, count: 500)
+        let status = java_try(&answer, answer.count)
+        return status == 0 ? String(cString: answer) : t("nie działa (\(status))", "does not work (\(status))")
+    }
+
+    private static let javaHome = Bundle.main.bundleURL.appending(path: "java").path
+
+    /// nil: Java runs, and belongs to the thread that called this.
+    static func startJava(asks: Bool, _ options: [String]) -> String? {
         javaStarted = true
         var answer = [CChar](repeating: 0, count: 500)
-        let home = Bundle.main.bundleURL.appending(path: "java").path, folder = URL.documentsDirectory.path
-        let status = java_try(home, folder, asks, &answer, answer.count)
-        let text = String(cString: answer)
-        return status == 0 ? text : t("nie działa (\(status)) \(text)", "does not work (\(status)) \(text)")
+        var list = options.map { strdup($0) }
+        let status = java_start(javaHome, URL.documentsDirectory.path, asks, &list, Int32(list.count), &answer, answer.count)
+        return status == 0 ? nil : t("nie działa (\(status)) ", "does not work (\(status)) ") + String(cString: answer)
     }
 
     @Sendable private static func tryCode() -> String? {

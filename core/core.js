@@ -59,6 +59,16 @@ var core = (() => {
     throw new Problem(t('Logowanie przerwane.', 'Sign-in was cancelled.'));
   }
 
+  /** The same account with a new token when the old one is about to end. Without internet it stays as it is: the game then plays without servers. */
+  async function refresh(account) {
+    const old = JSON.parse(account);
+    if (old.expiresAt > Date.now()) return old;
+    const answer = await form(`${MS}/token`, { grant_type: 'refresh_token', client_id: CLIENT_ID, refresh_token: old.refresh, scope: SCOPE }).catch(() => null);
+    if (!answer) return old;
+    if (answer.status !== 200) throw new Problem(t('Logowanie wygasło. Wyloguj się i zaloguj jeszcze raz.', 'The sign-in has expired. Sign out and sign in again.'));
+    return minecraft(answer.body);
+  }
+
   /** Microsoft's answer -> Xbox Live -> XSTS -> Minecraft. */
   async function minecraft(ms) {
     const xbl = await post('https://user.auth.xboxlive.com/user/authenticate', {
@@ -114,8 +124,8 @@ var core = (() => {
     return text.trim().slice(0, 40);
   }
 
-  /** Mojang's libraries that Java on an iPhone can use: those for macOS, without their native parts, which iOS does not load. */
-  const wanted = (l) => !/:(natives-|osx-|linux-)/.test(l.name) && (!l.rules || l.rules.some((r) => r.action === 'allow' && (!r.os || r.os.name === 'osx')));
+  /** Mojang's libraries that Java on an iPhone can use: those for macOS, without their native parts, which iOS does not load. For the bridge to a Mac's menus see boot/. */
+  const wanted = (l) => !/:(natives-|osx-|linux-)/.test(l.name) && !l.name.startsWith('ca.weblite:java-objc-bridge:') && (!l.rules || l.rules.some((r) => r.action === 'allow' && (!r.os || r.os.name === 'osx')));
 
   /** Every file of a version except its sounds and languages, which are listed in the file at `index` (see `objects`). */
   async function plan(version) {
@@ -140,7 +150,8 @@ var core = (() => {
       })),
       file(`mods/fabric-api-${api}.jar`, apiUrl, await sha1Of(apiUrl)),
     ];
-    return { index, files };
+    const classpath = files.map((f) => f.path).filter((p) => p.endsWith('.jar') && !p.startsWith('mods/'));
+    return { index, files, launch: { main: fabric.mainClass, classpath, assets: game.assetIndex.id } };
   }
 
   /** The files in Mojang's index, which names each by its hash. */
@@ -152,7 +163,19 @@ var core = (() => {
     });
   }
 
-  const api = { versions: () => Object.keys(VERSIONS), startCode, poll, plan, objects };
+  /** The game's options.txt before a start, `name:value` lines. What the player set stays, except what would stop the game on a phone. */
+  function options(text) {
+    const lines = text.split(/\r?\n/).filter(Boolean), name = (l) => l.split(':')[0], has = new Set(lines.map(name));
+    const first = { maxFps: '60', renderDistance: '8', onboardAccessibility: 'false', tutorialStep: 'none', lang: polish ? 'pl_pl' : 'en_us' };
+    // after an unclean end the game would switch itself to OpenGL, which iOS does not have
+    const always = { preferredGraphicsBackend: '"vulkan"', startedCleanly: 'true' };
+    return [
+      ...lines.filter((l) => !(name(l) in always)),
+      ...Object.entries({ ...first, ...always }).filter(([k]) => k in always || !has.has(k)).map(([k, v]) => `${k}:${v}`),
+    ].join('\n') + '\n';
+  }
+
+  const api = { versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options };
 
   return {
     setPolish(yes) { polish = yes; },

@@ -11,7 +11,10 @@ struct Install {
     var dir: URL { URL.documentsDirectory.appending(path: "Minecraft \(version)") }
     private var marker: URL { Self.shared.appending(path: "versions/\(version)/ready") }
 
-    var ready: Bool { FileManager.default.fileExists(atPath: marker.path) }
+    /// Written last, so it is there only when everything else is.
+    var launch: Launch? { (try? Data(contentsOf: marker)).flatMap { try? JSONDecoder().decode(Launch.self, from: $0) } }
+    var ready: Bool { launch != nil }
+    var options: URL { dir.appending(path: "options.txt") }
 
     private func place(_ file: GameFile) -> URL { (file.path.hasPrefix("mods/") ? dir : Self.shared).appending(path: file.path) }
 
@@ -52,7 +55,7 @@ struct Install {
         var shared = Self.shared, values = URLResourceValues()
         values.isExcludedFromBackup = true
         try shared.setResourceValues(values)
-        try Data().write(to: marker)
+        try JSONEncoder().encode(plan.launch).write(to: marker)
     }
 
     @discardableResult

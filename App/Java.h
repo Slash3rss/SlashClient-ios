@@ -1,7 +1,14 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-/// Starts Java from `home` inside this app and runs Proba from its proba.jar, whose answer goes to `answer`.
-/// `asks`: Java gets its memory for code from StikDebug, which must be listening. Works once in an app's life.
-/// 0: it works, 1: no libjvm (why is in `answer`), 2: Java did not start, 3: the program failed. Details are in the log.
-int java_try(const char *_Nonnull home, const char *_Nonnull folder, bool asks, char *_Nonnull answer, size_t size);
+/// Starts Java from `home` inside this app with `options`. What it prints goes to java.log in `folder`.
+/// `asks`: Java gets its memory for code from StikDebug, which must be listening. Works once in an app's life, and the
+/// thread that calls it must also call the two below. 0: it runs, 1: no libjvm (why is in `answer`), 2: it did not start.
+int java_start(const char *_Nonnull home, const char *_Nonnull folder, bool asks, char *_Nullable *_Nonnull options, int count, char *_Nonnull answer, size_t size);
+
+/// Runs Proba, whose answer goes to `answer`. 3: it failed, and java.log says why.
+int java_try(char *_Nonnull answer, size_t size);
+
+/// Runs `name` (with slashes) with `arguments` until the game ends. Only on the app's main thread, where iOS wants its windows
+/// made. `natives`: the folder with the game's libraries.
+void java_game(const char *_Nonnull natives, const char *_Nonnull name, char *_Nullable *_Nonnull arguments, int count);

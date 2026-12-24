@@ -12,11 +12,13 @@ struct Problem: LocalizedError {
     init(_ text: String) { errorDescription = text }
 }
 
-struct Account: Codable { let name, uuid, token, refresh: String; let expiresAt: Double }
+struct Account: Codable, Sendable { let name, uuid, token, refresh: String; let expiresAt: Double }
 struct DeviceCode: Decodable { let device, user, page: String; let interval: Double }
 struct Poll: Decodable { let account: Account? }
 struct GameFile: Decodable, Sendable { let path, url, sha1: String; let size: Int64? }
-struct Plan: Decodable { let index: String; let files: [GameFile] }
+/// What starts the game: its main class, the jars Java reads and the list of its sounds and languages.
+struct Launch: Codable, Sendable { let main: String; let classpath: [String]; let assets: String }
+struct Plan: Decodable { let index: String; let files: [GameFile]; let launch: Launch }
 
 /// Runs core/core.js, which is tested on a computer too, in the JavaScript engine that is part of iOS.
 @MainActor

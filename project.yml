@@ -20,8 +20,14 @@ targets:
       - path: build/java # made by java/build.sh
         type: folder
         buildPhase: resources
+      - path: build/natives # made by native/build.sh
+        type: folder
+        buildPhase: resources
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: pl.slashclient.launcher
+      # the game runs on the main thread, where iOS gives 1 MB of stack unless the app asks for more; a debug build would ask in the wrong file
+      OTHER_LDFLAGS: ["-Wl,-stack_size,0x1000000"]
+      ENABLE_DEBUG_DYLIB: NO
       SWIFT_OBJC_BRIDGING_HEADER: App/Bridge.h
       # jni.h, from the Java on the computer that builds
       HEADER_SEARCH_PATHS: ["${JAVA_HOME_25_arm64}/include", "${JAVA_HOME_25_arm64}/include/darwin"]
@@ -31,8 +37,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.3.0"
-        CFBundleVersion: "3"
+        CFBundleShortVersionString: "0.4.0"
+        CFBundleVersion: "4"
         CFBundleLocalizations: [pl, en]
         UILaunchScreen: {}
         # worlds and mods show up in the Files app
