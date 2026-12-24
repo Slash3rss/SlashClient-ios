@@ -60,7 +60,9 @@ struct LoaderChoice: View {
                     Button(usual) { set(p.loader, "") }
                     ForEach(all, id: \.self) { v in Button(v) { set(p.loader, v) } }
                 }
-                if !p.loaderVersion.isEmpty { Note(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć.", "With an older version newer mods, the SlashClient mod too, may not start.")) }
+                if let needs = Install(profile: p).needsLoader {
+                    Note(t("Mod SlashClient wymaga \(p.loaderName) \(needs) lub nowszej, więc z tą wersją gra ruszy bez niego.", "The SlashClient mod needs \(p.loaderName) \(needs) or newer, so with this version the game starts without it."), .gold)
+                } else if !p.loaderVersion.isEmpty { Note(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć.", "With an older version newer mods, the SlashClient mod too, may not start.")) }
             }
             if !p.loads.isEmpty, !Install(profile: p).ready { Note(t("Brakujące pliki pobiorą się przy następnym GRAJ.", "Files that are missing are downloaded at the next PLAY.")) }
         }

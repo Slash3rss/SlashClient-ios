@@ -36,6 +36,8 @@ struct Install {
         return has.isEmpty || Versions.compare(has, one.build.loader) >= 0 ? one : nil
     }
     var withHud: Bool { ours != nil }
+    /// The NeoForge or Forge our mod would need, when this profile's is older.
+    var needsLoader: String? { ours == nil && profile.hud && profile.installer ? OurMod.build(version, profile.loader)?.build.loader : nil }
     var hud: URL { dir.appending(path: "mods/slashclient-hud.jar") }
     var options: URL { dir.appending(path: "options.txt") }
 
