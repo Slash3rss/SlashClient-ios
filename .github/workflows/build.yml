@@ -203,7 +203,8 @@ jobs:
           xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -play YES
           for i in $(seq 1 12); do
             sleep 15
-            xcrun simctl io "$SIM" screenshot "build/gra-$i.png"
+            # on a busy machine one can fail, and the log below says more
+            perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl io "$SIM" screenshot "build/gra-$i.png" || true
             xcrun simctl spawn "$SIM" launchctl list | grep -q pl.slashclient.launcher || { echo "The app is closed"; break; }
           done
           cp "$app"/*.png "$app"/*.log "$app"/*/logs/latest.log build/ || true
