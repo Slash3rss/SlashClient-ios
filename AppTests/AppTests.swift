@@ -141,6 +141,47 @@ final class AppTests: XCTestCase {
     }
 
     /// Without them the launcher would show Apple's letters and empty squares, and say nothing.
+    func testDatapacksAndChosenVersions() async throws {
+        let p = Profile(dir: .temporaryDirectory.appending(path: UUID().uuidString), version: "26.3", name: "Test")
+        defer { try? FileManager.default.removeItem(at: p.dir) }
+        let all: [Build] = try await Core.shared.call("versionsOf", "mOgUt4GM", "mods", "26.3")
+        let last = try XCTUnwrap(all.last)
+        try await Mods.install(p, .mods, "mOgUt4GM", chosen: last.id)
+        XCTAssertTrue(Mods.projects(p).contains("mOgUt4GM"))
+        let found: [Found] = try await Core.shared.call("search", "", "datapacks", "26.3", "0")
+        let pack = try XCTUnwrap(found.first), world = Mods.within(p, p.dir.appending(path: "saves/Swiat"))
+        try await Mods.install(world, .datapacks, pack.project)
+        print("DATAPACK:", Mods.list(world, .datapacks).map(\.name))
+        XCTAssertEqual(Mods.list(world, .datapacks).count, 1)
+        XCTAssertEqual(Mods.projects(world), [pack.project])
+    }
+
+    func testModpack() async throws {
+        let kept = Profiles.root
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: Profiles.root); Profiles.root = kept }
+        // the most popular one that runs here
+        let found: [Found] = try await Core.shared.call("search", "", "modpacks", "", "0")
+        let first = try XCTUnwrap(found.first), files: [Extra] = try await Core.shared.call("pick", first.project, "modpacks", "", "[]", "")
+        let file = try await Install.fetch(files[0].url, files[0].sha1)
+        var last = 0.0
+        let made = try await Modpacks.install(file) { last = $0 }
+        print("MODPACK:", first.title, made.name, made.version, Mods.list(made, .mods).count, "mods", Mods.projects(made).count, "known")
+        XCTAssertEqual(last, 1, accuracy: 0.001)
+        XCTAssertEqual(Profiles.all(), [made])
+        XCTAssertGreaterThan(Mods.list(made, .mods).count, 3)
+        XCTAssertFalse(Mods.projects(made).isEmpty)
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: made.dir.appending(path: "mods").path).contains { $0.hasPrefix("fabric-api-") })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: Profiles.stage.path))
+        // no pack at all: nothing changes
+        await XCTAssertThrowsErrorAsync(try await Modpacks.install(Bundle.main.url(forResource: "slashclient-hud-26.3", withExtension: "jar")!) { _ in })
+        XCTAssertEqual(Profiles.all(), [made])
+    }
+
+    private func XCTAssertThrowsErrorAsync(_ work: @autoclosure () async throws -> Profile) async {
+        do { _ = try await work(); XCTFail("no error") } catch {}
+    }
+
     func testWorlds() throws {
         let files = FileManager.default, p = Profile(dir: .temporaryDirectory.appending(path: UUID().uuidString), version: "26.3", name: "Test")
         defer { try? files.removeItem(at: p.dir) }

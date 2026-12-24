@@ -162,6 +162,29 @@ test('Modrinth: a mod comes with what it needs and the player lacks, and a relea
   await assert.rejects(load(() => ({ status: 500 }))('search', 'x', 'mods', '26.3', '0'), /Modrinth nie odpowiada/);
 });
 
+test('Modrinth: a chosen version, and a modpack for the newest game that runs here', async () => {
+  const file = (n, end) => ({ project_id: 'p', id: n, version_number: n, dependencies: [], files: [{ filename: n + end, url: `https://x/${n}`, primary: true, hashes: { sha1: 'a'.repeat(40) } }] });
+  const packs = [{ ...file('old-game', '.mrpack'), version_type: 'release', game_versions: ['26.3'] }, { ...file('beta', '.mrpack'), version_type: 'beta', game_versions: ['26.4.1'] }, { ...file('good', '.mrpack'), version_type: 'release', game_versions: ['26.4.1', '1.0'] }];
+  const mods = ['2', '1'].map((n) => ({ ...file(n, '.jar'), game_versions: ['26.3'] }));
+  const core = load(({ url }) => ({ status: 200, body: JSON.stringify(url.includes('mrpack') || url.includes('26.4.1') ? packs : mods) }));
+  assert.deepEqual((await core('pick', 'p', 'mods', '26.3', '[]')).map((f) => f.name), ['2.jar']);
+  assert.deepEqual((await core('pick', 'p', 'mods', '26.3', '["p"]', '1')).map((f) => f.name), ['1.jar']);
+  assert.deepEqual((await core('pick', 'p', 'modpacks', '26.3', '[]')).map((f) => f.name), ['good.mrpack']);
+  assert.deepEqual((await core('versionsOf', 'p', 'modpacks', '26.3')).map((v) => [v.name, v.type, v.games]), [['old-game', 'release', ['26.3']], ['beta', 'beta', ['26.4.1']], ['good', 'release', ['26.4.1']]]);
+});
+
+test('pack: what to download, and why a pack cannot be used', async () => {
+  const core = load(() => ({ status: 500 })), sha1 = 'A'.repeat(40), cdn = 'https://cdn.modrinth.com/data/';
+  const one = (path, url, more) => ({ path, downloads: ['http://x/a', url], hashes: { sha1 }, fileSize: 5, ...more });
+  const index = (more) => JSON.stringify({ name: ' Paczka ', dependencies: { minecraft: '26.3', 'fabric-loader': '0.20.1' }, files: [], ...more });
+  assert.deepEqual(await core('pack', index({ files: [one('mods\\a.jar', cdn + 'AbC/versions/1/a.jar'), one('mods/api.jar', cdn + 'P7dR8mSH/versions/1/b.jar'), one('mods/s.jar', 'https://x/s', { env: { client: 'unsupported' } }), one('config/c', 'https://x/c'), one('profile.json', 'https://x/p')] })),
+    { version: '26.3', name: 'Paczka', files: [{ path: 'mods/a.jar', url: cdn + 'AbC/versions/1/a.jar', sha1: 'a'.repeat(40), project: 'AbC', size: 5 }, { path: 'config/c', url: 'https://x/c', sha1: 'a'.repeat(40), project: '', size: 5 }] });
+  await assert.rejects(core('pack', index({ files: [one('../a', 'https://x/a')] })), /bad file/);
+  await assert.rejects(core('pack', 'x'), /To nie jest paczka/);
+  await assert.rejects(core('pack', index({ dependencies: { minecraft: '1.21.1', 'fabric-loader': '1' } })), /dla Minecrafta 1\.21\.1/);
+  await assert.rejects(core('pack', index({ dependencies: { minecraft: '26.3', neoforge: '1' } })), /tylko paczki dla Fabrica/);
+});
+
 test('live: every file of every version is there and matches its hash', { skip: !process.env.LIVE }, async () => {
   const run = load(async ({ url, method, headers, body }) => {
     const r = await fetch(url, { method, headers, body });

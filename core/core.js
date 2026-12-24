@@ -246,7 +246,7 @@ var core = (() => {
   // ---- Modrinth
 
   // what the app calls it -> its type and loader there, and how its files end
-  const KINDS = { mods: ['mod', 'fabric', '.jar'], packs: ['resourcepack', 'minecraft', '.zip'], shaders: ['shader', 'iris', '.zip'] };
+  const KINDS = { mods: ['mod', 'fabric', '.jar'], packs: ['resourcepack', 'minecraft', '.zip'], shaders: ['shader', 'iris', '.zip'], datapacks: ['datapack', 'datapack', '.zip'], modpacks: ['modpack', 'fabric', '.mrpack'] };
   const FABRIC_API = 'P7dR8mSH', MODRINTH = 'https://api.modrinth.com/v2', asked = (list) => encodeURIComponent(JSON.stringify(list));
 
   async function modrinth(path, body) {
@@ -255,9 +255,12 @@ var core = (() => {
     return answer.body;
   }
 
+  // a modpack brings its own version of the game, so any that runs here will do
+  const games = (kind, version) => (kind === 'modpacks' ? Object.keys(VERSIONS) : [version]);
+
   async function search(query, kind, version, offset) {
-    const [type, loader] = KINDS[kind], facets = [[`project_type:${type}`], [`versions:${version}`]];
-    if (kind === 'mods') facets.push([`categories:${loader}`]);
+    const [type, loader] = KINDS[kind], facets = [[`project_type:${type}`], games(kind, version).map((g) => `versions:${g}`)];
+    if (kind === 'mods' || kind === 'modpacks') facets.push([`categories:${loader}`]);
     const { hits } = await modrinth(`/search?query=${encodeURIComponent(query)}&facets=${asked(facets)}&limit=20&offset=${Number(offset)}&index=${query.trim() ? 'relevance' : 'downloads'}`);
     return hits.filter((h) => h.project_id !== FABRIC_API).map((h) => ({ project: h.project_id, title: h.title, text: h.description ?? '', icon: h.icon_url ?? '', downloads: h.downloads ?? 0 }));
   }
@@ -270,17 +273,36 @@ var core = (() => {
     return { project: v.project_id, name: f.filename, url: f.url, sha1: f.hashes.sha1 };
   }
 
-  /** The newest fitting file of a project and of every mod it needs, except those in `have` (JSON): the player has them. */
-  async function pick(project, kind, version, have) {
+  /** Every version of a project that works here, the newest first. */
+  function builds(project, kind, version) {
+    if (!/^[\w-]+$/.test(project)) throw new Error(`bad project ${project}`);
+    return modrinth(`/project/${project}/version?game_versions=${asked(games(kind, version))}&loaders=${asked([KINDS[kind][1]])}`);
+  }
+
+  const versionsOf = async (project, kind, version) => (await builds(project, kind, version)).map((v) =>
+    ({ id: v.id, name: v.version_number, type: v.version_type ?? 'release', date: (v.date_published ?? '').slice(0, 10), games: v.game_versions.filter((g) => games(kind, version).includes(g)) }));
+
+  /** Authors also update their packs for older games, so the newest file is not always for the newest game; and a finished one goes before a beta. */
+  function newest(all, kind, version) {
+    if (kind !== 'modpacks') return all[0];
+    for (const these of [all.filter((v) => v.version_type === 'release'), all]) {
+      for (const g of games(kind, version)) {
+        const v = these.find((one) => one.game_versions.includes(g));
+        if (v) return v;
+      }
+    }
+  }
+
+  /** The newest fitting file of a project (or its version `chosen` by the player) and of every mod it needs, except those in `have` (JSON): the player has them. */
+  async function pick(project, kind, version, have, chosen = '') {
     const done = new Set([FABRIC_API, ...JSON.parse(have)]), queue = [project], out = [];
     done.delete(project);
     while (queue.length) {
       const id = queue.shift();
       if (done.has(id)) continue;
       done.add(id);
-      if (!/^[\w-]+$/.test(id)) throw new Error(`bad project ${id}`);
-      const [v] = await modrinth(`/project/${id}/version?game_versions=${asked([version])}&loaders=${asked([KINDS[kind][1]])}`);
-      if (!v) throw new Problem(t(`Potrzebny plik nie ma wersji dla Minecrafta ${version}.`, `A file this needs has no version for Minecraft ${version}.`));
+      const all = await builds(id, kind, version), v = id === project && chosen ? all.find((one) => one.id === chosen) : newest(all, kind, version);
+      if (!v) throw new Problem(t(`Potrzebny plik nie ma wersji dla Minecrafta ${games(kind, version).join(', ')}.`, `A file this needs has no version for Minecraft ${games(kind, version).join(', ')}.`));
       out.push(extra(v, kind));
       if (kind === 'mods') queue.push(...v.dependencies.filter((d) => d.dependency_type === 'required' && d.project_id).map((d) => d.project_id));
     }
@@ -301,7 +323,29 @@ var core = (() => {
     return out;
   }
 
-  const api = { search, pick, updates, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  /** What a modpack (its modrinth.index.json) wants: the version of the game and the files to download. */
+  function pack(text) {
+    const notOne = () => new Problem(t('To nie jest paczka modów z Modrinth (.mrpack).', 'This is not a modpack from Modrinth (.mrpack).'));
+    let index;
+    try { index = JSON.parse(text); } catch { throw notOne(); }
+    const needs = index?.dependencies, version = needs?.minecraft;
+    if (!version || !Array.isArray(index.files)) throw notOne();
+    if (!(version in VERSIONS)) throw new Problem(t(`Ta paczka jest dla Minecrafta ${version}. Na iPhonie działają: ${Object.keys(VERSIONS).join(', ')}.`, `This pack is for Minecraft ${version}. An iPhone runs: ${Object.keys(VERSIONS).join(', ')}.`));
+    if (!needs['fabric-loader']) throw new Problem(t('Na iPhonie działają na razie tylko paczki dla Fabrica.', 'Only packs for Fabric work on an iPhone for now.'));
+    const files = [];
+    for (const f of index.files) {
+      if (f.env?.client === 'unsupported') continue;
+      const path = f.path.replace(/\\/g, '/'), url = f.downloads.find((u) => u.startsWith('https://')), sha1 = f.hashes.sha1.toLowerCase();
+      if (!url || !/^[0-9a-f]{40}$/.test(sha1) || path.split('/').some((p) => ['', '.', '..'].includes(p))) throw new Error(`bad file ${path}`);
+      const project = url.match(/^https:\/\/cdn\.modrinth\.com\/data\/([A-Za-z0-9]+)\//)?.[1] ?? '';
+      // the launcher's own, and what it keeps in a profile itself
+      if (project === FABRIC_API || ['profile.json', 'modrinth.json'].includes(path)) continue;
+      files.push({ path, url, sha1, project, size: f.fileSize ?? 0 });
+    }
+    return { version, name: String(index.name ?? '').trim().slice(0, 40), files };
+  }
+
+  const api = { search, versionsOf, pick, pack, updates, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

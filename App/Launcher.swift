@@ -125,6 +125,24 @@ final class Launcher {
         if ready { await start() }
     }
 
+    /// A modpack becomes a new profile, which is then the chosen one.
+    func unpack(_ get: @escaping () async throws -> URL) async {
+        guard progress == nil, !starting else { return }
+        progress = 0
+        UIApplication.shared.isIdleTimerDisabled = true
+        await attempt {
+            let file = try await get()
+            defer { try? FileManager.default.removeItem(at: file) }
+            let made = try await Modpacks.install(file) { self.progress = $0 }
+            Profiles.choose(made)
+            profile = made
+            screen = .home
+            message = t("Paczka jest w nowym profilu „\(made.name)”. Dotknij GRAJ.", "The modpack is in a new profile, “\(made.name)”. Tap PLAY.")
+        }
+        UIApplication.shared.isIdleTimerDisabled = false
+        progress = nil
+    }
+
     private func start() async {
         starting = true
         again = { await self.start() }

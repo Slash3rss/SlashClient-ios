@@ -112,24 +112,44 @@ struct ModsPage: View {
     @State private var found: [Found]?
     @State private var more = false
     @State private var trouble = false
+    @State private var worlds: [URL] = []
+    @State private var picked: URL?
+    @State private var choosing: Found?
 
     private var profile: Profile { app.profile }
+    private var world: URL? { worlds.first { $0 == picked } ?? worlds.first }
+    /// Where files of this kind go; nil for a datapack without a world to go to.
+    private var place: Profile? { kind == .datapacks ? world.map { Mods.within(profile, $0) } : profile }
     private var about: String {
         switch kind {
         case .mods: t("Mody z profilu „\(profile.name)” (Minecraft \(profile.version), Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “\(profile.name)” (Minecraft \(profile.version), Fabric). Mods written only for computers may not start on a phone.")
         case .packs: t("Paczki zasobów z profilu „\(profile.name)”. Włączysz je w grze: Opcje, Paczki zasobów.", "Resource packs of the profile “\(profile.name)”. Turn them on in the game: Options, Resource Packs.")
         case .shaders: t("Shadery wymagają moda Iris z zakładki „Mody” i mocnego telefonu; nie każdy zadziała. Włączysz je w opcjach grafiki w grze.", "Shaders need the Iris mod from the “Mods” tab and a strong phone; not every one will work. Turn them on in the game's video settings.")
+        case .datapacks: world == nil ? t("Datapack instaluje się do wybranego świata, a w tym profilu nie ma jeszcze żadnego. Najpierw stwórz świat w grze.", "A datapack is installed into a chosen world, and this profile has none yet. Create a world in the game first.")
+            : t("Datapack instaluje się do wybranego świata i zadziała, gdy znowu go otworzysz.", "A datapack is installed into a chosen world and works when you open it again.")
+        case .modpacks: t("Każda paczka modów to nowy profil; twoje światy i mody zostają, jakie są. Działają paczki dla Fabrica. Duże paczki pisane pod komputer mogą nie ruszyć na telefonie.", "Every modpack is a new profile; your worlds and mods stay as they are. Packs for Fabric work. Big packs written for computers may not start on a phone.")
         }
     }
 
     var body: some View {
         Page(title: t("Mody", "Mods")) {
-            Chips(options: Kind.allCases.map { ($0, $0.label) }, chosen: kind) { kind = $0 }.disabled(busy)
-            Chips(options: [(false, t("Przeglądaj", "Browse")), (true, t("Zainstalowane", "Installed") + (list.isEmpty ? "" : " (\(list.count))"))], chosen: own) { own = $0 }
+            Chips(options: Kind.allCases.map { ($0, $0.label) }, chosen: kind, signs: Dictionary(uniqueKeysWithValues: Kind.allCases.map { ($0, $0.sign) })) { kind = $0 }.disabled(busy)
+            // a modpack becomes a profile, so there is nothing of it to list here
+            if kind != .modpacks { Chips(options: [(false, t("Przeglądaj", "Browse")), (true, t("Zainstalowane", "Installed") + (list.isEmpty ? "" : " (\(list.count))"))], chosen: own) { own = $0 } }
             Note(about)
-            if own { installed } else { search }
+            if kind == .datapacks, worlds.count > 1, let world {
+                Pick(label: t("Świat", "World"), value: world.lastPathComponent) { Icon(sign: Sign.worlds, color: app.look.light) } options: {
+                    ForEach(worlds, id: \.path) { w in Button(w.lastPathComponent) { picked = w; reload() } }
+                }
+                .disabled(busy)
+            }
+            if kind == .modpacks {
+                if let progress = app.progress { ProgressView(value: progress).tint(app.look.accent) }
+                fromFile(t("Wczytaj paczkę z pliku", "Open a modpack file"))
+            }
+            if own && kind != .modpacks { if place != nil { installed } } else { search }
         }
-        .onAppear { reload() }
+        .onAppear { worlds = Worlds.list(profile); reload() }
         .onChange(of: kind) { fresh = nil; found = nil; reload() }
         // the kind too: another one is another search
         .task(id: text + kind.rawValue) {
@@ -137,7 +157,15 @@ struct ModsPage: View {
             if !text.isEmpty { try? await Task.sleep(for: .seconds(0.4)) }
             if !Task.isCancelled { await look(from: 0) }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .data]) { result in attempt { try Mods.add(profile, kind, result.get()) } }
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .data]) { result in
+            if kind == .modpacks { unpackFile(result) } else if let place { attempt { try Mods.add(place, kind, result.get()) } }
+        }
+        .sheet(item: $choosing) { f in
+            Builds(found: f, kind: kind, version: profile.version) { b in
+                choosing = nil
+                add(f, b.id)
+            }
+        }
         .alert(t("Usunąć z profilu?", "Delete from the profile?"), isPresented: Binding($deleted), presenting: deleted) { m in
             Button(t("Usuń", "Delete"), role: .destructive) { attempt { try Mods.delete(m) } }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
@@ -150,20 +178,24 @@ struct ModsPage: View {
     @ViewBuilder private var installed: some View {
         if list.isEmpty { Note(t("Nic tu jeszcze nie ma. Znajdziesz coś w „Przeglądaj” albo dodasz z pliku.", "Nothing here yet. Find something under “Browse” or add a file.")) } else {
             Card {
-                Heading(sign: kind == .mods ? Sign.mods : kind == .packs ? Sign.palette : Sign.shader, title: t("Zainstalowane", "Installed"))
+                Heading(sign: kind.sign, title: t("Zainstalowane", "Installed"))
                 ForEach(list) { row($0) }
                 if let fresh, fresh.isEmpty { Note(t("Wszystko, co jest na Modrinth, masz w najnowszej wersji.", "Everything that is on Modrinth is up to date.")) } else if let fresh {
                     Primary(t("Aktualizuj wszystkie (\(fresh.count))", "Update all (\(fresh.count))")) { work { for m in list { try await update(m) } } }
                 } else {
                     Item(sign: Sign.update, title: t("Sprawdź aktualizacje", "Check for updates"), note: t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) {
-                        work { fresh = Dictionary(try await Mods.updates(profile, kind).map { ($0.old.id, $0.new) }) { a, _ in a } }
+                        work { fresh = Dictionary(try await Mods.updates(place ?? profile, kind).map { ($0.old.id, $0.new) }) { a, _ in a } }
                     }
                 }
                 if busy { Note(t("Chwila…", "One moment…"), app.look.light) }
             }
             .disabled(busy)
         }
-        Item(sign: Sign.take, title: t("Dodaj z pliku", "Add from a file"), note: t("Plik \(kind.end) z telefonu", "A \(kind.end) file on the phone")) { picking = true }.disabled(busy)
+        fromFile(t("Dodaj z pliku", "Add from a file"))
+    }
+
+    private func fromFile(_ title: String) -> some View {
+        Item(sign: Sign.take, title: title, note: t("Plik \(kind.end) z telefonu", "A \(kind.end) file on the phone")) { picking = true }.disabled(busy || app.progress != nil)
     }
 
     private func row(_ m: Mod) -> some View {
@@ -183,8 +215,8 @@ struct ModsPage: View {
     }
 
     private func update(_ m: Mod) async throws {
-        guard let new = fresh?[m.id] else { return }
-        try await Mods.install(profile, kind, new.project, update: (m, new))
+        guard let new = fresh?[m.id], let place else { return }
+        try await Mods.install(place, kind, new.project, update: (m, new))
         fresh?[m.id] = nil
     }
 
@@ -196,7 +228,7 @@ struct ModsPage: View {
             Field(name: t("Nazwa", "Name"), text: $text)
             if trouble { Note(t("Nie udało się połączyć z Modrinth. Sprawdź internet i szukaj jeszcze raz.", "Modrinth could not be reached. Check your connection and search again."), .bad) } else if found == nil {
                 Note(t("Szukam…", "Searching…"))
-            } else if found?.isEmpty == true { Note(t("Nic nie znaleziono dla Minecrafta \(profile.version).", "Nothing found for Minecraft \(profile.version).")) }
+            } else if found?.isEmpty == true { Note(kind == .modpacks ? t("Nic nie znaleziono dla wersji gry, które działają na iPhonie.", "Nothing found for the versions of the game that run on an iPhone.") : t("Nic nie znaleziono dla Minecrafta \(profile.version).", "Nothing found for Minecraft \(profile.version).")) }
             if busy { Note(t("Pobieranie…", "Downloading…"), app.look.light) }
             ForEach(found ?? []) { result($0) }
             if more { Item(sign: Sign.down, title: t("Pokaż więcej", "Show more"), note: "") { Task { await look(from: found?.count ?? 0) } } }
@@ -211,8 +243,39 @@ struct ModsPage: View {
                 Text(f.text).font(.outfit(13)).foregroundStyle(Color.muted).lineLimit(2)
             }
             Spacer(minLength: 0)
-            if here.contains(f.project) { Icon(sign: Sign.done, color: app.look.light).frame(width: 44, height: 44) } else {
-                Tool(sign: Sign.add, name: t("Dodaj: \(f.title)", "Add: \(f.title)"), color: app.look.light) { work { try await Mods.install(profile, kind, f.project) } }.disabled(busy)
+            if place != nil {
+                HStack(spacing: 0) {
+                    Tool(sign: Sign.list, name: t("Wybierz wersję: \(f.title)", "Choose a version: \(f.title)")) { choosing = f }
+                    if here.contains(f.project) { Icon(sign: Sign.done, color: app.look.light).frame(width: 44, height: 44) } else {
+                        Tool(sign: Sign.add, name: t("Dodaj: \(f.title)", "Add: \(f.title)"), color: app.look.light) { add(f) }
+                    }
+                }
+                .disabled(busy || app.progress != nil)
+            }
+        }
+    }
+
+    /// Without a version chosen by the player it is the newest one that fits.
+    private func add(_ f: Found, _ chosen: String = "") {
+        if kind == .modpacks {
+            Task {
+                await app.unpack {
+                    let files: [Extra] = try await Core.shared.call("pick", f.project, Kind.modpacks.rawValue, "", "[]", chosen)
+                    guard let pack = files.first else { throw Problem(f.title) }
+                    return try await Install.fetch(pack.url, pack.sha1)
+                }
+            }
+        } else if let place { work { try await Mods.install(place, kind, f.project, chosen: chosen) } }
+    }
+
+    private func unpackFile(_ result: Result<URL, Error>) {
+        Task {
+            await app.unpack {
+                let picked = try result.get(), open = picked.startAccessingSecurityScopedResource()
+                defer { if open { picked.stopAccessingSecurityScopedResource() } }
+                let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+                try FileManager.default.copyItem(at: picked, to: file)
+                return file
             }
         }
     }
@@ -229,8 +292,8 @@ struct ModsPage: View {
     }
 
     private func reload() {
-        list = Mods.list(profile, kind)
-        here = Mods.projects(profile)
+        list = place.map { Mods.list($0, kind) } ?? []
+        here = place.map(Mods.projects) ?? []
     }
 
     private func attempt(_ what: () throws -> Void) {
@@ -245,5 +308,45 @@ struct ModsPage: View {
             busy = false
             reload()
         }
+    }
+}
+
+/// Every version of a project that works with the player's game.
+private struct Builds: View {
+    @Environment(Launcher.self) private var app
+    let found: Found, kind: Kind, version: String
+    let pick: (Build) -> Void
+    @State private var all: [Build]?
+    @State private var trouble = false
+    @State private var asked = ""
+
+    var body: some View {
+        let words = asked.lowercased().split(separator: " ")
+        let shown = (all ?? []).filter { b in words.allSatisfy { w in b.name.lowercased().contains(w) || b.type.contains(w) || b.games.contains { $0.contains(w) } } }
+        ZStack {
+            Color.panel.ignoresSafeArea()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    Text(t("Wersje: \(found.title)", "Versions: \(found.title)")).font(.outfit(18, bold: true)).accessibilityAddTraits(.isHeader)
+                    if trouble { Note(t("Nie udało się połączyć z Modrinth. Sprawdź internet.", "Modrinth could not be reached. Check your connection."), .bad) } else if all == nil { Note(t("Wczytuję…", "Loading…")) } else {
+                        Field(name: t("Szukaj numeru wersji", "Search a version number"), text: $asked)
+                        if shown.isEmpty { Note(t("Nic nie pasuje.", "Nothing matches.")) }
+                        ForEach(shown) { b in
+                            Button { pick(b) } label: {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(b.name + (b.type == "release" ? "" : " \(b.type)")).font(.outfit(15, bold: true))
+                                    Text("Minecraft \(b.games.joined(separator: ", ")) · \(b.date)").font(.outfit(13)).foregroundStyle(Color.muted)
+                                }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading).contentShape(.rect)
+                            }
+                            .buttonStyle(Pressed())
+                        }
+                    }
+                }
+                .padding(20)
+            }
+        }
+        .font(.outfit(15)).foregroundStyle(Color.ink).preferredColorScheme(.dark).presentationDetents([.medium, .large])
+        .task { do { all = try await Core.shared.call("versionsOf", found.project, kind.rawValue, version) } catch { trouble = true } }
     }
 }

@@ -23,7 +23,7 @@ enum Sign {
     static let share = "\u{f1e0}", fps = "\u{f0e4}", memory = "\u{f538}", look = "\u{f245}", shader = "\u{f185}", palette = "\u{f53f}", profiles = "\u{f5fd}"
     static let mods = "\u{f12e}", delete = "\u{f1f8}", add = "\u{f067}", search = "\u{f002}", undo = "\u{f2ea}", edit = "\u{f304}", done = "\u{f00c}"
     static let update = "\u{f021}", stats = "\u{f080}", console = "\u{f120}", key = "\u{f084}", phone = "\u{f3cf}"
-    static let worlds = "\u{f7a2}", gallery = "\u{f302}", backup = "\u{f187}", export = "\u{f56e}", play = "\u{f04b}"
+    static let worlds = "\u{f7a2}", gallery = "\u{f302}", backup = "\u{f187}", export = "\u{f56e}", play = "\u{f04b}", datapack = "\u{f1b3}", modpack = "\u{f466}", list = "\u{f03a}"
 }
 
 struct Icon: View {
@@ -276,25 +276,55 @@ struct Tool: View {
     var body: some View { Button(action: action) { Icon(sign: sign, color: color).frame(width: 44, height: 44).contentShape(.rect) }.buttonStyle(Pressed()).accessibilityLabel(name) }
 }
 
-/// Round labels in a row that can be moved sideways, one of them lit.
+/// Puts parts next to each other, and in the next row those that do not fit.
+struct Flow: Layout {
+    private func places(_ width: Double, _ parts: Subviews) -> (points: [CGPoint], size: CGSize) {
+        var x = 0.0, y = 0.0, high = 0.0, wide = 0.0, points: [CGPoint] = []
+        for part in parts {
+            let size = part.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0, x + size.width > width {
+                x = 0
+                y += high + 8
+                high = 0
+            }
+            points.append(CGPoint(x: x, y: y))
+            wide = max(wide, x + size.width)
+            x += size.width + 8
+            high = max(high, size.height)
+        }
+        return (points, CGSize(width: wide, height: y + high))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { places(proposal.width ?? .infinity, subviews).size }
+
+    func placeSubviews(in space: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (part, at) in zip(subviews, places(space.width, subviews).points) {
+            part.place(at: CGPoint(x: space.minX + at.x, y: space.minY + at.y), proposal: ProposedViewSize(width: space.width, height: nil))
+        }
+    }
+}
+
+/// Round labels, one of them lit.
 struct Chips<Value: Hashable>: View {
     @Environment(Launcher.self) private var app
     let options: [(Value, String)], chosen: Value
+    var signs: [Value: String] = [:]
     let pick: (Value) -> Void
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 8) {
-                ForEach(options, id: \.0) { value, label in
-                    let on = value == chosen
-                    Button { pick(value) } label: {
-                        Text(label).font(.outfit(14, bold: true)).foregroundStyle(on ? Color.ink : Color.muted).padding(.horizontal, 14).frame(minHeight: 44)
-                            .glass(22, fill: on ? app.look.accent.opacity(0.25) : .glass, edge: on ? app.look.accent.opacity(0.6) : .glassEdge)
+        Flow {
+            ForEach(options, id: \.0) { value, label in
+                let on = value == chosen
+                Button { pick(value) } label: {
+                    HStack(spacing: 8) {
+                        if let sign = signs[value] { Icon(sign: sign, color: on ? .ink : .muted, size: 14) }
+                        Text(label).font(.outfit(14, bold: true)).foregroundStyle(on ? Color.ink : Color.muted)
                     }
-                    .buttonStyle(Pressed()).accessibilityAddTraits(on ? .isSelected : [])
+                    .padding(.horizontal, 14).frame(minHeight: 44)
+                    .glass(22, fill: on ? app.look.accent.opacity(0.25) : .glass, edge: on ? app.look.accent.opacity(0.6) : .glassEdge)
                 }
+                .buttonStyle(Pressed()).accessibilityAddTraits(on ? .isSelected : [])
             }
         }
-        .scrollIndicators(.hidden).scrollClipDisabled()
     }
 }
 

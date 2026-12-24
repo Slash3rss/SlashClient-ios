@@ -58,8 +58,22 @@ enum Profiles {
     }
 
     static func create(_ name: String, _ version: String) throws -> Profile {
+        try save(Profile(dir: next(), version: version, name: named(name, version)))
+    }
+
+    private static func next() -> URL {
         let last = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap(Int.init).max() ?? 0
-        return try save(Profile(dir: folder.appending(path: "\(last + 1)"), version: version, name: named(name, version)))
+        return folder.appending(path: "\(last + 1)")
+    }
+
+    /// Where a profile is being put together; it is not in the list, and the Files app hides it.
+    static var stage: URL { folder.appending(path: ".part") }
+
+    /// Makes a profile out of what is in `stage`.
+    static func adopt(_ name: String, _ version: String) throws -> Profile {
+        let made = try save(Profile(dir: stage, version: version, name: named(name, version))), dir = next()
+        try FileManager.default.moveItem(at: stage, to: dir)
+        return Profile(dir: dir, version: version, name: made.name)
     }
 
     static func rename(_ p: Profile, _ name: String) throws {
