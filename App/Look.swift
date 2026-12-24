@@ -39,6 +39,7 @@ enum Sign {
     /// These two are in a font of their own.
     static let microsoft = "\u{f3ca}", discord = "\u{f392}"
     static let friends = "\u{f500}", group = "\u{f0c0}", invite = "\u{f234}", block = "\u{f05e}", send = "\u{f1d8}", close = "\u{f00d}", signOut = "\u{f2f5}"
+    static let eraser = "\u{f12d}", fill = "\u{f575}", dropper = "\u{f1fb}", redo = "\u{f2f9}", receipt = "\u{f543}", download = "\u{f019}"
 }
 
 struct Icon: View {
@@ -442,7 +443,7 @@ struct Head: View {
         .task(id: "\(account?.uuid ?? "")\(app.skinChanges)") {
             picture = account.flatMap { Skins.savedHead($0.uuid) }
             // without a connection the last one stays
-            if let account, let new = try? await Skins.head(account.uuid) { picture = new }
+            if let account, let new = try? await Skins.head(account) { picture = new }
         }
     }
 }

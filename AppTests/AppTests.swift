@@ -345,9 +345,13 @@ final class AppTests: XCTestCase {
         XCTAssertEqual([copy.loader, copy.iconName, "\(copy.memory)"], [Profile.noHud, "block:diamond-ore", "3072"])
         // to a file and back, and one of the plain game
         p.loader = Profile.vanilla
-        for one in [copy, try Profiles.save(p)] {
+        var neo = copy
+        (neo.loader, neo.bare, neo.java) = ("neoforge", true, "-Xmx5g  -Dslash.a=1 -Xss2m")
+        for one in [copy, neo, try Profiles.save(p)] {
             let file = try await Modpacks.save(one, worlds: false), back = try await Modpacks.install(file) { _ in }
             XCTAssertEqual([back.loader, back.iconName, back.version], [one.loader, "block:diamond-ore", "26.3"])
+            XCTAssertEqual(["\(back.bare)", back.java], ["\(one.bare)", one.loader == "neoforge" ? "-Dslash.a=1" : ""])
+            XCTAssertEqual(back.loaderVersion.isEmpty, one.loader != "neoforge")
         }
         // a picture of the player's own wins, and a block puts it among the others
         try Profiles.setIcon(p, UIGraphicsImageRenderer(size: CGSize(width: 90, height: 60)).pngData { $0.fill(CGRect(x: 0, y: 0, width: 90, height: 60)) })

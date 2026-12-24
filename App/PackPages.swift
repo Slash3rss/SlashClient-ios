@@ -38,7 +38,7 @@ struct PackCard: View {
             if busy { Note(t("Chwila…", "One moment…"), app.look.light) } else {
                 Flow {
                     if newer == nil { Small(t("Sprawdź aktualizacje", "Check for updates")) { work { newer = try await Core.shared.call("packUpdates", o.project, o.id, o.at, p.version) } } }
-                    Small(t("Wybierz wersję", "Choose a version")) { choosing = Found(project: o.project, title: o.title, text: "", icon: "", downloads: 0) }
+                    Small(t("Wybierz wersję", "Choose a version")) { choosing = Found(project: o.project, title: o.title, text: "", author: "", icon: "", downloads: 0) }
                 }
             }
         }

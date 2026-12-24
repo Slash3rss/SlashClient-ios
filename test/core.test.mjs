@@ -362,7 +362,7 @@ test('CurseForge: files as Modrinth has them, those to get by hand, a pack, and 
     if (url.includes('/projects?ids=')) return { body: [{ id: 'AANobbMI', title: 'Sodium', description: 'Fast', icon_url: null, downloads: 7 }] };
     return { body: {} }; // Modrinth knows none
   });
-  assert.deepEqual(await run('search', 'x', 'mods', '26.3', '0', 'curse'), [{ project: 'cf:1', title: 'One', text: 's', icon: '', downloads: 3 }]);
+  assert.deepEqual(await run('search', 'x', 'mods', '26.3', '0', 'curse'), [{ project: 'cf:1', title: 'One', text: 's', author: '', icon: '', downloads: 3 }]);
   assert.deepEqual((await run('named', '["cf:2","AANobbMI","cf:99","gone1234"]')).map((f) => [f.project, f.title]), [['cf:2', 'Two'], ['AANobbMI', 'Sodium']]);
   const got = await run('pick', 'cf:1', 'mods', '26.3', '[]', '1');
   assert.deepEqual(got.map((f) => [f.project, f.url]), [['cf:1', 'https://f/1'], ['cf:2', '']]);
@@ -520,4 +520,19 @@ test('wiki: the internet', { skip: !process.env.LIVE }, async () => {
   const ids = [...JSON.stringify(await run('mcArticle', 'en', 'Oak Planks')).matchAll(/"id":"([0-9a-f]{20})"/g)], pictures = await Promise.all(ids.map((m) => run('wikiPicture', m[1])));
   assert.ok(pictures.length > 3);
   assert.deepEqual(pictures.filter((p) => !p || p.includes('.svg')), []);
+});
+
+test('the page of a project and its pictures, on both sites', async () => {
+  const asked = [], run = load(({ url }) => {
+    asked.push(url);
+    if (url.includes('/project/')) return { body: { project_type: 'resourcepack', slug: 'faithful', gallery: [
+      { url: 'https://c/2.webp', raw_url: 'https://c/2.png', ordering: 2, title: null, description: 'Two' }, { url: 'http://c/bad.png', ordering: 0 }, { url: 'https://c/1.webp', ordering: 1, title: 'One' }, { url: 'https://c/3.webp', ordering: 9, featured: true }] } };
+    return { body: { data: { links: { websiteUrl: 'https://evil/x' }, screenshots: [{ title: 'S', description: 'D', thumbnailUrl: 'https://f/s.png', url: 'https://f/b.png' }, { url: 'ftp://f' }] } } };
+  });
+  assert.deepEqual(await run('about', 'AbC_1'), { page: 'https://modrinth.com/resourcepack/faithful', pictures: [
+    { small: 'https://c/3.webp', full: 'https://c/3.webp', title: '', text: '' }, { small: 'https://c/1.webp', full: 'https://c/1.webp', title: 'One', text: '' }, { small: 'https://c/2.webp', full: 'https://c/2.png', title: '', text: 'Two' }] });
+  assert.deepEqual(await run('about', 'cf:12'), { page: '', pictures: [{ small: 'https://f/s.png', full: 'https://f/b.png', title: 'S', text: 'D' }] });
+  await assert.rejects(run('about', 'cf:1/../x'));
+  await assert.rejects(run('about', '../x'));
+  assert.equal(asked.length, 2);
 });

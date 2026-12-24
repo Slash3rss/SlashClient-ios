@@ -104,6 +104,9 @@ struct ModsPage: View {
     @State private var worlds: [URL] = []
     @State private var picked: URL?
     @State private var choosing: Found?
+    /// The one whose description and pictures are open, and the one whose versions come after it.
+    @State private var shown: Found?
+    @State private var next: Found?
     @State private var popular: [Popular] = []
     /// The same as the sites show them: our server knows only their numbers.
     @State private var named: [Found] = []
@@ -174,6 +177,11 @@ struct ModsPage: View {
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.zip, .data]) { result in
             if kind == .modpacks { app.unpackFile(result) } else if let place { attempt { try Mods.add(place, kind, result.get()) } }
+        }
+        // one sheet can open only after the other is gone
+        .sheet(item: $shown, onDismiss: { choosing = next; next = nil }) { f in
+            let free = place != nil && !busy && app.progress == nil
+            Details(found: f, kind: kind, profile: profile, added: here.contains(f.project), add: free ? { add(f) } : nil, versions: free ? { next = f } : nil)
         }
         .sheet(item: $choosing) { f in
             Builds(found: f, kind: kind, version: profile.plays) { b in
@@ -344,16 +352,23 @@ struct ModsPage: View {
         }
     }
 
-    /// `who` of the friends uses it.
+    /// `who` of the friends uses it. A tap tells more about it.
     private func result(_ f: Found, who: String = "") -> some View {
         HStack(spacing: 12) {
-            AsyncImage(url: URL(string: f.icon)) { $0.resizable() } placeholder: { Color.well }.frame(width: 44, height: 44).clipShape(.rect(cornerRadius: 8)).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(f.title).font(.outfit(15, bold: true)).lineLimit(1)
-                Text(f.text).font(.outfit(13)).foregroundStyle(Color.muted).lineLimit(2)
-                if !who.isEmpty { Text(t("Używają: ", "Used by: ") + who).font(.outfit(13)).foregroundStyle(app.look.light).lineLimit(1) }
+            Button { shown = f } label: {
+                HStack(spacing: 12) {
+                    AsyncImage(url: URL(string: f.icon)) { $0.resizable() } placeholder: { Color.well }.frame(width: 44, height: 44).clipShape(.rect(cornerRadius: 8)).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(f.title).font(.outfit(15, bold: true)).lineLimit(1)
+                        Text(f.text).font(.outfit(13)).foregroundStyle(Color.muted).lineLimit(2)
+                        if !who.isEmpty { Text(t("Używają: ", "Used by: ") + who).font(.outfit(13)).foregroundStyle(app.look.light).lineLimit(1) }
+                    }
+                    .multilineTextAlignment(.leading)
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
             }
-            Spacer(minLength: 0)
+            .buttonStyle(Pressed()).accessibilityHint(t("Opis i zdjęcia", "Description and pictures"))
             if place != nil {
                 HStack(spacing: 0) {
                     Tool(sign: Sign.builds, name: t("Wybierz wersję: \(f.title)", "Choose a version: \(f.title)")) { choosing = f }

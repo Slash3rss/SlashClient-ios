@@ -61,10 +61,16 @@ struct Main: View {
         .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .global).onEnded { drag in
             if app.screen != .home, drag.startLocation.x < 30, drag.translation.width > 70, abs(drag.translation.height) < 60 { app.back() }
         })
-        .task { await app.begin() }
+        .task {
+            await app.begin()
+            CloudAuto.look()
+        }
         .onChange(of: phase) {
             app.refresh()
-            if phase == .active { Social.shared.hurry() }
+            if phase == .active {
+                Social.shared.hurry()
+                CloudAuto.look()
+            }
         }
         .alert("SlashClient", isPresented: Binding($app.message)) {} message: { Text(app.message ?? "") }
         .alert(t("Dlaczego gra się zamknęła", "Why the game closed"), isPresented: Binding($app.ended)) {} message: { Text(app.ended ?? "") }

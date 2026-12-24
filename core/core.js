@@ -495,7 +495,7 @@ var core = (() => {
     const [type] = KINDS[kind], facets = [[`project_type:${type}`], games(kind, version).map((g) => `versions:${g}`)];
     if (kind === 'mods' || kind === 'modpacks') facets.push(whose(kind, version).map((l) => `categories:${l}`));
     const { hits } = await modrinth(`/search?query=${encodeURIComponent(query)}&facets=${asked(facets)}&limit=20&offset=${Number(offset)}&index=${query.trim() ? 'relevance' : 'downloads'}`);
-    return hits.filter((h) => h.project_id !== FABRIC_API).map((h) => ({ project: h.project_id, title: h.title, text: h.description ?? '', icon: h.icon_url ?? '', downloads: h.downloads ?? 0 }));
+    return hits.filter((h) => h.project_id !== FABRIC_API).map((h) => ({ project: h.project_id, title: h.title, text: h.description ?? '', author: h.author ?? '', icon: h.icon_url ?? '', downloads: h.downloads ?? 0 }));
   }
 
   /** The main file of a version, as the app downloads it. */
@@ -507,7 +507,7 @@ var core = (() => {
     const end = kind === 'modpacks' && isCurse(v.project_id) ? '.zip' : KINDS[kind][2], files = v.files.filter((f) => f.filename.endsWith(end)), f = files.find((f) => f.primary) ?? files[0];
     if (!f) throw new Problem(t(`Ta wersja nie ma pliku ${end}.`, `This version has no ${end} file.`));
     if (!f.url.startsWith('https://') || !/^[0-9a-f]{40}$/.test(f.hashes.sha1)) throw new Error(`bad file ${f.filename}`);
-    return { ...about, name: f.filename, url: f.url, sha1: f.hashes.sha1 };
+    return { ...about, name: f.filename, url: f.url, sha1: f.hashes.sha1, size: f.size ?? null };
   }
 
   /** Every version of a project that works here, the newest first. */
@@ -602,7 +602,7 @@ var core = (() => {
 
   function curseFound(m) {
     const icon = m.logo?.thumbnailUrl || m.logo?.url || '';
-    return { project: `cf:${m.id}`, title: m.name, text: m.summary ?? '', icon: icon.startsWith('https://media.forgecdn.net/') ? icon : '', downloads: Math.round(m.downloadCount ?? 0) };
+    return { project: `cf:${m.id}`, title: m.name, text: m.summary ?? '', author: m.authors?.[0]?.name ?? '', icon: icon.startsWith('https://media.forgecdn.net/') ? icon : '', downloads: Math.round(m.downloadCount ?? 0) };
   }
 
   /** These projects as a search shows them, in the same order, without those that are gone. */
@@ -610,8 +610,22 @@ var core = (() => {
     const all = JSON.parse(projects), curseIds = all.filter(isCurse).map((p) => Number(p.slice(3))), ids = all.filter((p) => !isCurse(p));
     // without one of the sites there is still what the other has
     const [ours, theirs] = await Promise.all([ids.length ? modrinth(`/projects?ids=${asked(ids)}`).catch(() => []) : [], curseBulk('/mods', 'modIds', curseIds).catch(() => [])]);
-    const found = [...ours.map((p) => ({ project: p.id, title: p.title, text: p.description ?? '', icon: p.icon_url ?? '', downloads: p.downloads ?? 0 })), ...theirs.filter(Boolean).map(curseFound)];
+    const found = [...ours.map((p) => ({ project: p.id, title: p.title, text: p.description ?? '', author: '', icon: p.icon_url ?? '', downloads: p.downloads ?? 0 })), ...theirs.filter(Boolean).map(curseFound)];
     return all.flatMap((p) => found.find((f) => f.project === p) ?? []);
+  }
+
+  /** A project's page and the pictures its author put there: the chosen one first, then in the author's order. */
+  async function about(project) {
+    const https = (...all) => all.find((u) => typeof u === 'string' && u.startsWith('https://')) ?? '';
+    const pictures = (all) => all.filter((p) => p.small).map((p) => ({ ...p, title: p.title ?? '', text: p.text ?? '' }));
+    if (isCurse(project)) {
+      if (!/^cf:\d{1,10}$/.test(project)) throw new Error(`bad project ${project}`);
+      const m = await curse(`/mods/${project.slice(3)}`), page = m.links?.websiteUrl ?? '';
+      return { page: page.startsWith(PAGES) ? page : '', pictures: pictures((m.screenshots ?? []).map((g) => ({ small: https(g.thumbnailUrl, g.url), full: https(g.url, g.thumbnailUrl), title: g.title, text: g.description }))) };
+    }
+    if (!/^[\w-]+$/.test(project)) throw new Error(`bad project ${project}`);
+    const p = await modrinth(`/project/${project}`), all = (p.gallery ?? []).sort((a, b) => !!b.featured - !!a.featured || (a.ordering ?? 0) - (b.ordering ?? 0));
+    return { page: `https://modrinth.com/${p.project_type ?? 'mod'}/${p.slug}`, pictures: pictures(all.map((g) => ({ small: https(g.url, g.raw_url), full: https(g.raw_url, g.url), title: g.title, text: g.description }))) };
   }
 
   /** A file as Modrinth describes a version; one without an address has no files. */
@@ -1334,7 +1348,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, named, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, loaders, keys, moveKeys, joined, configProblem, weak, ended, versions, startCode, poll, refresh, plan, installer, objects, options, hud };
+  const api = { servers, server: serverMore, search, named, about, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, loaders, keys, moveKeys, joined, configProblem, weak, ended, versions, startCode, poll, refresh, plan, installer, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

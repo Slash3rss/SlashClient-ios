@@ -26,7 +26,7 @@ enum Game {
         #endif
         UIApplication.shared.isIdleTimerDisabled = true
         let own = try await JavaArgs.of(install.profile.java, install.profile).args
-        let java = options(install, launch, own) + java + (await Bridge.start(install, account)), game = arguments(install, launch, account, screen) + straight(install.version, quick)
+        let java = options(install, launch, own) + java + (await Bridge.start(install, account)) + OfflineSkins.java(account), game = arguments(install, launch, account, screen) + straight(install.version, quick)
         Launcher.shared.playing = true
         // A timer and not a task: the game stays inside this call until it ends, and iOS would keep everything else that waits
         // for the main thread waiting with it if this were one of those things.

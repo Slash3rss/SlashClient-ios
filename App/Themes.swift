@@ -154,7 +154,7 @@ enum Themes {
 }
 
 /// A colour from three sliders or typed as #rrggbb.
-private struct ColourPick: View {
+struct ColourPick: View {
     @Binding var hex: String
     @State private var typed = ""
     /// Kept apart from the colour, for black and grey have no hue to read back.
@@ -176,6 +176,8 @@ private struct ColourPick: View {
             let text = typed.trimmingCharacters(in: .whitespaces).lowercased()
             if text != hex, Shade(text) != nil { read(text) }
         }
+        // changed from outside, like by picking a colour from the skin
+        .onChange(of: hex) { if hex != typed.trimmingCharacters(in: .whitespaces).lowercased() { read(hex) } }
     }
 
     private func read(_ text: String) {

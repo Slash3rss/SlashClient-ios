@@ -135,7 +135,7 @@ struct Install {
         var problem: Error = Problem(address)
         for _ in 0..<3 {
             do {
-                let (part, answer) = try await URLSession.shared.download(from: url)
+                let (part, answer) = try await Limit.download(url)
                 guard (answer as? HTTPURLResponse)?.statusCode == 200, try sha1(part) == hash else {
                     try? FileManager.default.removeItem(at: part)
                     throw Problem(t("Uszkodzony plik: ", "Damaged file: ") + url.lastPathComponent)

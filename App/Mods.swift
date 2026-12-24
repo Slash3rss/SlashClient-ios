@@ -51,9 +51,9 @@ struct Mod: Identifiable, Equatable {
     var id: String { file.lastPathComponent.replacingOccurrences(of: Mods.off, with: "") }
 }
 
-struct Found: Decodable, Identifiable { let project, title, text, icon: String; let downloads: Int; var id: String { project }; var site: String { project.hasPrefix("cf:") ? "CurseForge" : "Modrinth" } }
+struct Found: Decodable, Identifiable { let project, title, text, author, icon: String; let downloads: Int; var id: String { project }; var site: String { project.hasPrefix("cf:") ? "CurseForge" : "Modrinth" } }
 /// A file on Modrinth or CurseForge; `replaces` is the hash of the one it is a newer version of. Without `url` the player has to get it from `page`.
-struct Extra: Decodable, Identifiable { let project, name, url, sha1: String; let replaces, build, number, at, title, page, folder: String?; var id: String { sha1 } }
+struct Extra: Decodable, Identifiable { let project, name, url, sha1: String; let replaces, build, number, at, title, page, folder: String?; let size: Int64?; var id: String { sha1 } }
 
 /// One of the versions of a project; `id` is the site's.
 struct Build: Decodable, Identifiable { let id, name, type, date: String; let games: [String] }
@@ -200,6 +200,12 @@ enum Mods {
         try files.copyItem(at: part, to: next)
         for m in before { try files.removeItem(at: m.file) }
         try files.moveItem(at: next, to: to)
+        // what the copy on the account leaves out is left out in its new version too
+        let gone = before.map { "\(kind.folder)/\($0.id)" }
+        if var link = CloudLink.of(p), !link.skip.isDisjoint(with: gone) {
+            link.skip = link.skip.subtracting(gone).union(["\(kind.folder)/\(key)"])
+            try link.save(p)
+        }
         return key
     }
 

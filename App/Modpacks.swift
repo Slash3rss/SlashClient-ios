@@ -46,6 +46,12 @@ enum Modpacks {
         return o
     }
 
+    /// What our launchers say of a profile, beside the pack. In a list of what to leave out it stands for the options for Java.
+    static let ours = "slashclient.profile.json"
+
+    /// Options for Java that are right on another device too: the memory of a phone is wrong for a PC and the other way round.
+    static func travelling(_ java: String) -> String { java.split(whereSeparator: \.isWhitespace).filter { $0.wholeMatch(of: /-Xm[xsn].*/) == nil }.joined(separator: " ") }
+
     /// Makes a profile out of the pack. Everything is gathered in a folder of its own, which becomes a profile only when whole.
     /// `report` gets the part that is done, from 0 to 1.
     static func install(_ file: URL, _ from: PackOrigin? = nil, report: @MainActor @escaping (Double) -> Void) async throws -> Profile {
@@ -58,9 +64,11 @@ enum Modpacks {
         }
         try Hands.save(stage, pack.hands)
         // one of our launchers says more
-        let own = Zip(file)?.read("slashclient.profile.json").map(Json.of) ?? [:], noHud = pack.loader.isEmpty && own["hud"] as? Bool == false
+        let own = Zip(file)?.read(ours).map(Json.of) ?? [:], bare = own["hud"] as? Bool == false, noHud = pack.loader.isEmpty && bare
         var made = try Profiles.adopt(pack.name, pack.version, noHud ? Profile.noHud : pack.loader, block: Profiles.blockOf(own.text("icon")))
         made.loaderVersion = pack.loaderVersion
+        made.bare = bare && !noHud
+        made.java = travelling(String(own.text("jvmArgs").prefix(2000)))
         return try Profiles.save(made)
     }
 
@@ -182,15 +190,42 @@ enum Modpacks {
 
     private struct Saved: Decodable { let linked: [String], index: String }
 
+    static let content = ["mods", "resourcepacks", "shaderpacks"], config = ["config", "defaultconfigs", "kubejs", "scripts"]
+
+    /// What is in a folder of a profile. Mods that are off, and those every launcher of ours adds by itself, stay home.
+    private static func own(_ p: Profile, _ folder: String) -> [(path: String, file: URL)] {
+        ((try? FileManager.default.contentsOfDirectory(at: p.dir.appending(path: folder), includingPropertiesForKeys: nil)) ?? []).map { (path: folder + "/" + $0.lastPathComponent, file: $0) }
+            .filter { one in let name = one.file.lastPathComponent; return !name.hasPrefix(".") && !name.hasSuffix(Mods.off) && !name.hasPrefix("slashclient-hud") && !name.hasPrefix("fabric-api-") }
+    }
+
+    /// Whether a path is left out, by itself or with a folder it is in.
+    static func left(_ path: String, _ skip: Set<String>) -> Bool {
+        if skip.isEmpty { return false }
+        var path = path[...]
+        while !skip.contains(String(path)) {
+            guard let cut = path.lastIndex(of: "/") else { return false }
+            path = path[..<cut]
+        }
+        return true
+    }
+
+    private static func size(_ file: URL) -> Int { file.hasDirectoryPath ? Int(Storage.size(file)) : (try? FileManager.default.attributesOfItem(atPath: file.path))?[.size] as? Int ?? 0 }
+
+    /// What a player can leave out of the copy on the account, by folders, each file with its size; single files are under an empty name.
+    static func choices(_ p: Profile) -> [(folder: String, files: [(path: String, size: Int)])] {
+        let folders = (content + config).map { d in (folder: d, files: own(p, d).sorted { $0.path.localizedCaseInsensitiveCompare($1.path) == .orderedAscending }.map { (path: $0.path, size: size($0.file)) }) }
+        let single = ["options.txt", "servers.dat"].map { (path: $0, size: size(p.dir.appending(path: $0))) }.filter { $0.size > 0 }
+        return folders.filter { !$0.files.isEmpty } + [(folder: "", files: single)]
+    }
+
     /// The profile as one file, which the launcher for a PC and for Android open too. Accounts are never in it.
-    /// Files named in `without` stay home.
-    static func save(_ p: Profile, worlds: Bool, options: Bool = true, servers: Bool = true, without: Set<String> = []) async throws -> URL {
-        let files = FileManager.default, folder = files.temporaryDirectory.appending(path: "export")
+    /// Files and folders named in `without` stay home. A copy for the `cloud` also says which, so another device does not take them for
+    /// deleted; it has a folder of its own, for it can go out by itself while the player saves a file.
+    static func save(_ p: Profile, worlds: Bool, options: Bool = true, servers: Bool = true, without: Set<String> = [], cloud: Bool = false) async throws -> URL {
+        let files = FileManager.default, folder = files.temporaryDirectory.appending(path: cloud ? UUID().uuidString : "export")
         try? files.removeItem(at: folder)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
-        // mods that are off, and those every launcher of ours adds by itself, stay home
-        let content = ["mods", "resourcepacks", "shaderpacks"].flatMap { d in ((try? files.contentsOfDirectory(at: p.dir.appending(path: d), includingPropertiesForKeys: nil)) ?? []).map { (path: d + "/" + $0.lastPathComponent, file: $0) } }
-            .filter { one in let name = one.file.lastPathComponent; return !name.hasPrefix(".") && !name.hasSuffix(".disabled") && !name.hasPrefix("slashclient-hud") && !name.hasPrefix("fabric-api-") }
+        let content = Self.content.flatMap { own(p, $0) }.filter { !left($0.path, without) }
         let whole = content.filter { !$0.file.hasDirectoryPath }
         let list: [Json] = try whole.map { one in
             let data = try Data(contentsOf: one.file, options: .mappedIfSafe)
@@ -202,10 +237,10 @@ enum Modpacks {
         func pack(_ file: URL, _ path: String) throws {
             if file.hasDirectoryPath {
                 for one in try files.contentsOfDirectory(at: file, includingPropertiesForKeys: nil) { try pack(one, path + "/" + one.lastPathComponent) }
-            } else if file.lastPathComponent != "session.lock", !without.contains(path) { try autoreleasepool { try zip.put("overrides/" + path, Data(contentsOf: file, options: .mappedIfSafe)) } }
+            } else if file.lastPathComponent != "session.lock", !left(path, without) { try autoreleasepool { try zip.put("overrides/" + path, Data(contentsOf: file, options: .mappedIfSafe)) } }
         }
         for one in content where !saved.linked.contains(one.path) { try pack(one.file, one.path) }
-        for name in ["config", "defaultconfigs"] + (servers ? ["servers.dat"] : []) + (worlds ? ["saves"] : []) {
+        for name in config + (servers ? ["servers.dat"] : []) + (worlds ? ["saves"] : []) {
             let file = p.dir.appending(path: name)
             var folder: ObjCBool = false
             if files.fileExists(atPath: file.path, isDirectory: &folder) { try pack(URL(filePath: file.path, directoryHint: folder.boolValue ? .isDirectory : .notDirectory), name) }
@@ -216,7 +251,7 @@ enum Modpacks {
         }
         if files.fileExists(atPath: p.icon.path) { try pack(p.icon, ".slashclient/icon.png") }
         let parts = ["mods", "resourcepacks", "shaderpacks", "config", "settings"] + (options ? ["options"] : []) + (servers ? ["servers"] : []) + (worlds ? ["worlds"] : [])
-        try zip.put("slashclient.profile.json", (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": p.loaderName.lowercased(), "loaderVersion": p.loaderVersion, "icon": p.iconName, "hud": !p.plain && p.loader != Profile.noHud] as Json).data)
+        try zip.put(ours, (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": p.loaderName.lowercased(), "loaderVersion": p.loaderVersion, "icon": p.iconName, "hud": p.hud, "jvmArgs": without.contains(ours) ? "" : travelling(p.java)] as Json).merging(cloud ? ["cloudSkip": without.sorted()] : [:]) { $1 }.data)
         try zip.put("modrinth.index.json", Data(saved.index.utf8))
         try zip.close()
         return to

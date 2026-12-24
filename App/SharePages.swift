@@ -35,7 +35,7 @@ enum Shares {
     /// Files that should not go to someone else unasked: with what looks like a secret in them, or (no names) too big to search.
     static func risky(_ p: Profile, options: Bool) -> [String: [String]] {
         var names = options ? ["options.txt"] : []
-        for folder in ["config", "defaultconfigs"] {
+        for folder in Modpacks.config {
             guard let all = FileManager.default.enumerator(atPath: p.dir.appending(path: folder).path) else { continue }
             for case let name as String in all where name.firstMatch(of: #/\.(json5?|jsonc|toml|properties|cfg|conf|ini|ya?ml|txt|js|snbt)$/#.ignoresCase()) != nil { names.append(folder + "/" + name) }
         }
@@ -44,6 +44,7 @@ enum Shares {
             guard let data = try? Data(contentsOf: p.dir.appending(path: name), options: .mappedIfSafe) else { continue }
             if data.count > 1 << 20 { found[name] = [] } else if case let keys = secrets(String(decoding: data, as: UTF8.self)), !keys.isEmpty { found[name] = keys }
         }
+        if case let keys = secrets(p.java), !keys.isEmpty { found[Modpacks.ours] = keys }
         return found
     }
 
@@ -119,7 +120,7 @@ private struct Codes: View {
                 if !risky.isEmpty {
                     Note(t("W tych plikach mogą być hasła albo tokeny, więc zostaną na telefonie. Włącz te, które na pewno można dać innym.", "These files may hold passwords or tokens, so they stay on the phone. Turn on those that are surely fine to give to others."), .gold)
                     ForEach(risky.sorted { $0.key < $1.key }, id: \.key) { file, keys in
-                        Switch(title: file + "\n" + (keys.isEmpty ? t("za duży, żeby go sprawdzić", "too big to check") : keys.joined(separator: ", ")), on: Binding(get: { allowed.contains(file) }, set: { if $0 { allowed.insert(file) } else { allowed.remove(file) } }))
+                        Switch(title: (file == Modpacks.ours ? t("Dodatkowe argumenty Javy", "More Java arguments") : file) + "\n" + (keys.isEmpty ? t("za duży, żeby go sprawdzić", "too big to check") : keys.joined(separator: ", ")), on: Binding(get: { allowed.contains(file) }, set: { if $0 { allowed.insert(file) } else { allowed.remove(file) } }))
                     }
                 }
                 if busy { Note(t("Pakuję i wysyłam…", "Packing and sending…"), app.look.light) }
