@@ -173,7 +173,7 @@ struct ModsPage: View {
     private var profile: Profile { app.profile }
     private var world: URL? { worlds.first { $0 == picked } ?? worlds.first }
     /// Where files of this kind go; nil for a datapack without a world to go to.
-    private var place: Profile? { kind == .datapacks ? world.map { Mods.within(profile, $0) } : profile }
+    private var place: Profile? { kind == .datapacks ? world.map { Mods.within(profile, $0) } : kind == .packs ? SharedPacks.of(profile) : profile }
     private var about: String {
         switch kind {
         case .mods: t("Mody z profilu „\(profile.name)” (Minecraft \(profile.version), Fabric). Mody pisane tylko pod komputer mogą nie ruszyć na telefonie.", "Mods of the profile “\(profile.name)” (Minecraft \(profile.version), Fabric). Mods written only for computers may not start on a phone.")

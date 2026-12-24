@@ -127,6 +127,17 @@ enum Weak {
     /// In MB; the lightest mode leaves more memory to iOS.
     static func memory(_ p: Profile, _ asked: Int) -> Int { p.weak == "lighter" ? min(asked, 2048) : asked }
 
+    /// The settings that the mode holds in this profile now; the player's own wait beside them.
+    static func held(_ p: Profile) -> Set<String> {
+        let state = (try? Data(contentsOf: p.dir.appending(path: ".slashclient/perf-preset.json"))) ?? Data()
+        return Set((Json.of(state).object("before") ?? [:]).keys)
+    }
+
+    private static let lent = ".slashclient/lent-options.json"
+    /// For the test the FPS limit is off.
+    static func lend(_ install: Install) async throws { try await apply(install, "benchmark", lent) }
+    static func giveBack(_ install: Install) async throws { try await apply(install, "", lent) }
+
     /// Before a start: only a mode just picked or switched off changes anything, so what the player sets in the game after that stays.
     /// A benchmark borrows some settings the same way, with a note of its own.
     static func apply(_ install: Install, _ mode: String? = nil, _ note: String = ".slashclient/perf-preset.json") async throws {
@@ -169,6 +180,19 @@ struct ProfileOptions: View {
                 Heading(sign: Sign.fps, title: t("Tryb dla słabszych telefonów", "Mode for slower phones"))
                 Chips(options: Weak.modes.map { ($0.id, $0.name) }, chosen: p.weak) { mode in set { $0.weak = mode } }
                 Note((Weak.modes.first { $0.id == p.weak }?.about ?? "") + (p.weak.isEmpty ? "" : t(" Wyłączenie przywróci Twoje.", " Switching it off brings yours back.")))
+            }
+            Card {
+                Heading(sign: Sign.share, title: t("Wspólne z innymi profilami", "Common with other profiles"))
+                Switch(title: t("Ustawienia gry i serwery", "Game settings and servers"), on: Binding(get: { p.shared }, set: { on in set { $0.shared = on } }))
+                Switch(title: t("Folder paczek zasobów", "Folder of resource packs"), on: Binding(get: { p.packs }, set: { on in
+                    work {
+                        if on { try SharedPacks.join(p) }
+                        var new = p
+                        new.packs = on
+                        p = try Profiles.save(new)
+                    }
+                }))
+                Note(t("Wspólne dla wszystkich profili, w których to włączysz.", "Common to all profiles where you switch it on."))
             }
             if app.versions.count > 1 { version }
             Card {

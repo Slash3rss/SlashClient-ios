@@ -10,6 +10,8 @@ struct Profile: Identifiable, Equatable {
     var account = ""
     /// The mode for slower phones (Weak).
     var weak = ""
+    /// The game's settings and servers (Sync) and the folder of resource packs (SharedPacks) common with other profiles.
+    var shared = false, packs = false
 
     /// Its folder never changes, the name can.
     var key: String { dir.path.replacingOccurrences(of: Profiles.root.path + "/", with: "") }
@@ -23,7 +25,7 @@ enum Profiles {
     nonisolated(unsafe) static var root = URL.documentsDirectory
     private static var folder: URL { root.appending(path: "Profile") }
     // the same fields as in the launcher for Android
-    private struct Saved: Codable { var name, version: String; var deleted: Bool?; var account, weak: String? }
+    private struct Saved: Codable { var name, version: String; var deleted: Bool?; var account, weak: String?; var shared, packs: Bool? }
 
     /// Every profile on the phone, removed ones too.
     static func all() -> [Profile] {
@@ -39,7 +41,7 @@ enum Profiles {
     private static func read(_ dir: URL, _ version: String?) -> Profile? {
         let saved = (try? Data(contentsOf: dir.appending(path: "profile.json"))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         guard let version = saved?.version ?? version else { return nil }
-        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "")
+        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "", shared: saved?.shared ?? false, packs: saved?.packs ?? false)
     }
 
     /// The one to play. A new player gets one with the version whose game is known to work.
@@ -59,7 +61,7 @@ enum Profiles {
     @discardableResult
     static func save(_ p: Profile) throws -> Profile {
         try FileManager.default.createDirectory(at: p.dir, withIntermediateDirectories: true)
-        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted, account: p.account, weak: p.weak)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
+        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted, account: p.account, weak: p.weak, shared: p.shared, packs: p.packs)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
         return p
     }
 
@@ -103,6 +105,8 @@ enum Profiles {
         var made = try adopt(p.name + t(" (kopia)", " (copy)"), p.version)
         made.account = p.account
         made.weak = p.weak
+        made.shared = p.shared
+        made.packs = p.packs
         return try save(made)
     }
 

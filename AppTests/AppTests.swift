@@ -128,6 +128,66 @@ final class AppTests: XCTestCase {
         XCTAssertEqual([Weak.memory(p, 4096), Weak.memory(Profile(dir: dir, version: "26.3", name: "", weak: "lighter"), 4096)], [4096, 2048])
     }
 
+    /// Settings, servers and packs common to two profiles.
+    func testSharedSettings() async throws {
+        let kept = Profiles.root, files = FileManager.default
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { Profiles.root = kept }
+        func servers(_ list: [String]) -> Data {
+            func text(_ s: String) -> Data { Data([UInt8(s.utf8.count >> 8), UInt8(s.utf8.count & 255)]) + Data(s.utf8) }
+            var d = Data([10, 0, 0, 9])
+            d.append(text("servers"))
+            d.append(contentsOf: [10, 0, 0, 0, UInt8(list.count)] as [UInt8])
+            for s in list {
+                d.append(1)
+                d.append(text("hidden"))
+                d.append(contentsOf: [0, 8] as [UInt8])
+                d.append(text("ip"))
+                d.append(text(s))
+                d.append(0)
+            }
+            d.append(0)
+            return d
+        }
+        func put(_ p: Profile, _ name: String, _ data: Data) throws {
+            let to = p.dir.appending(path: name)
+            try files.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try data.write(to: to)
+        }
+        func text(_ p: Profile, _ name: String) -> String { (try? String(contentsOf: p.dir.appending(path: name), encoding: .utf8)) ?? "" }
+        func addresses(_ p: Profile) throws -> [String] { try XCTUnwrap(ServerFile(Data(contentsOf: p.dir.appending(path: "servers.dat")))).servers.map(\.address) }
+
+        var a = try Profiles.create("A", "26.3"), b = try Profiles.create("B", "26.4.1")
+        a.shared = true
+        b.shared = true
+        (a, b) = (try Profiles.save(a), try Profiles.save(b))
+        try put(a, "options.txt", Data("fov:0.5\nresourcePacks:[\"a\"]\n".utf8))
+        try put(b, "options.txt", Data("fov:0.1\nresourcePacks:[\"b\"]\nnew:1\n".utf8))
+        try put(a, "servers.dat", servers(["skyup.pl"]))
+        try put(b, "servers.dat", servers(["inny.pl", "SkyUp.pl:25565"]))
+        try await Sync.before(a)
+        try await Sync.before(b)
+        XCTAssertEqual(Set(text(b, "options.txt").split(separator: "\n")), ["fov:0.5", "resourcePacks:[\"b\"]", "new:1"])
+        XCTAssertEqual(try addresses(b), ["skyup.pl", "inny.pl"])
+        // changed in one, seen in the other at its next start; one cut short changes nothing
+        try put(b, "options.txt", Data("fov:0.9\nresourcePacks:[\"b\"]\n".utf8))
+        try await Sync.before(a)
+        XCTAssertTrue(text(a, "options.txt").contains("fov:0.9\n"))
+        XCTAssertTrue(text(a, "options.txt").contains("resourcePacks:[\"a\"]\n"))
+        XCTAssertEqual(try addresses(a), ["skyup.pl", "inny.pl"])
+        try put(b, "servers.dat", servers(["x.pl"]).dropLast(4))
+        try await Sync.before(a)
+        XCTAssertEqual(try addresses(a), ["skyup.pl", "inny.pl"])
+
+        try put(a, "resourcepacks/Moja.zip", Data([1]))
+        try SharedPacks.join(a)
+        try SharedPacks.join(a)
+        a.packs = true
+        XCTAssertEqual(try files.contentsOfDirectory(atPath: SharedPacks.of(a).dir.appending(path: "resourcepacks").path), ["Moja.zip"])
+        XCTAssertEqual(text(a, "resourcepacks/Moja.zip"), "\u{1}")
+        XCTAssertEqual(Profiles.all().count, 2)
+    }
+
     func testOfflineAccount() throws {
         // what Java's UUID.nameUUIDFromBytes gives, so worlds and servers know the player from a PC
         XCTAssertEqual(try Account.offline("Notch").uuid, "b50ad385-829d-3141-a216-7e7d7539ba7f")

@@ -8,10 +8,10 @@ enum Game {
         guard let launch = install.launch else { throw Problem(t("Najpierw pobierz grę.", "Download the game first.")) }
         try install.putHud()
         // what the last benchmark borrowed goes back first
-        let lent = ".slashclient/lent-options.json"
-        try await Weak.apply(install, "", lent)
+        try await Weak.giveBack(install)
+        try await Sync.before(install.profile)
         try await Weak.apply(install)
-        if !java.isEmpty { try await Weak.apply(install, "benchmark", lent) }
+        if !java.isEmpty { try await Weak.lend(install) }
         UserDefaults.standard.set(!java.isEmpty, forKey: "benchmarked")
         try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? ""))
         let screen = UIScreen.main.bounds.size
@@ -125,6 +125,6 @@ enum Game {
             "--accessToken", account?.token ?? "0",
             "--version", install.version, "--gameDir", install.dir.path,
             "--assetsDir", Install.shared.appending(path: "assets").path, "--assetIndex", launch.assets, "--versionType", "release",
-        ]
+        ] + (install.profile.packs ? ["--resourcePackDir", SharedPacks.folder.path] : [])
     }
 }
