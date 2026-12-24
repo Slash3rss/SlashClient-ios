@@ -12,6 +12,8 @@ for one in "$@"; do
   mkdir -p "$app/$folder"
   echo "{\"name\":\"Proba\",\"version\":\"$version\",\"loader\":\"$loader\"}" > "$app/$folder/profile.json"
   rm -f "$app/java.log"
+  # on a busy machine the simulator itself sometimes goes off
+  perl -e 'alarm shift; exec @ARGV' 240 xcrun simctl bootstatus "$SIM" -b > /dev/null
   echo "===== $name"
   begin=$SECONDS good=
   sim launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -calm YES -summary NO -profile "$folder" -play YES ${more:+-quicktest YES}
