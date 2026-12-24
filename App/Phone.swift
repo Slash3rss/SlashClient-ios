@@ -40,9 +40,9 @@ enum Phone {
     /// How much this app may still take, in MB. The game with our mod takes about 3100 on Android.
     static var memory: Int { os_proc_available_memory() >> 20 }
 
-    /// Runs code the app made itself, the way Java would: StikDebug prepares the memory and leaves, then the code is written and run.
+    /// Has StikDebug attach to this app, then does `work` off the main thread. nil from it: no script was listening yet.
     /// shortcut: always asks through the script, so a phone where attaching alone is enough (before iOS 26, some iPads) says no; tell them apart when Java runs on those.
-    @MainActor static func testJIT() async throws -> String {
+    @MainActor private static func withStikDebug(_ work: @escaping @Sendable () -> String?) async throws -> String {
         var link = URLComponents(string: "stikdebug://enable-jit")!
         // the tool that signs the app changes its id, so it is read here and not written down
         link.queryItems = [URLQueryItem(name: "bundle-id", value: Bundle.main.bundleIdentifier), URLQueryItem(name: "pid", value: "\(getpid())"), URLQueryItem(name: "script-name", value: "universal.js")]
@@ -51,21 +51,54 @@ enum Phone {
         for _ in 0..<120 {
             try await Task.sleep(for: .seconds(0.5))
             guard debugged else { continue }
-            jitTestRunning = true
-            defer { jitTestRunning = false }
-            if let result = await Task.detached(operation: tryCode).value { return result }
+            testRunning = true
+            defer { testRunning = false }
+            if let result = await offMain(work) { return result }
         }
         throw Problem(t("StikDebug nie odpowiedział. Sprawdź, czy ma sparowany telefon i czy VPN jest włączony.", "StikDebug did not answer. Check that it has this phone paired and that the VPN is on."))
     }
 
     /// Still true after a start when the phone closed the app in the middle of the test.
-    static var jitTestRunning: Bool {
-        get { UserDefaults.standard.bool(forKey: "jitTestRunning") }
+    static var testRunning: Bool {
+        get { UserDefaults.standard.bool(forKey: "testRunning") }
         // the app may be gone a moment later, so it is written at once
-        set { UserDefaults.standard.set(newValue, forKey: "jitTestRunning"); UserDefaults.standard.synchronize() }
+        set { UserDefaults.standard.set(newValue, forKey: "testRunning"); UserDefaults.standard.synchronize() }
     }
 
-    /// nil when no script was listening yet.
+    /// Java wants a deeper stack than the threads of Swift's tasks have.
+    private static func offMain(_ work: @escaping @Sendable () -> String?) async -> String? {
+        await withCheckedContinuation { done in
+            let thread = Thread { done.resume(returning: work()) }
+            thread.stackSize = 8 << 20
+            thread.start()
+        }
+    }
+
+    /// Runs code the app made itself, the way Java would: StikDebug prepares the memory and leaves, then the code is written and run.
+    @MainActor static func testJIT() async throws -> String { try await withStikDebug(tryCode) }
+
+    @MainActor static func testJava() async throws -> String {
+        // iOS keeps Java in the app until the app is closed, and it can be started only once
+        guard !javaStarted else { throw Problem(t("Zamknij aplikację i otwórz ją jeszcze raz.", "Close the app and open it again.")) }
+        return try await withStikDebug {
+            // only to be sure the script listens: without it Java would take the app down
+            var answered = false
+            guard jit_prepare(Int(getpagesize()), &answered) != nil, answered else { return nil }
+            return tryJava(asks: true)
+        }
+    }
+
+    nonisolated(unsafe) private static var javaStarted = false
+
+    @Sendable static func tryJava(asks: Bool) -> String {
+        javaStarted = true
+        var answer = [CChar](repeating: 0, count: 500)
+        let home = Bundle.main.bundleURL.appending(path: "java").path, folder = URL.documentsDirectory.path
+        let status = java_try(home, folder, asks, &answer, answer.count)
+        let text = String(cString: answer)
+        return status == 0 ? text : t("nie działa (\(status)) \(text)", "does not work (\(status)) \(text)")
+    }
+
     @Sendable private static func tryCode() -> String? {
         let size = 64 << 20 // about what Java needs for its code
         let start = Date()

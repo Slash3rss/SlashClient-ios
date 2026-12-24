@@ -26,6 +26,14 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(jit_run(code, size), 0)
     }
 
+    /// The same Java as on a phone, only marked as one for the simulator, where it needs no StikDebug.
+    func testRunsJava() async {
+        let answer = await Task.detached { Phone.tryJava(asks: false) }.value
+        let log = (try? String(contentsOf: .documentsDirectory.appending(path: "java.log"), encoding: .utf8)) ?? ""
+        XCTAssertTrue(answer.hasPrefix("Java 25"), answer + "\n" + log)
+        print("PROBA:", answer)
+    }
+
     func testInstallsTheGameWithOurMod() async throws {
         let install = Install(version: "26.3")
         var last = 0.0

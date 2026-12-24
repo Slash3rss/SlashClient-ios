@@ -58,6 +58,19 @@ jobs:
         with:
           name: mods
           path: mods
+      - uses: actions/cache/restore@v6
+        with:
+          path: build/java
+          key: java-${{ hashFiles('java/**') }}
+          fail-on-cache-miss: true
+      # Java exists only for phones; the simulator runs the same code once it is marked as its own
+      - name: Java for the simulator
+        run: |
+          cp -R build/java build/java-phone
+          find build/java -name '*.dylib' | while read -r lib; do
+            xcrun vtool -set-build-version iossim 17.0 27.2 -replace -output "$lib" "$lib"
+            codesign -f -s - "$lib"
+          done
       - run: brew install xcodegen && xcodegen
       - name: Pick a simulator
         run: |
@@ -76,6 +89,7 @@ jobs:
           xcrun simctl io "$SIM" screenshot build/ekran.png
       - name: Unsigned .ipa
         run: |
+          rm -rf build/java && mv build/java-phone build/java
           xcodebuild build -project SlashClient.xcodeproj -scheme SlashClient -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
           mkdir -p build/ipa/Payload
           cp -R build/dd/Build/Products/Release-iphoneos/SlashClient.app build/ipa/Payload/

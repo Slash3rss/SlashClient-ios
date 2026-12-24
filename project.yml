@@ -17,17 +17,22 @@ targets:
       - path: mods # slashclient-hud-<version>.jar, built from the SlashClient repo; not kept here
         type: group
         buildPhase: resources
+      - path: build/java # made by java/build.sh
+        type: folder
+        buildPhase: resources
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: pl.slashclient.launcher
-      SWIFT_OBJC_BRIDGING_HEADER: App/JIT.h
+      SWIFT_OBJC_BRIDGING_HEADER: App/Bridge.h
+      # jni.h, from the Java on the computer that builds
+      HEADER_SEARCH_PATHS: ["${JAVA_HOME_25_arm64}/include", "${JAVA_HOME_25_arm64}/include/darwin"]
       ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       TARGETED_DEVICE_FAMILY: "1,2"
     info:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.2.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "0.3.0"
+        CFBundleVersion: "3"
         CFBundleLocalizations: [pl, en]
         UILaunchScreen: {}
         # worlds and mods show up in the Files app
