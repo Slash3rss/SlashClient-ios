@@ -94,6 +94,12 @@ final class AppTests: XCTestCase {
         XCTAssertGreaterThan(real.most, 0)
     }
 
+    func testServerList() async throws {
+        let list: [Server] = try await Core.shared.call("servers")
+        XCTAssertGreaterThan(list.count, 100)
+        XCTAssertTrue(list.contains { $0.online && $0.players > 0 })
+    }
+
     func testChosenFabric() async throws {
         let all: [String] = try await Core.shared.call("loaders", "26.3")
         XCTAssertTrue(all.contains("0.20.0"), "\(all)")

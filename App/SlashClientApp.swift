@@ -141,14 +141,14 @@ struct Tiles: View {
     }
 }
 
-/// Straight to the server or the world played last.
+/// Straight to the server or the world played last. Its gap is its own, so none stays when it is not there.
 private struct ComeBack: View {
     @Environment(Launcher.self) private var app
     @State private var place: LastPlace?
     var body: some View {
         VStack {
             if let place, app.player != nil, app.ready, !app.starting, app.progress == nil {
-                Item(sign: Sign.play, title: t("Wróć do gry", "Back to the game"), note: place.words) { app.play(place.arguments) }
+                Item(sign: Sign.play, title: t("Wróć do gry", "Back to the game"), note: place.words) { app.play(place.arguments) }.padding(.top, 14)
             }
         }
         .task(id: "\(app.profile.id) \(app.playing)") {
@@ -173,16 +173,18 @@ struct Home: View {
                         }
                         .frame(maxWidth: .infinity).padding(.top, 26)
                     }
-                    HStack(spacing: 14) {
-                        ProfilePicture(profile: app.profile, size: 50)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Title(text: app.profile.name)
-                            if app.profile.name != "Minecraft \(app.profile.version)" { Text("Minecraft \(app.profile.version)").font(.outfit(14, bold: true)).foregroundStyle(Color.muted) }
-                            Text(app.status).font(.outfit(14)).foregroundStyle(Color.muted)
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack(spacing: 14) {
+                            ProfilePicture(profile: app.profile, size: 50)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Title(text: app.profile.name)
+                                if app.profile.name != "Minecraft \(app.profile.version)" { Text("Minecraft \(app.profile.version)").font(.outfit(14, bold: true)).foregroundStyle(Color.muted) }
+                                Text(app.status).font(.outfit(14)).foregroundStyle(Color.muted)
+                            }
                         }
+                        .padding(.top, wide ? 20 : 6)
+                        ComeBack()
                     }
-                    .padding(.top, wide ? 20 : 6)
-                    ComeBack()
                     if !wide { Tiles(inRow: 2) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -375,7 +375,7 @@ struct LegalNotices: View {
     @Environment(Launcher.self) private var app
     @State private var list: [Json] = []
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 0) {
             ForEach(Array(list.enumerated()), id: \.offset) { _, n in
                 let what = Self.title(n.text("doc")), note = n.text("note")
                 Card {
@@ -390,6 +390,7 @@ struct LegalNotices: View {
                         }
                     }
                 }
+                .padding(.top, 12)
             }
         }
         // an older server has none

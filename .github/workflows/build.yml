@@ -154,7 +154,7 @@ jobs:
           limited() { perl -e 'alarm shift; exec @ARGV' "$@" || echo "::warning::Too slow or failed: ${*:2}"; }
           picture() {
             limited 60 xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher "${@:2}"
-            sleep 5
+            sleep ${wait:-5}
             limited 60 xcrun simctl io "$SIM" screenshot "build/$1.png"
           }
           limited 120 xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
@@ -164,9 +164,11 @@ jobs:
           touch "$game/saves/Testowy/level.dat" "$game/backups/2026-12-24_12-00-00_Testowy.zip"
           cp App/Assets.xcassets/logo.imageset/logo.png "$game/screenshots/2026-12-24_12.00.00.png"
           picture ekran -AppleLanguages '(pl)'
-          for page in home profiles profile keys configs stats mods worlds gallery servers friends clan codes communities news wizard social cosmetics rewards skin accounts settings phone benchmark console licences storage bugs; do
+          for page in home profiles profile keys configs stats mods worlds gallery friends clan codes communities news wizard social cosmetics rewards skin accounts settings phone benchmark console licences storage bugs; do
             picture "strona-$page" -AppleLanguages '(pl)' -nick Notch -screen $page -server http://localhost:8811
           done
+          # the list is long and a busy machine reads it slowly
+          wait=25 picture strona-servers -AppleLanguages '(pl)' -nick Notch -screen servers -server http://localhost:8811
           picture strona-chat -AppleLanguages '(pl)' -nick Notch -chat Ola -server http://localhost:8811
           picture strona-community -AppleLanguages '(pl)' -nick Notch -community Testowa -server http://localhost:8811
           for part in channels roles log settings; do

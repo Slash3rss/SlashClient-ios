@@ -209,22 +209,24 @@ struct FriendsPage: View {
     }
 
     @ViewBuilder private func list(_ social: Social) -> some View {
-        Card {
-            HStack(spacing: 4) {
-                if let me = social.me { Face(person: me.person, dot: social.connected ? statusColor(social.status) : .faint).padding(.trailing, 8) }
-                Menu { ForEach(["online", "away", "busy", "invisible"], id: \.self) { s in Button(statusName(s)) { social.setStatus(s) } } } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(social.me?.person.name ?? "SlashClient").font(.outfit(16, bold: true)).foregroundStyle(Color.ink)
-                        Text(social.connected ? "@\(social.me?.person.handle ?? "") · \(statusName(social.status))" : t("Łączenie…", "Connecting…")).font(.outfit(13)).foregroundStyle(Color.muted)
+        VStack(spacing: 0) {
+            Card {
+                HStack(spacing: 4) {
+                    if let me = social.me { Face(person: me.person, dot: social.connected ? statusColor(social.status) : .faint).padding(.trailing, 8) }
+                    Menu { ForEach(["online", "away", "busy", "invisible"], id: \.self) { s in Button(statusName(s)) { social.setStatus(s) } } } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(social.me?.person.name ?? "SlashClient").font(.outfit(16, bold: true)).foregroundStyle(Color.ink)
+                            Text(social.connected ? "@\(social.me?.person.handle ?? "") · \(statusName(social.status))" : t("Łączenie…", "Connecting…")).font(.outfit(13)).foregroundStyle(Color.muted)
+                        }
+                        .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
                     }
-                    .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+                    .accessibilityHint(t("Zmień status", "Change the status"))
+                    Tool(sign: Sign.settings, name: t("Konto i czat", "Account and chat")) { app.screen = .social }
                 }
-                .accessibilityHint(t("Zmień status", "Change the status"))
-                Tool(sign: Sign.settings, name: t("Konto i czat", "Account and chat")) { app.screen = .social }
             }
+            LegalNotices()
         }
         if social.keys.revoked { Revoked() }
-        LegalNotices()
         if !social.incoming.isEmpty {
             Card {
                 Heading(sign: Sign.invite, title: t("Zaproszenia", "Invitations"))
