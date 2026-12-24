@@ -55,7 +55,7 @@ jobs:
       matrix:
         part: [testy, strony, ipa]
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -149,13 +149,26 @@ jobs:
       # the simulator sometimes stops answering, so each command has a time limit and a missing picture stops nothing
       - name: Screenshots
         if: ${{ !cancelled() && matrix.part == 'strony' }}
-        timeout-minutes: 25
+        timeout-minutes: 40
         run: |
           limited() { perl -e 'alarm shift; exec @ARGV' "$@" || echo "::warning::Too slow or failed: ${*:2}"; }
-          picture() {
+          shot() {
             limited 60 xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher "${@:2}"
             sleep ${wait:-5}
             limited 60 xcrun simctl io "$SIM" screenshot "build/$1.png"
+            test -s "build/$1.png"
+          }
+          # the simulator's service sometimes dies on a busy machine, and then no later page would have a picture
+          restarts=0
+          picture() {
+            if shot "$@" || [ $restarts -ge 3 ]; then return 0; fi
+            restarts=$((restarts + 1))
+            limited 60 xcrun simctl shutdown "$SIM"
+            killall -9 com.apple.CoreSimulator.CoreSimulatorService || true
+            sleep 5
+            limited 60 xcrun simctl boot "$SIM"
+            limited 300 xcrun simctl bootstatus "$SIM"
+            shot "$@" || true
           }
           limited 120 xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
           # something to see on the pages of worlds and pictures
