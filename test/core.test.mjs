@@ -89,6 +89,17 @@ test('move: which mods get a file for another version', async () => {
   assert.deepEqual([m.fine, m.missing, m.unknown], [['b'], ['d'], ['e']]);
 });
 
+test('a chosen Fabric: its files, and why a too old one does not start', async () => {
+  const old = 'https://meta.fabricmc.net/v2/versions/loader/26.3';
+  const run = load(internet({ [old]: [{ loader: { version: '0.20.1' } }, { loader: { version: '../x' } }, { loader: { version: '0.19.0' } }],
+    [`${old}/0.19.0/profile/json`]: { mainClass: 'Old', libraries: [{ name: 'net.fabricmc:fabric-loader:0.19.0', url: 'https://maven.fabricmc.net/' }] } }));
+  assert.deepEqual(await run('loaders', '26.3'), ['0.20.1', '0.19.0']);
+  assert.equal((await run('plan', '26.3', '0.19.0')).launch.main, 'Old');
+  const log = "\t - Mod 'Lithium' (lithium) 0.26.6+mc26.3 requires version 0.19.5 or later of mod 'Fabric Loader' (fabricloader), but only the wrong version is present: 0.19.0!\nException in thread \"main\"";
+  assert.match(await run('ended', log), /Lithium/);
+  assert.match(await run('ended', log, '0.19.0'), /Domyślna|Default/);
+});
+
 test('modcheck: versions with something after a dash', async () => {
   const run = load(() => ({}));
   const works = async (have, range) => !(await run('modcheck', JSON.stringify([

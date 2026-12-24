@@ -94,6 +94,27 @@ final class AppTests: XCTestCase {
         XCTAssertGreaterThan(real.most, 0)
     }
 
+    func testChosenFabric() async throws {
+        let all: [String] = try await Core.shared.call("loaders", "26.3")
+        XCTAssertTrue(all.contains("0.20.0"), "\(all)")
+        let plan: Plan = try await Core.shared.call("plan", "26.3", "0.20.0")
+        XCTAssertTrue(plan.launch.classpath.contains { $0.hasSuffix("fabric-loader-0.20.0.jar") })
+        let old = Profiles.root
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer {
+            try? FileManager.default.removeItem(at: Profiles.root)
+            Profiles.root = old
+        }
+        var p = try Profiles.create("Fabric", "26.3")
+        p.loaderVersion = "0.20.0"
+        try Profiles.save(p)
+        XCTAssertEqual(Profiles.all().map(\.loaderVersion), ["0.20.0"])
+        XCTAssertEqual(try Profiles.duplicate(p, worlds: false).loaderVersion, "0.20.0")
+        p.loaderVersion = "../x"
+        try Profiles.save(p)
+        XCTAssertEqual(Profiles.all().first { $0.id == p.id }?.loaderVersion, "")
+    }
+
     func testLastPlaceAndServerList() throws {
         let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), files = FileManager.default
         defer { try? files.removeItem(at: dir) }

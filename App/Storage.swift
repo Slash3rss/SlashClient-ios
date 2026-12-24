@@ -46,12 +46,15 @@ struct Storage: Sendable {
     /// The downloaded files the profiles' versions use; nil when that cannot be learned now, and then nothing is spare.
     private static func needed(_ profiles: [Profile]) async -> Set<String>? {
         var keep: Set<String> = []
-        for version in Set(profiles.filter { !$0.deleted }.map(\.version)) {
+        var seen: Set<String> = []
+        for p in profiles where !p.deleted {
+            let version = p.version, loader = p.loaderVersion
+            guard seen.insert(version + " " + loader).inserted else { continue }
             // one that was never downloaded whole has nothing here to lose but time
-            guard Install(profile: Profile(dir: Install.shared, version: version, name: "")).launch != nil else { continue }
-            guard let plan: Plan = try? await Core.shared.call("plan", version), let index = try? String(contentsOf: Install.shared.appending(path: plan.index), encoding: .utf8),
+            guard Install(profile: Profile(dir: Install.shared, version: version, name: "", loaderVersion: loader)).launch != nil else { continue }
+            guard let plan: Plan = try? await Core.shared.call("plan", version, loader), let index = try? String(contentsOf: Install.shared.appending(path: plan.index), encoding: .utf8),
                   let sounds: [GameFile] = try? await Core.shared.call("objects", index) else { return nil }
-            keep.formUnion((plan.files + sounds).map(\.path) + ["versions/\(version)/ready"])
+            keep.formUnion((plan.files + sounds).map(\.path) + [Install.mark(version, loader)])
         }
         return keep
     }

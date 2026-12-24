@@ -215,6 +215,7 @@ struct ProfileOptions: View {
             }
             GameFiles(p: p)
             IconShelf(profile: p)
+            LoaderVersion(p: $p)
             JavaOptions(p: $p)
         }
         .disabled(busy || app.progress != nil || app.starting)

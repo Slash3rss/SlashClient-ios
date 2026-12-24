@@ -10,7 +10,8 @@ struct Install {
     static let shared = URL.applicationSupportDirectory.appending(path: "game")
     /// The player's own worlds, settings and mods, visible in the Files app.
     var dir: URL { profile.dir }
-    private var marker: URL { Self.shared.appending(path: "versions/\(version)/ready") }
+    private var marker: URL { Self.shared.appending(path: Self.mark(version, profile.loaderVersion)) }
+    static func mark(_ version: String, _ loader: String) -> String { "versions/\(version)/ready" + (loader.isEmpty ? "" : "-" + loader) }
 
     /// Written last, so it is there only when everything else is.
     var launch: Launch? { (try? Data(contentsOf: marker)).flatMap { try? JSONDecoder().decode(Launch.self, from: $0) } }
@@ -31,7 +32,7 @@ struct Install {
 
     /// `report` gets the part that is done, from 0 to 1.
     func run(report: @MainActor @escaping (Double) -> Void) async throws {
-        let plan: Plan = try await Core.shared.call("plan", version)
+        let plan: Plan = try await Core.shared.call("plan", version, profile.loaderVersion)
         guard let index = plan.files.first(where: { $0.path == plan.index }) else { throw Problem("index") }
         if !missing([index]).isEmpty { try await download(index) }
         let sounds: [GameFile] = try await Core.shared.call("objects", String(contentsOf: place(index), encoding: .utf8))

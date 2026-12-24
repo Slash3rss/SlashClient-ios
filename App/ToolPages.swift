@@ -36,6 +36,32 @@ struct IconShelf: View {
     private func look() { all = IconLibrary.list() }
 }
 
+/// Which version of Fabric runs the mods: the launcher's own, or one the player needs for a mod.
+struct LoaderVersion: View {
+    @Environment(Launcher.self) private var app
+    @Binding var p: Profile
+    @State private var all: [String] = []
+
+    private var usual: String { t("Domyślna", "Default") }
+
+    var body: some View {
+        Card {
+            Pick(label: t("Wersja Fabrica", "Fabric version"), value: p.loaderVersion.isEmpty ? usual : p.loaderVersion) {} options: {
+                Button(usual) { set("") }
+                ForEach(all, id: \.self) { v in Button(v) { set(v) } }
+            }
+            if !p.loaderVersion.isEmpty { Note(t("Ze starszą wersją nowsze mody, także mod SlashClient, mogą nie ruszyć. Pliki gry dla tej wersji pobiorą się przy następnym GRAJ.", "With an older version newer mods, the SlashClient mod too, may not start. The game's files for this version are downloaded at the next PLAY.")) }
+        }
+        .task(id: p.version) { all = (try? await Core.shared.call("loaders", p.version)) ?? [] }
+    }
+
+    private func set(_ v: String) {
+        var new = p
+        new.loaderVersion = v
+        app.talk { p = try Profiles.save(new) }
+    }
+}
+
 /// More options for Java, for players who were told to use some.
 struct JavaOptions: View {
     @Environment(Launcher.self) private var app

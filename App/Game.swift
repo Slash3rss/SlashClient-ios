@@ -63,7 +63,7 @@ enum Game {
         guard let log = try? Data(contentsOf: .documentsDirectory.appending(path: "java.log")) else { return nil }
         // the reason is at the end, and Fabric's words about mods at the start of a short log
         let text = String(decoding: log.suffix(2 << 20), as: UTF8.self)
-        let why: String? = try? await Core.shared.call("ended", text)
+        let why: String? = try? await Core.shared.call("ended", text, Profiles.current().loaderVersion)
         return why?.isEmpty == false ? why : nil
     }
 

@@ -128,14 +128,19 @@ var core = (() => {
   /** Mojang's libraries that Java on an iPhone can use: those for macOS, without their native parts, which iOS does not load. For the bridge to a Mac's menus see boot/. */
   const wanted = (l) => !/:(natives-|osx-|linux-)/.test(l.name) && !l.name.startsWith('ca.weblite:java-objc-bridge:') && (!l.rules || l.rules.some((r) => r.action === 'allow' && (!r.os || r.os.name === 'osx')));
 
-  /** Every file of a version except its sounds and languages, which are listed in the file at `index` (see `objects`). */
-  async function plan(version) {
+  /** Fabric's versions for a version of the game, the newest first. */
+  async function loaders(version) {
+    return (await get(`https://meta.fabricmc.net/v2/versions/loader/${version}`)).map((l) => l.loader.version).filter((v) => /^[\w.+-]+$/.test(v)).slice(0, 40);
+  }
+
+  /** `loader`: Fabric's version the player chose, else ours. Every file of a version except its sounds and languages, which are listed in the file at `index` (see `objects`). */
+  async function plan(version, loader = '') {
     const api = VERSIONS[version];
     if (!api) throw new Problem(t(`Minecraft ${version} jeszcze nie działa na iPhonie.`, `Minecraft ${version} does not work on an iPhone yet.`));
     const manifest = await get('https://piston-meta.mojang.com/mc/game/version_manifest_v2.json');
     const [game, fabric] = await Promise.all([
       get(manifest.versions.find((v) => v.id === version).url),
-      get(`https://meta.fabricmc.net/v2/versions/loader/${version}/${LOADER}/profile/json`),
+      get(`https://meta.fabricmc.net/v2/versions/loader/${version}/${loader || LOADER}/profile/json`),
     ]);
     const apiUrl = `https://maven.fabricmc.net/net/fabricmc/fabric-api/fabric-api/${api}/fabric-api-${api}.jar`;
     const client = game.downloads.client, index = `assets/indexes/${game.assetIndex.id}.json`;
@@ -229,8 +234,8 @@ var core = (() => {
   }
 
   /** Why the game stopped, in words for the player, read from its log; empty when the player closed it. Nothing leaves the phone. */
-  function ended(log) {
-    const why = explain(log);
+  function ended(log, pinned = '') {
+    const why = explain(log, pinned);
     if (/Crash Report ----|fatal error has been detected|Exception in thread "main"/.test(log)) return why || t('Gra się zawiesiła i zamknęła. Szczegóły są w pliku java.log w aplikacji Pliki.', 'The game crashed. The details are in the file java.log in the Files app.');
     if (/Stopping!/.test(log)) return '';
     if (log.lastIndexOf('the player leaves the app') > log.lastIndexOf('back in the app')) return t('Gra była w tle i została zamknięta: przez iOS, żeby odzyskać pamięć, albo ręcznie.', 'The game was in the background and was closed: by iOS, to get memory back, or by hand.');
@@ -242,7 +247,8 @@ var core = (() => {
   const NEEDS = new RegExp(`${MOD} requires ([^\\n]+?) of ${OTHER}, (which is missing|but only the wrong versions? (?:is|are) present: ([^\\n]+?)!)`, 'gi');
   const BREAKS = new RegExp(`${MOD} is incompatible with [^\\n]+? of ${OTHER}, yet`, 'gi');
 
-  function explain(log) {
+  function explain(log, pinned) {
+    if (pinned && [...log.matchAll(NEEDS)].some((m) => ['fabricloader', 'fabric-loader'].includes(m[4] ?? m[5]))) return t('Mody potrzebują nowszego Fabrica niż ten, który masz wybrany. Wejdź w Profile, otwórz ustawienia tego profilu i ustaw wersję Fabrica na „Domyślna”.', 'The mods need a newer Fabric than the one you chose. Go to Profiles, open the settings of this profile and set the Fabric version to “Default”.');
     const mods = [...new Set([
       ...[...log.matchAll(NEEDS)].map(missing),
       ...[...log.matchAll(BREAKS)].map(([, mod, name, , bare]) => t(`Mody „${mod}” i „${name ?? bare}” nie działają razem. Usuń jeden z nich.`, `The mods “${mod}” and “${name ?? bare}” do not work together. Delete one of them.`)),
@@ -1112,7 +1118,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, keys, moveKeys, joined, configProblem, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, modcheck, projectOf, packUpdates, packOf, javaArgs, loaders, keys, moveKeys, joined, configProblem, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

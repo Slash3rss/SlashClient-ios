@@ -206,7 +206,7 @@ enum Modpacks {
         }
         if files.fileExists(atPath: p.icon.path) { try pack(p.icon, ".slashclient/icon.png") }
         let parts = ["mods", "resourcepacks", "shaderpacks", "config", "settings"] + (without == nil ? ["options", "servers"] : []) + (worlds ? ["worlds"] : [])
-        try zip.put("slashclient.profile.json", (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": "fabric", "loaderVersion": "", "icon": files.fileExists(atPath: p.icon.path) ? "custom" : "", "hud": true] as Json).data)
+        try zip.put("slashclient.profile.json", (["format": 1, "parts": parts, "name": p.name, "versionId": p.version, "loader": "fabric", "loaderVersion": p.loaderVersion, "icon": files.fileExists(atPath: p.icon.path) ? "custom" : "", "hud": true] as Json).data)
         try zip.put("modrinth.index.json", Data(saved.index.utf8))
         try zip.close()
         return to
