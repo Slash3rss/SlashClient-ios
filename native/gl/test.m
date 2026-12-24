@@ -77,7 +77,7 @@ static int old(CAMetalLayer* window) {
     if (!c) return 0;
     CALLS(LOAD)
     LOAD(Begin) LOAD(End) LOAD(Vertex3f) LOAD(TexCoord2f) LOAD(Color4f) LOAD(MatrixMode) LOAD(LoadIdentity) LOAD(Ortho) LOAD(Translatef) LOAD(AlphaFunc) LOAD(Fogf) LOAD(Fogi)
-    LOAD(EnableClientState) LOAD(DisableClientState) LOAD(VertexPointer) LOAD(TexCoordPointer) LOAD(ColorPointer) LOAD(GenLists) LOAD(NewList) LOAD(EndList) LOAD(CallList) LOAD(ShadeModel) LOAD(TexEnvi)
+    LOAD(EnableClientState) LOAD(DisableClientState) LOAD(VertexPointer) LOAD(TexCoordPointer) LOAD(ColorPointer) LOAD(GenLists) LOAD(NewList) LOAD(EndList) LOAD(CallList) LOAD(ShadeModel) LOAD(TexEnvi) LOAD(ClearDepth)
     printf("GL_VERSION  %s\n", GetString(GL_VERSION));
     unsigned char a[4], b[4], picture[16 * 16 * 4];
     memset(picture, 255, sizeof picture);

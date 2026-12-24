@@ -3,6 +3,7 @@
 // puts pictures in a Metal layer. The same file as in the launcher for Android but for the window. It is built inside Mesa (mesa.patch adds the target), because it talks to Mesa from the inside.
 #import <QuartzCore/CAMetalLayer.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <vulkan/vulkan.h>
 #include <vulkan/vulkan_metal.h>
 #include "frontend/api.h"
@@ -121,6 +122,8 @@ VISIBLE void* slashgl_create(void* window, int major, int minor, int core, void*
     enum st_context_error error = ST_CONTEXT_SUCCESS;
     simple_mtx_lock(&lock);
     if (!screen.screen) {
+        // with Metal heaps nothing shows when corners and their numbers share one large buffer, as in every display list
+        setenv("MVK_CONFIG_USE_MTLHEAP", "0", 0);
         screen.screen = zink_create_screen(NULL, NULL);
         screen.get_param = noParam;
         if (screen.screen && !screen.screen->is_format_supported(screen.screen, visual.depth_stencil_format, PIPE_TEXTURE_2D, 0, 0, PIPE_BIND_DEPTH_STENCIL))
