@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 @main
 struct SlashClientApp: App {
@@ -22,6 +23,10 @@ struct Home: View {
     @State private var starting = false
     @AppStorage("testResult") private var testResult = ""
     @State private var problem: String?
+    @State private var jitProblem: String?
+    @State private var again: (() async -> Void)?
+    @State private var paired = Pairing.saved != nil
+    @State private var picking = false
 
     var body: some View {
         NavigationStack {
@@ -32,6 +37,14 @@ struct Home: View {
             }
             .navigationTitle("SlashClient")
             .alert(t("Nie udało się", "It did not work"), isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {} message: { Text(problem ?? "") }
+            .alert(t("JIT się nie włączył", "JIT did not turn on"), isPresented: Binding(get: { jitProblem != nil }, set: { if !$0 { jitProblem = nil } })) {
+                Button(t("Użyj StikDebug", "Use StikDebug")) {
+                    Phone.useStikDebug = true
+                    let what = again
+                    Task { await what?() }
+                }
+                Button("OK", role: .cancel) {}
+            } message: { Text(jitProblem ?? "") }
         }
         .task {
             if Phone.testRunning {
@@ -42,7 +55,6 @@ struct Home: View {
             if !versions.isEmpty, !versions.contains(version) { version = versions[0] }
             #if targetEnvironment(simulator)
             // the build on GitHub has no fingers and no account: `simctl launch … -play YES`
-            print("helper:", (try? await Phone.testHelper()) ?? "does not work")
             if UserDefaults.standard.bool(forKey: "play") { await play() }
             #endif
         }
@@ -97,7 +109,7 @@ struct Home: View {
                 Button(t("Pobierz grę z modem SlashClient", "Download the game with the SlashClient mod")) { Task { await install() } }.disabled(versions.isEmpty)
             }
             Button(t("Graj", "Play")) { Task { await play() } }.disabled(!ready || account == nil || starting || progress != nil)
-            if starting { Text(t("Czekam na StikDebug…", "Waiting for StikDebug…")) }
+            if starting { Text(t("Włączam JIT…", "Turning JIT on…")) }
         } header: {
             Text("Minecraft")
         } footer: {
@@ -108,23 +120,30 @@ struct Home: View {
     private var phoneSection: some View {
         Section {
             LabeledContent("iOS", value: UIDevice.current.systemVersion)
+            LabeledContent(t("Plik parowania", "Pairing file"), value: paired ? t("jest", "ready") : t("brak", "missing"))
+            Button(paired ? t("Zmień plik parowania", "Change the pairing file") : t("Wybierz plik parowania", "Pick the pairing file")) { picking = true }
+                .fileImporter(isPresented: $picking, allowedContentTypes: [.data]) { result in
+                    do { try Pairing.take(result.get()) } catch { problem = error.localizedDescription }
+                    paired = Pairing.saved != nil
+                    Phone.useStikDebug = false
+                }
             LabeledContent("JIT", value: debugged ? t("włączony", "on") : t("wyłączony", "off"))
             Button(t("Sprawdź JIT", "Test JIT")) { Task { await test(Phone.testJIT) } }.disabled(testing)
             Button(t("Sprawdź Javę", "Test Java")) { Task { await test(Phone.testJava) } }.disabled(testing)
-            Button(t("Sprawdź pomocnika", "Test the helper")) { Task { await test(Phone.testHelper) } }.disabled(testing)
-            if testing { Text(t("Czekam na StikDebug…", "Waiting for StikDebug…")) }
+            if testing { Text(t("Włączam JIT…", "Turning JIT on…")) }
             if !testResult.isEmpty { LabeledContent(t("Wynik", "Result"), value: testResult).textSelection(.enabled) }
             LabeledContent(t("Pamięć dla gry", "Memory for the game"), value: "\(memory) MB")
         } header: {
             Text(t("Ten telefon", "This phone"))
         } footer: {
-            Text(t("Bez JIT Java jest dziesiątki razy za wolna. Włącza go przed każdą grą osobna aplikacja StikDebug.", "Without JIT Java is tens of times too slow. A separate app, StikDebug, turns it on before each game."))
+            Text(t("Bez JIT Java jest dziesiątki razy za wolna. „Graj” włącza go samo, gdy jest plik parowania i włączony VPN. Pliku parowania nikomu nie wysyłaj.", "Without JIT Java is tens of times too slow. “Play” turns it on by itself when there is a pairing file and the VPN is on. Never send the pairing file to anyone."))
         }
     }
 
     private func test(_ what: () async throws -> String) async {
         testing = true
         testResult = ""
+        again = { await test(what) }
         await attempt { testResult = try await what() }
         testing = false
         debugged = Phone.debugged
@@ -132,6 +151,7 @@ struct Home: View {
 
     private func play() async {
         starting = true
+        again = { await play() }
         await attempt {
             if let saved = account {
                 let fresh: Account = try await Core.shared.call("refresh", String(decoding: JSONEncoder().encode(saved), as: UTF8.self))
@@ -155,6 +175,6 @@ struct Home: View {
     }
 
     private func attempt(_ work: () async throws -> Void) async {
-        do { try await work() } catch is CancellationError {} catch { problem = error.localizedDescription }
+        do { try await work() } catch is CancellationError {} catch let e as JITProblem { jitProblem = e.localizedDescription } catch { problem = error.localizedDescription }
     }
 }

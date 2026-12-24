@@ -25,6 +25,10 @@ targets:
         buildPhase: resources
     dependencies:
       - target: Helper
+      # only the helper uses it; it lies where the app's frameworks do, so the tool that signs the app finds it
+      - framework: build/StikJIT.xcframework
+        link: false
+        embed: true
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: pl.slashclient.launcher
       # the game runs on the main thread, where iOS gives 1 MB of stack unless the app asks for more; a debug build would ask in the wrong file
@@ -39,8 +43,11 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.7.0"
-        CFBundleVersion: "9"
+        CFBundleShortVersionString: "0.8.0"
+        CFBundleVersion: "10"
+        # the helper looks for the phone's own service (StikJIT's guide)
+        NSLocalNetworkUsageDescription: The app looks for the service on this phone that turns JIT on.
+        NSBonjourServices: [_remotepairing._tcp]
         CFBundleLocalizations: [pl, en]
         UILaunchScreen: {}
         # without it SDL refuses to let the game hold the mouse, and the touch buttons cannot tell a world from a menu
@@ -57,16 +64,20 @@ targets:
     type: app-extension
     platform: iOS
     sources: [Helper]
+    dependencies:
+      - framework: build/StikJIT.xcframework
+        embed: false
     settings:
       PRODUCT_BUNDLE_IDENTIFIER: pl.slashclient.launcher.Helper
       PRODUCT_NAME: Helper
+      LD_RUNPATH_SEARCH_PATHS: ["@executable_path/../../Frameworks"]
       TARGETED_DEVICE_FAMILY: "1,2"
     info:
       path: build/Helper-Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.7.0"
-        CFBundleVersion: "9"
+        CFBundleShortVersionString: "0.8.0"
+        CFBundleVersion: "10"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.services
           NSExtensionPrincipalClass: Helper

@@ -81,6 +81,8 @@ jobs:
             build/natives
             build/natives-simulator
           key: natives-${{ hashFiles('native/**') }}
+      - name: The library that turns JIT on
+        run: bash jit/build.sh
       - name: Our Java classes
         run: |
           "$JAVA_HOME_25_arm64/bin/javac" --release 25 -d build/boot $(find boot -name '*.java')

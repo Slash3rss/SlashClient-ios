@@ -1,7 +1,7 @@
 # SlashClient na iPhone'a (próba)
 
 Launcher Minecraft Java z modem SlashClient na iOS 17.4–27. **To wersja próbna**: gra działa na iPhonie 17 z iOS 27.4, innych telefonów nikt jeszcze nie sprawdził.
-Aplikacja loguje przez Microsoft, pobiera grę z modem, włącza ją i pokazuje, czy telefon ma JIT i ile pamięci dostanie gra. Przycisk „Sprawdź JIT” uruchamia przez StikDebug mały kawałek własnego kodu, tak jak robiłaby to Java.
+Aplikacja loguje przez Microsoft, pobiera grę z modem, włącza ją i pokazuje, czy telefon ma JIT i ile pamięci dostanie gra. JIT włącza „Graj”: nasz pomocnik (drugi proces w aplikacji) robi to biblioteką StikJIT, a potrzebuje pliku parowania i włączonego VPN; aplikacja StikDebug zostaje jako zapas. Przycisk „Sprawdź JIT” uruchamia mały kawałek własnego kodu, tak jak robiłaby to Java.
 Bez kodu z innych launcherów.
 
 - `core/core.js` – logowanie Microsoft i lista plików gry; działa w silniku JavaScript, który jest w iOS, a testy w Node
@@ -9,6 +9,7 @@ Bez kodu z innych launcherów.
 - `java/` – `build.sh` buduje Javę 25 na iPhone'a, `Proba.java` to pierwszy program, który ona uruchamia
 - `native/build.sh` – biblioteki gry: SDL3 (z dopisanym `native/input.c` dla przycisków), OpenAL Soft i FreeType ze źródeł, reszta z gotowych wersji na Maca przestawionych na iOS
 - `boot/` – `Main.java` uruchamia się przed grą i o adresy serwerów pyta iOS (`App/Dns.c`); reszta to klasy Javy zamiast tych, które działają tylko na Macu
+- `Helper/` – pomocnik, który włącza JIT; `jit/build.sh` pobiera do niego StikJIT
 - `AppTests/` – testy w symulatorze iPhone'a
 - `project.yml` – z niego XcodeGen robi projekt Xcode
 
@@ -27,8 +28,10 @@ Biblioteki gry (teksty licencji są w aplikacji w `natives/licenses`):
 | FreeType | FTL |
 | JNA | Apache-2.0 / LGPL-2.1 |
 | libffi | MIT |
+| [StikJIT](https://github.com/StikDebug/StikJIT) 2.0.1, bez zmian | MPL-2.0 |
+| [idevice](https://github.com/jkcoxson/idevice) (w StikJIT) | MIT |
 
-Na macOS: jary moda (`slashclient-hud-26.3.jar`, `slashclient-hud-26.4.1.jar`) do `mods/`, Java do `build/java`, `bash native/build.sh` i `boot.jar` jak w `build.yml`, potem `xcodegen` i Xcode.
+Na macOS: jary moda (`slashclient-hud-26.3.jar`, `slashclient-hud-26.4.1.jar`) do `mods/`, Java do `build/java`, `bash native/build.sh`, `bash jit/build.sh` i `boot.jar` jak w `build.yml`, potem `xcodegen` i Xcode.
 Bez Maca robi to `.github/workflows/build.yml` (Xcode 27): testy, zrzut z symulatora z iOS 27 i niepodpisany `.ipa`.
 
 Pliku `.ipa` nie da się zainstalować bez podpisu: AltStore lub SideStore podpisuje go kontem Apple gracza.

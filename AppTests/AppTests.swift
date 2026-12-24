@@ -65,9 +65,25 @@ final class AppTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 4)
     }
 
-    func testHelperRuns() async throws {
-        let answer = try await Phone.testHelper()
-        XCTAssertTrue(answer.contains("→"), answer)
+    /// The second process runs, has its library and says in words what is missing. Only a phone can say yes.
+    func testHelperSaysWhatIsMissing() async {
+        let (answer, problem): ([String: Any]?, String?) = await withCheckedContinuation { done in
+            helper_ask(["pid": Int(getpid()), "pairing": Data("nothing".utf8)]) { done.resume(returning: ($0, $1)) }
+        }
+        XCTAssertNil(problem)
+        XCTAssertEqual(answer?["host"] as? Int, Int(getpid()))
+        XCTAssertEqual(answer?["vpn"] as? Bool, true, "\(answer ?? [:])")
+    }
+
+    func testPairingFile() throws {
+        XCTAssertThrowsError(try Pairing.save(Data("no".utf8)))
+        func plist(_ content: [String: Any]) throws -> Data { try PropertyListSerialization.data(fromPropertyList: content, format: .xml, options: 0) }
+        XCTAssertThrowsError(try Pairing.save(plist(["HostCertificate": "x"])))
+        XCTAssertNil(Pairing.saved)
+        let good = try plist(["identifier": "test"])
+        try Pairing.save(good)
+        defer { try? FileManager.default.removeItem(at: .documentsDirectory.appending(path: "StikJIT")) }
+        XCTAssertEqual(Pairing.saved, good)
     }
 
     // ---- touch buttons
@@ -162,7 +178,7 @@ final class AppTests: XCTestCase {
         let moved = game.take()
         XCTAssertEqual(moved.count, 1)
         XCTAssertNotEqual(moved, ["at 437 201"])
-        try picture(window, "przyciski-kursor.png")
+        try picture(touch, "przyciski-kursor.png")
         // a tap with a second finger is the right button, once
         touch.down(1, CGPoint(x: 600, y: 300))
         touch.down(2, CGPoint(x: 700, y: 300))

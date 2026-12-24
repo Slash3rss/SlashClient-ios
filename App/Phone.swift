@@ -28,13 +28,57 @@ enum Keychain {
 // not in Apple's public headers, but in every iOS: what the system thinks of a process's signature
 @_silgen_name("csops") private func csops(_ pid: pid_t, _ operation: UInt32, _ result: UnsafeMutableRawPointer, _ size: Int) -> Int32
 
+/// JIT did not turn on; StikDebug may still manage.
+struct JITProblem: LocalizedError {
+    let errorDescription: String?
+    init(_ text: String) { errorDescription = text }
+}
+
 /// What decides whether Java can run on this phone.
 enum Phone {
     /// iOS lets an app run code it made itself (JIT) only after a debugger such as StikDebug was attached to it.
     /// From iOS 26 on this is needed but not enough, which is what `testJIT` is for.
-    static var debugged: Bool {
+    static var debugged: Bool { signature & 0x1000_0000 != 0 }
+
+    private static var signature: UInt32 {
         var flags: UInt32 = 0
-        return csops(getpid(), 0, &flags, MemoryLayout<UInt32>.size) == 0 && flags & 0x1000_0000 != 0
+        return csops(getpid(), 0, &flags, MemoryLayout<UInt32>.size) == 0 ? flags : 0
+    }
+
+    /// The player's choice after our own way has failed, until the app is closed.
+    @MainActor static var useStikDebug = false
+
+    /// Has our helper turn JIT on, then does `work` off the main thread while the helper's script listens. nil from it: not listening yet.
+    @MainActor private static func withJIT(_ work: @escaping @Sendable () -> String?) async throws -> String {
+        if useStikDebug { return try await withStikDebug(work) }
+        guard signature & 4 != 0 else { throw JITProblem(t("Aplikacja jest podpisana tak, że iOS nie pozwoli włączyć JIT. Zainstaluj ją jeszcze raz przez iloader.", "The app is signed in a way that keeps iOS from turning JIT on. Install it again with iloader.")) }
+        guard let pairing = Pairing.saved else { throw JITProblem(t("Brakuje pliku parowania. Wybierz go w części „Ten telefon”.", "The pairing file is missing. Pick it under “This phone”.")) }
+        let helper = Task { () -> String? in
+            await withCheckedContinuation { done in
+                helper_ask(["pid": Int(getpid()), "pairing": pairing]) { answer, problem in
+                    if answer?["vpn"] as? Bool == true {
+                        done.resume(returning: t("Telefon nie odpowiada. Włącz VPN (Clash Mi albo LocalDevVPN) i spróbuj jeszcze raz.", "The phone does not answer. Turn the VPN on (Clash Mi or LocalDevVPN) and try again."))
+                    } else {
+                        done.resume(returning: problem ?? answer?["problem"] as? String)
+                    }
+                }
+            }
+        }
+        var ended = false, problem: String?
+        Task {
+            problem = await helper.value
+            ended = true
+        }
+        // after the phone was restarted the helper first downloads Apple's developer files
+        for _ in 0..<600 {
+            try await Task.sleep(for: .seconds(0.3))
+            if ended { throw JITProblem(problem ?? t("JIT się nie włączył.", "JIT did not turn on.")) }
+            guard debugged else { continue }
+            testRunning = true
+            defer { testRunning = false }
+            if let result = await offMain(work) { return result }
+        }
+        throw JITProblem(t("Włączanie JIT trwa za długo.", "Turning JIT on takes too long."))
     }
 
     /// How much this app may still take, in MB. The game with our mod takes about 3100 on Android.
@@ -75,30 +119,17 @@ enum Phone {
     }
 
     /// Runs code the app made itself, the way Java would: StikDebug prepares the memory and leaves, then the code is written and run.
-    @MainActor static func testJIT() async throws -> String { try await withStikDebug(tryCode) }
-
-    /// Only whether the phone installs and starts our second process, which is to turn JIT on in place of StikDebug.
-    @MainActor static func testHelper() async throws -> String {
-        try await withCheckedThrowingContinuation { done in
-            helper_ask(["pid": Int(getpid())]) { answer, problem in
-                if let pid = answer?["pid"] as? Int, answer?["host"] as? Int == Int(getpid()), pid != Int(getpid()) {
-                    done.resume(returning: t("pomocnik działa", "the helper works") + " (\(getpid()) → \(pid))")
-                } else {
-                    done.resume(throwing: Problem(t("Pomocnik nie działa: ", "The helper does not work: ") + (problem ?? "\(answer ?? [:])")))
-                }
-            }
-        }
-    }
+    @MainActor static func testJIT() async throws -> String { try await withJIT(tryCode) }
 
     @MainActor static func testJava() async throws -> String {
         try mayStartJava()
-        return try await withStikDebug { listening() ? tryJava(asks: true) : nil }
+        return try await withJIT { listening() ? tryJava(asks: true) : nil }
     }
 
     /// For the game, which starts Java on the main thread right after this. `testRunning` then stays on until Java runs.
     @MainActor static func readyForJava() async throws {
         try mayStartJava()
-        _ = try await withStikDebug { listening() ? "" : nil }
+        _ = try await withJIT { listening() ? "" : nil }
         testRunning = true
     }
 
