@@ -32,7 +32,7 @@ enum Game {
             Phone.testRunning = false
             TouchControls.start(install)
             var list = game.map { strdup($0) }
-            java_game(natives, launch.main.replacingOccurrences(of: ".", with: "/"), &list, Int32(list.count))
+            java_game(natives, "pl/slashclient/boot/Main", &list, Int32(list.count))
         }
     }
 
@@ -59,7 +59,14 @@ enum Game {
 
     private static func options(_ install: Install, _ launch: Launch) -> [String] {
         let classes = ["\(natives)/boot.jar"] + launch.classpath.map { Install.shared.appending(path: $0).path }
-        return [
+        #if targetEnvironment(simulator)
+        let check = ["-Dslash.check=skyup.pl"]
+        #else
+        let check: [String] = []
+        #endif
+        return check + [
+            // boot/pl/slashclient/boot/Main.java runs first and then this
+            "-Dslash.main=" + launch.main,
             "-Djava.class.path=" + classes.joined(separator: ":"),
             "-Xmx2048m",
             "-XX:StackShadowPages=32",

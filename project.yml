@@ -37,8 +37,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.6.0"
-        CFBundleVersion: "7"
+        CFBundleShortVersionString: "0.6.1"
+        CFBundleVersion: "8"
         CFBundleLocalizations: [pl, en]
         UILaunchScreen: {}
         # without it SDL refuses to let the game hold the mouse, and the touch buttons cannot tell a world from a menu

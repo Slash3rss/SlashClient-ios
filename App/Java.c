@@ -1,6 +1,7 @@
 #include "Java.h"
 #include "JIT.h"
 #include "Input.h"
+#include "Dns.h"
 #include <dlfcn.h>
 #include <jni.h>
 #include <pthread.h>
@@ -68,6 +69,14 @@ static void *open_library(const char *folder, const char *name) {
     return library;
 }
 
+static jstring srv(JNIEnv *env, jclass type, jstring name) {
+    char answer[300];
+    const char *chars = (*env)->GetStringUTFChars(env, name, NULL);
+    bool there = dns_srv(chars, answer, sizeof answer);
+    (*env)->ReleaseStringUTFChars(env, name, chars);
+    return there ? (*env)->NewStringUTF(env, answer) : NULL;
+}
+
 void java_game(const char *natives, const char *name, char **arguments, int count) {
     printf("main thread's stack: %zu KB\n", pthread_get_stacksize_np(pthread_self()) >> 10);
     // SDL finds Vulkan among what is already loaded
@@ -81,6 +90,8 @@ void java_game(const char *natives, const char *name, char **arguments, int coun
     input_open(sdl);
 
     jclass game = (*env)->FindClass(env, name);
+    JNINativeMethod asked = {"srv", "(Ljava/lang/String;)Ljava/lang/String;", (void *)srv};
+    if (game) (*env)->RegisterNatives(env, game, &asked, 1);
     jmethodID run = game ? (*env)->GetStaticMethodID(env, game, "main", "([Ljava/lang/String;)V") : NULL;
     if (run) {
         jobjectArray list = (*env)->NewObjectArray(env, count, (*env)->FindClass(env, "java/lang/String"), NULL);

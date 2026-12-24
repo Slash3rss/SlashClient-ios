@@ -8,7 +8,7 @@ Bez kodu z innych launcherów.
 - `App/` – aplikacja w SwiftUI: `Core.swift` uruchamia `core.js`, `Install.swift` pobiera grę, `Phone.swift` to konto, JIT i pamięć, `JIT.c` test JIT, `Java.c` uruchamia Javę w aplikacji, `Game.swift` włącza w niej Minecrafta, `TouchControls.swift` to przyciski na ekranie gry (przez `Input.c` do SDL)
 - `java/` – `build.sh` buduje Javę 25 na iPhone'a, `Proba.java` to pierwszy program, który ona uruchamia
 - `native/build.sh` – biblioteki gry: SDL3 (z dopisanym `native/input.c` dla przycisków), OpenAL Soft i FreeType ze źródeł, reszta z gotowych wersji na Maca przestawionych na iOS
-- `boot/` – klasy Javy zamiast tych, które działają tylko na Macu
+- `boot/` – `Main.java` uruchamia się przed grą i o adresy serwerów pyta iOS (`App/Dns.c`); reszta to klasy Javy zamiast tych, które działają tylko na Macu
 - `AppTests/` – testy w symulatorze iPhone'a
 - `project.yml` – z niego XcodeGen robi projekt Xcode
 

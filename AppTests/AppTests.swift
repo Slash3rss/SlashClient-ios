@@ -50,6 +50,21 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: own.path))
     }
 
+    /// A server's address that only leads to the real one, and an address that leads nowhere.
+    func testAsksForServerAddresses() async {
+        func ask(_ name: String) async -> String? {
+            await Task.detached {
+                var answer = [CChar](repeating: 0, count: 300)
+                return dns_srv(name, &answer, answer.count) ? String(cString: answer) : nil
+            }.value
+        }
+        let found = await ask("_minecraft._tcp.skyup.pl") ?? ""
+        XCTAssertNotNil(found.wholeMatch(of: /\d+ \d+ \d+ \S+\./), found)
+        let started = Date(), none = await ask("_minecraft._tcp.example.com")
+        XCTAssertNil(none)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+    }
+
     // ---- touch buttons
 
     /// Writes down what the game would get.
