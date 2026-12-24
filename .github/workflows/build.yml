@@ -182,7 +182,7 @@ jobs:
           done
           # the list is long and a busy machine reads it slowly
           wait=25 picture strona-servers -AppleLanguages '(pl)' -nick Notch -screen servers -server http://localhost:8811
-          picture strona-chat -AppleLanguages '(pl)' -nick Notch -chat Ola -server http://localhost:8811
+          wait=12 picture strona-chat -AppleLanguages '(pl)' -nick Notch -chat Ola -server http://localhost:8811
           picture strona-community -AppleLanguages '(pl)' -nick Notch -community Testowa -server http://localhost:8811
           for part in channels roles log settings; do
             picture "strona-community-$part" -AppleLanguages '(pl)' -nick Notch -community Testowa -part $part -server http://localhost:8811

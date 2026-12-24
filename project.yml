@@ -45,8 +45,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.31.0"
-        CFBundleVersion: "37"
+        CFBundleShortVersionString: "0.31.1"
+        CFBundleVersion: "38"
         # the helper looks for the phone's own service (StikJIT's guide)
         NSLocalNetworkUsageDescription: The app looks for the service on this phone that turns JIT on.
         # "Save Image" in iOS's own sheet, for screenshots from the game
@@ -55,7 +55,8 @@ targets:
         # tests talk to a friends server on their own computer; everything else goes over https
         NSAppTransportSecurity: {NSAllowsLocalNetworking: true}
         CFBundleLocalizations: [pl, en]
-        UILaunchScreen: {}
+        # Color.back, so the app does not flash white while it starts
+        UILaunchScreen: { UIColorName: launch }
         UIAppFonts: [Outfit-Medium.ttf, Outfit-Bold.ttf, icons.ttf]
         # without it SDL refuses to let the game hold the mouse, and the touch buttons cannot tell a world from a menu
         UIApplicationSupportsIndirectInputEvents: true
@@ -83,8 +84,8 @@ targets:
       path: build/Helper-Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.31.0"
-        CFBundleVersion: "37"
+        CFBundleShortVersionString: "0.31.1"
+        CFBundleVersion: "38"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.services
           NSExtensionPrincipalClass: Helper
