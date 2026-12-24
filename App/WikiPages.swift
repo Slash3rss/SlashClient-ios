@@ -62,6 +62,7 @@ struct WikiHome: View {
             Field(name: wiki == .minecraft ? t("Szukaj, np. Creeper", "Search, like Creeper") : t("Szukaj (co najmniej 3 litery)", "Search (at least 3 letters)"), text: $typed).submitLabel(.search).onSubmit(search)
             Primary(t("Szukaj", "Search"), action: search).disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty)
         }
+        if wiki == .minecraft { Note(t("Treści z minecraft.fandom.com/pl, licencja CC BY-NC-SA 3.0.", "Content from minecraft.wiki, licence CC BY-NC-SA 3.0.")) }
         if let trouble {
             Note(trouble, .bad)
             Small(t("Spróbuj ponownie", "Try again")) { round += 1 }

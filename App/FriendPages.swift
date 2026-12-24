@@ -684,6 +684,7 @@ struct SocialPage: View {
         Card { Switch(title: t("Pokazuj znajomym, na jakim serwerze gram", "Show friends which server I play on"), on: Binding(get: { me.showServer }, set: { on in app.talk { try await social.setShowServer(on) } })) }
         Privacy()
         BadgeChoice(me: me)
+        StreamsCard()
         if let at = me.nickAt {
             Card {
                 Heading(sign: Sign.edit, title: "@\(me.person.handle)")

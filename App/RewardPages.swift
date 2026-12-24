@@ -170,6 +170,32 @@ struct CosmeticsPage: View {
         }
     }
 
+    private func history(_ list: [Json]) -> some View {
+        Card {
+            if list.isEmpty { Note(t("Tu pojawi się każda zdobyta i wydana Iskra.", "Every Spark earned and spent will show here.")) }
+            ForEach(Array(list.enumerated()), id: \.offset) { _, e in
+                let n = e.int("amount"), label = e.both("label").isEmpty ? e.text("note") : e.both("label")
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Self.reason(e.text("reason")) + (label.isEmpty ? "" : ": " + label))
+                        Note(Date(timeIntervalSince1970: e.double("at") / 1000).formatted(date: .abbreviated, time: .shortened))
+                    }
+                    Text(n > 0 ? "+\(n.formatted())" : n.formatted()).font(.outfit(15, bold: true)).foregroundStyle(n < 0 ? Color.muted : Color.gold)
+                }
+            }
+        }
+    }
+
+    private static func reason(_ s: String) -> String {
+        switch s {
+        case "achievement": t("Osiągnięcie", "Achievement")
+        case "challenge": t("Wyzwanie", "Challenge")
+        case "purchase": t("Zakup", "Purchase")
+        case "referral": t("Zaproszenie", "Invite")
+        default: t("Od administratora", "From an administrator")
+        }
+    }
+
     @ViewBuilder private func shelves(_ all: Json, _ me: Json) -> some View {
         let known = Set(Cosmetics.slots.map(\.0)), items = all.list("items").map(Cosmetic.init).filter { known.contains($0.slot) }
         let balance = all.object("wallet")?.int("balance"), worn = Cosmetics.worn(me, character), people = me.list("minecraft"), sets = all.list("sets")
@@ -179,8 +205,8 @@ struct CosmeticsPage: View {
                 Note(t("Iskry zbierasz za osiągnięcia i wyzwania. Nie da się ich kupić.", "You collect Sparks for achievements and challenges. They cannot be bought."))
             }
         }
-        Chips(options: [("items", t("Przedmioty", "Items")), ("sets", t("Zestawy", "Sets")), ("shop", t("Sklep", "Shop"))].filter { $0.0 != "sets" || !sets.isEmpty }.filter { $0.0 != "shop" || balance != nil }, chosen: shelf) { shelf = $0; shown = 24 }
-        if !people.isEmpty, shelf != "shop" {
+        Chips(options: [("items", t("Przedmioty", "Items")), ("sets", t("Zestawy", "Sets")), ("shop", t("Sklep", "Shop")), ("history", t("Historia Iskier", "Sparks history"))].filter { $0.0 != "sets" || !sets.isEmpty }.filter { !["shop", "history"].contains($0.0) || balance != nil }, chosen: shelf) { shelf = $0; shown = 24 }
+        if !people.isEmpty, shelf == "items" || shelf == "sets" {
             Card {
                 Note(t("Dla kogo zakładasz", "Who you are dressing"))
                 Chips(options: [("", t("Całe konto", "Whole account"))] + people.map { ($0.text("uuid"), $0.text("name") + ($0.has("loadout") ? t(" (własny zestaw)", " (own set)") : "")) }, chosen: character) { character = $0 }
@@ -207,6 +233,7 @@ struct CosmeticsPage: View {
             let sold = items.filter(\.forSale).sorted { $0.price < $1.price }
             Note(sold.isEmpty ? t("Masz już wszystko, co jest w sklepie.", "You have everything the shop sells.") : t("Kupione rzeczy zostają na Twoim koncie na zawsze.", "What you buy stays on your account for good."))
             grid(sold, worn)
+        case "history": Asked(path: "/v1/wallet?limit=100", key: round) { history($0.list("ledger")) }
         default:
             Chips(options: Cosmetics.slots.filter { s in items.contains { $0.slot == s.0 } }.map { ($0.0, worn[$0.0] == nil ? $0.1 : $0.1 + " ✓") }, chosen: slot) { slot = $0; shown = 24 }
             Switch(title: t("Tylko to, co mam", "Only what I have"), on: $mine)

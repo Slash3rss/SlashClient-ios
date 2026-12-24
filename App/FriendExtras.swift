@@ -412,3 +412,71 @@ struct LegalNotices: View {
         }
     }
 }
+
+// ---- one's own Twitch and Kick channels
+
+struct StreamsCard: View {
+    @Environment(Launcher.self) private var app
+    @Environment(\.openURL) private var openURL
+    @State private var now: Json?
+    /// Given by the server for the page open in the browser; nil when none is.
+    @State private var waiting: String?
+
+    private static func name(_ p: String) -> String { p == "kick" ? "Kick" : "Twitch" }
+    private func load() async { now = try? await Social.shared.call("GET", "/v1/me/streams") }
+
+    var body: some View {
+        VStack {
+            if let now, now.yes("enabled") {
+                let mine = now.list("accounts"), linked = mine.map { $0.text("platform") }
+                Card {
+                    Heading(sign: "\u{f03d}", title: t("Transmisje", "Streams"))
+                    Note(t("Gdy nadajesz, znajomi widzą to przy Tobie i mogą otworzyć Twój kanał.", "While you stream, friends see it by your name and can open your channel."))
+                    ForEach(Array(mine.enumerated()), id: \.offset) { _, a in
+                        let name = Self.name(a.text("platform"))
+                        HStack {
+                            Text("\(name): \(a.text("name").isEmpty ? a.text("login") : a.text("name"))").frame(maxWidth: .infinity, alignment: .leading)
+                            Tool(sign: Sign.close, name: t("Odłącz \(name)", "Unlink \(name)")) { app.talk { _ = try await Social.shared.call("DELETE", "/v1/me/streams/\(a.text("platform"))"); await load() } }
+                        }
+                    }
+                    ForEach((now["platforms"] as? [String] ?? []).filter { ["twitch", "kick"].contains($0) && !linked.contains($0) }, id: \.self) { p in
+                        Small(waiting == nil ? t("Połącz \(Self.name(p))", "Link \(Self.name(p))") : t("Czekam na przeglądarkę…", "Waiting for the browser…")) {
+                            app.talk {
+                                let r = try await Social.shared.call("POST", "/v1/me/streams/\(p)/start")
+                                guard let url = URL(string: r.text("url")), url.scheme == "https" else { return }
+                                waiting = r.text("state")
+                                openURL(url)
+                            }
+                        }
+                    }
+                    if !mine.isEmpty {
+                        let prefs = now.object("prefs") ?? [:]
+                        Switch(title: t("Pokazuj znajomym, że nadaję", "Show friends that I am live"), on: Binding(get: { !prefs.yes("hide") }, set: { set("hide", !$0) }))
+                        Switch(title: t("Powiadamiaj znajomych o początku transmisji", "Tell friends when I go live"), on: Binding(get: { !prefs.has("notify") || prefs.yes("notify") }, set: { set("notify", $0) }))
+                    }
+                }
+            }
+        }
+        .task { await load() }
+        .task(id: waiting) { await wait() }
+    }
+
+    private func set(_ what: String, _ on: Bool) { app.talk { _ = try await Social.shared.call("POST", "/v1/me/streams/prefs", [what: on]); await load() } }
+
+    /// The browser is in front meanwhile: the server says when the channel is linked.
+    private func wait() async {
+        guard let state = waiting?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) else { return }
+        for _ in 0..<100 {
+            try? await Task.sleep(for: .seconds(3))
+            if Task.isCancelled { return }
+            do {
+                if try await !Social.shared.call("GET", "/v1/me/streams/poll?state=\(state)").yes("pending") { break }
+            } catch let e as SocialError where e.code != "offline" {
+                app.message = e.code == "already_linked" ? t("Ten kanał jest połączony z innym kontem SlashClient.", "This channel is linked to another SlashClient account.") : e.localizedDescription
+                break
+            } catch {} // no connection for a moment: once more
+        }
+        await load()
+        waiting = nil
+    }
+}
