@@ -931,7 +931,7 @@ func statusName(_ s: String) -> String {
 }
 func statusColor(_ s: String) -> Color { s == "away" ? .gold : s == "busy" ? Color(hex: 0xEF4444) : s == "invisible" ? .faint : Color(hex: 0x22C55E) }
 
-private func socialText(_ code: String, _ wait: Int) -> String {
+func socialText(_ code: String, _ wait: Int) -> String {
     switch code {
     case "offline": t("Nie można połączyć się z serwerem znajomych.", "The friends server cannot be reached.")
     case "unauthorized": t("Sesja wygasła. Zaloguj się ponownie.", "Your session expired. Sign in again.")
