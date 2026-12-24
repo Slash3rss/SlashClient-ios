@@ -107,6 +107,9 @@ test('modcheck: missing, double and unfit mods, and silence where nothing is wro
   assert.deepEqual(bad.map((o) => o.missing).filter(Boolean), ['lib']);
   assert.deepEqual(bad.map((o) => o.stops), [true, true, true, true, false]);
   for (const words of ['dwa razy: c.jar, c2.jar', 'Minecraftem 26.3', 'razem z „Sodium”', 'w wersji >=1.0']) assert.ok(bad.some((o) => o.text.includes(words)), words);
+  const [off] = await run('modcheck', JSON.stringify([{ file: 'a.jar', own: '{"id":"a","version":"1","depends":{"b":"*"}}', inside: [] }]), '26.3', '["b"]');
+  assert.equal(off.missing, 'b');
+  assert.match(off.text, /wyłączony|switched off/);
   assert.deepEqual(await run('modcheck', JSON.stringify([{ file: 'x.jar', own: '{ "id": broken', inside: [] }]), '26.3'), []);
 });
 

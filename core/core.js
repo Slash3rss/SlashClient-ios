@@ -483,8 +483,8 @@ var core = (() => {
   // the game, the loader and what the launcher adds by itself; Fabric API is a few dozen mods called fabric-something
   const BUILT_IN = /^(minecraft|java|fabricloader|fabric-loader|mixinextras|fabric|fabric-api|slashclient[-_]hud|fabric-[\w-]+-v\d+|fabric-api-base|)$/;
 
-  /** `list` (JSON): each jar's name, its own fabric.mod.json and those of the mods packed inside it. `missing` is the id of a mod to add. */
-  function modcheck(list, game) {
+  /** `list` (JSON): each jar's name, its own fabric.mod.json and those of the mods packed inside it. `missing` is the id of a mod to add; `off` (JSON): ids of those the player has switched off. */
+  function modcheck(list, game, off = '[]') {
     const read = (text) => { try { return JSON.parse(text); } catch { return null; } };
     const mods = JSON.parse(list).flatMap(({ file, own, inside }) => {
       const j = read(own);
@@ -497,7 +497,7 @@ var core = (() => {
       const needs = (o) => Object.entries(o && typeof o === 'object' ? o : {}).map(([id, r]) => ({ id, ranges: Array.isArray(r) ? r.map(String) : typeof r === 'string' ? [r] : ['*'] }));
       return [{ file, id: j.id, name: String(j.name ?? j.id), version: String(j.version ?? ''), versions, needs: needs(j.depends), breaks: needs(j.breaks) }];
     });
-    const out = [], say = (text, stops, id = '') => out.push({ text, stops, missing: id });
+    const asleep = new Set(JSON.parse(off)), out = [], say = (text, stops, id = '') => out.push({ text, stops, missing: id });
     for (const id of new Set(mods.map((m) => m.id))) {
       const same = mods.filter((m) => m.id === id), files = same.map((m) => m.file).join(', ');
       if (same.length > 1) say(t(`${same[0].name} jest dwa razy: ${files}.`, `${same[0].name} is there twice: ${files}.`), true);
@@ -511,7 +511,8 @@ var core = (() => {
           if (fits(game, n.ranges) === false) say(t(`${m.name} nie działa z Minecraftem ${game} (potrzebuje ${wants}).`, `${m.name} does not work with Minecraft ${game} (it needs ${wants}).`), true);
         } else if (!BUILT_IN.test(n.id)) {
           const have = versions.get(n.id);
-          if (have === undefined) say(t(`${m.name} potrzebuje moda „${n.id}”, którego brakuje.`, `${m.name} needs the mod “${n.id}”, which is missing.`), true, n.id);
+          if (have === undefined && asleep.has(n.id)) say(t(`${m.name} potrzebuje moda „${n.id}”, który jest wyłączony.`, `${m.name} needs the mod “${n.id}”, which is switched off.`), true, n.id);
+          else if (have === undefined) say(t(`${m.name} potrzebuje moda „${n.id}”, którego brakuje.`, `${m.name} needs the mod “${n.id}”, which is missing.`), true, n.id);
           else if (have && fits(have, n.ranges) === false) say(t(`${m.name} potrzebuje „${name}” w wersji ${wants}, a jest ${have}.`, `${m.name} needs “${name}” in version ${wants}, and there is ${have}.`), false);
         }
       }
@@ -570,7 +571,10 @@ var core = (() => {
 
   /** The Modrinth project of the mod called `id` that has a version for this game; empty when there is none. */
   async function projectOf(id, version) {
-    const alias = { cloth_config: 'cloth-config', architectury: 'architectury-api' }[id];
+    const alias = {
+      cloth_config: 'cloth-config', architectury: 'architectury-api', yet_another_config_lib_v3: 'yacl', puzzleslib: 'puzzles-lib', forgeconfigapiport: 'forge-config-api-port',
+      owo: 'owo-lib', 'cardinal-components-base': 'cardinal-components-api', resourcefullib: 'resourceful-lib', resourcefulconfig: 'resourceful-config', bookshelf: 'bookshelf-lib',
+    }[id];
     for (const name of new Set([alias, id, id.replace(/_/g, '-')])) {
       if (!name || !/^[\w-]+$/.test(name)) continue;
       try { const all = await builds(name, 'mods', version); if (all.length) return all[0].project_id; } catch { /* the next name */ }

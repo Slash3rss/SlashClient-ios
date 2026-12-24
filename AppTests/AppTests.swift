@@ -416,6 +416,10 @@ final class AppTests: XCTestCase {
         try await Mods.install(p, .mods, "mOgUt4GM")
         XCTAssertEqual(Mods.list(p, .mods).map(\.id), list.map(\.id))
         XCTAssertEqual(Mods.list(p, .mods).first { $0.mod == "modmenu" }?.on, false)
+        // a missing one that is there and off is only switched on
+        let left = try await Mods.addMissing(p, ["modmenu"])
+        XCTAssertEqual(left, [])
+        XCTAssertEqual(Mods.list(p, .mods).first { $0.mod == "modmenu" }?.on, true)
         _ = try await Mods.updates(p, .mods)
         for m in Mods.list(p, .mods) { try Mods.delete(m) }
         XCTAssertTrue(Mods.projects(p).isEmpty)

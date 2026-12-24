@@ -260,13 +260,18 @@ enum Mods {
             }
             return Jar(file: m.id, own: String(decoding: own, as: UTF8.self), inside: inside)
         }
-        return try await Core.shared.call("modcheck", String(decoding: JSONEncoder().encode(jars), as: UTF8.self), p.version)
+        let off = list(p, .mods).filter { !$0.on }.map(\.mod)
+        return try await Core.shared.call("modcheck", String(decoding: JSONEncoder().encode(jars), as: UTF8.self), p.version, String(decoding: JSONEncoder().encode(off), as: UTF8.self))
     }
 
-    /// Adds the missing ones that Modrinth or CurseForge has; gives those they do not.
+    /// Switches on what the player has, and adds the other missing ones that Modrinth or CurseForge has; gives those they do not.
     static func addMissing(_ p: Profile, _ ids: [String]) async throws -> [String] {
         var left: [String] = []
         for id in ids {
+            if let mine = list(p, .mods).first(where: { !$0.on && $0.mod == id }) {
+                try turn(mine, true)
+                continue
+            }
             let project: String = try await Core.shared.call("projectOf", id, p.version)
             if project.isEmpty { left.append(id) } else { try await install(p, .mods, project) }
         }

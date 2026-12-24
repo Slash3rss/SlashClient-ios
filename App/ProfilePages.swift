@@ -297,7 +297,7 @@ struct ModsPage: View {
                 Heading(sign: trouble.isEmpty ? Sign.done : Sign.search, title: trouble.isEmpty ? t("Mody do siebie pasują", "The mods fit each other") : t("Z tym gra może nie ruszyć", "The game may not start with these"))
                 ForEach(trouble) { Note("• " + $0.text, $0.stops ? .bad : .ink) }
                 if !missing.isEmpty {
-                    Primary(t("Dodaj brakujące (\(missing.count))", "Add the missing ones (\(missing.count))")) {
+                    Primary(t("Dodaj i włącz brakujące (\(missing.count))", "Add and switch on what is missing (\(missing.count))")) {
                         work {
                             let left = try await Mods.addMissing(profile, missing)
                             troubles = try await Mods.check(profile)
