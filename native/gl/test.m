@@ -86,7 +86,7 @@ static int old(CAMetalLayer* window) {
         Viewport(0, 0, 640, 360); MatrixMode(0x1701); LoadIdentity(); Ortho(0, 640, 360, 0, 1000, 3000); MatrixMode(0x1700);
         for (int heavy = 0; heavy < 2; heavy++) {
             double t = 0, own = 0;
-            for (int f = -20; f < 200; f++) {
+            for (int f = -20; f < 200 * timed; f++) {
                 if (!f) { t = now(); own = 0; }
                 double from = now();
                 Clear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT); Color4f(1, .5f, 0, .1f); Enable(GL_BLEND);
@@ -97,7 +97,7 @@ static int old(CAMetalLayer* window) {
                 own += now() - from;
                 slashgl_swap(c);
             }
-            printf("speed: %.2f ms for a picture on the window, %.2f ms of it 400 pieces of a%s world, errors %x\n", (now() - t) * 5, own * 5, heavy ? " heavy" : "n easy", GetError());
+            printf("speed: %.2f ms for a picture on the window, %.2f ms of it 400 pieces of a%s world, errors %x\n", (now() - t) * 5 / timed, own * 5 / timed, heavy ? " heavy" : "n easy", GetError());
         }
         fflush(stdout); _exit(0);
     }
@@ -233,7 +233,7 @@ int main(int argc, char** argv) {
     other.bounds = CGRectMake(0, 0, 320, 200);
 
     only = argc > 2 ? atoi(argv[2]) : 0;
-    if (pictures < 0) timed = 1, old(window);
+    if (pictures < 0) timed = -pictures, old(window);
     if (pictures == 0) { old(window); printf(bad ? "%d FAILED\n" : "ALL GOOD\n", bad); return bad != 0; }
     CHECK(!slashgl_create(window, 9, 9, 1, NULL), "OpenGL 9.9 is refused: %s", slashgl_error());
     void* c = slashgl_create(window, 3, 2, 1, NULL);
