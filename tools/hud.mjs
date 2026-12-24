@@ -25,7 +25,9 @@ function neoGame(text) {
   return `[${game(from)},${game(to)})`;
 }
 
-const builds = {};
+// every "<hash> <path>" there is; a build lists their numbers
+const builds = {}, files = new Map();
+const number = (line) => files.get(line) ?? files.set(line, files.size).get(line);
 for (const f of fs.readdirSync(mods).sort()) {
   const [, , loader = 'fabric', version] = /^slashclient-hud-((neoforge|forge)-)?([\d.]+)\.jar$/.exec(f) ?? [];
   if (!version) continue;
@@ -50,12 +52,12 @@ for (const f of fs.readdirSync(mods).sort()) {
     const asks = (id) => toml.split('[[').filter((b) => b.startsWith('dependencies.')).find((b) => new RegExp(`modId\\s*=\\s*"${id}"`).test(b))?.match(/versionRange\s*=\s*"([^"]+)"/)[1];
     about = { game: range(asks('minecraft') ?? neoGame(asks('neoforge'))), loader: /^\[([^,)\]]+)/.exec(asks(loader))[1] };
   }
-  (builds[loader] ??= {})[version] = { ...about, parts };
+  (builds[loader] ??= {})[version] = { ...about, parts: parts.map(number) };
   console.log(loader, version, about.game, 'from', about.loader, parts.length, 'files');
 }
 if (!builds.fabric) throw new Error(`no slashclient-hud-<version>.jar in ${mods}`);
 fs.mkdirSync(out, { recursive: true });
-fs.writeFileSync(path.join(out, 'hud.json'), JSON.stringify(builds));
+fs.writeFileSync(path.join(out, 'hud.json'), JSON.stringify({ files: [...files.keys()], builds }));
 execFileSync(jar, ['cfM', path.join(out, 'hud.zip'), '-C', all, '.']);
 console.log('hud.zip', (fs.statSync(path.join(out, 'hud.zip')).size / 2 ** 20).toFixed(1), 'MB');
 fs.rmSync(work, { recursive: true });

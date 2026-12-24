@@ -3,15 +3,18 @@ import Foundation
 /// Our mod, for every game and loader it was built for. The builds share most of their files, so tools/hud.mjs puts each file once in
 /// hud.zip, and hud.json says which of them make a build.
 enum OurMod {
-    /// `game`: the versions it says it runs in, as in fabric.mod.json; `loader`: the oldest loader it starts with; `parts`: "name in hud.zip, its path in the mod".
-    struct Build: Decodable { let game, loader: String; let parts: [String] }
+    /// `game`: the versions it says it runs in, as in fabric.mod.json; `loader`: the oldest loader it starts with; `parts`: which of `files` it is made of.
+    struct Build: Decodable { let game, loader: String; let parts: [Int] }
+    /// `files`: "name in hud.zip, its path in the mod".
+    private struct Made: Decodable { let files: [String]; let builds: [String: [String: Build]] }
 
-    static let all: [String: [String: Build]] = Bundle.main.url(forResource: "hud", withExtension: "json").flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode([String: [String: Build]].self, from: $0) } ?? [:]
+    private static let made: Made? = Bundle.main.url(forResource: "hud", withExtension: "json").flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Made.self, from: $0) }
+    static var all: [String: [String: Build]] { made?.builds ?? [:] }
 
     /// The build for this game, by the version it is for: its own, else the newest that says it runs there. Quilt takes Fabric's.
     static func build(_ version: String, _ loader: String = "") -> (name: String, build: Build)? {
         let builds = all[["neoforge", "forge"].contains(loader) ? loader : "fabric"] ?? [:]
-        if let own = builds[version] { return (version, own) }
+        if let own = builds[version], within(version, own.game) { return (version, own) }
         return builds.sorted { Versions.compare($0.key, $1.key) > 0 }.first { within(version, $0.value.game) }.map { ($0.key, $0.value) }
     }
 
@@ -35,8 +38,8 @@ enum OurMod {
         for folder in [jar, note].map({ $0.deletingLastPathComponent() }) { try files.createDirectory(at: folder, withIntermediateDirectories: true) }
         let part = note.appendingPathExtension("part")
         let to = try ZipWriter(part)
-        for line in one.build.parts {
-            let words = line.split(separator: " ", maxSplits: 1).map(String.init)
+        for part in one.build.parts {
+            let line = made?.files[part] ?? "", words = line.split(separator: " ", maxSplits: 1).map(String.init)
             guard words.count == 2, let data = from.read(words[0]) else { throw Problem("hud.zip: \(line)") }
             try to.put(words[1], data)
         }
