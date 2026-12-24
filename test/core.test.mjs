@@ -141,6 +141,27 @@ test('poll: the account, waiting, and the reasons it can fail', async () => {
   await assert.rejects(load(signIn({ 'https://api.minecraftservices.com/minecraft/profile': { status: 404 } }))('poll', 'code'), /nie ma Minecraft/);
 });
 
+test('Modrinth: a mod comes with what it needs and the player lacks, and a release is not updated to a beta', async () => {
+  const v = (id, project, needs = [], type = 'release') => ({
+    id, project_id: project, version_type: type, dependencies: needs.map((n) => ({ dependency_type: 'required', project_id: n })),
+    files: [{ filename: `${project}-src.zip`, url: 'https://x/s', hashes: { sha1: SHA } }, { filename: `${project}.jar`, primary: true, url: `https://x/${id}.jar`, hashes: { sha1: SHA } }],
+  });
+  const asked = [];
+  const core = load(({ url, body }) => {
+    asked.push(body ? JSON.parse(body) : url);
+    if (url.endsWith('/version_files')) return { body: { a: v('1', 'one'), b: v('2', 'two', [], 'beta') } };
+    if (url.endsWith('/update')) return { body: { a: v('1', 'one'), b: v('3', 'two') } };
+    const id = /project\/(\w+)\//.exec(url)[1];
+    return { body: id === 'none' ? [] : [v(`${id}1`, id, { main: ['P7dR8mSH', 'lib', 'had'], lib: ['main'] }[id])] };
+  });
+  assert.deepEqual((await core('pick', 'main', 'mods', '26.3', '["had"]')).map((f) => f.name), ['main.jar', 'lib.jar']);
+  await assert.rejects(core('pick', 'none', 'mods', '26.3', '[]'), /nie ma wersji/);
+  asked.length = 0;
+  assert.deepEqual((await core('updates', '["a","b","unknown"]', 'mods', '26.3')).map((f) => [f.replaces, f.url]), [['b', 'https://x/3.jar']]);
+  assert.deepEqual(asked.slice(1).map((q) => q.version_types), [['release'], ['release', 'beta']]);
+  await assert.rejects(load(() => ({ status: 500 }))('search', 'x', 'mods', '26.3', '0'), /Modrinth nie odpowiada/);
+});
+
 test('live: every file of every version is there and matches its hash', { skip: !process.env.LIVE }, async () => {
   const run = load(async ({ url, method, headers, body }) => {
     const r = await fetch(url, { method, headers, body });

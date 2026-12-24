@@ -35,7 +35,7 @@ final class AppTests: XCTestCase {
     }
 
     func testInstallsTheGameWithOurMod() async throws {
-        let install = Install(version: "26.3")
+        let install = Install(profile: Profiles.first("26.3"))
         var last = 0.0
         try await install.run { last = $0 }
         XCTAssertEqual(last, 1, accuracy: 0.001)
@@ -84,6 +84,60 @@ final class AppTests: XCTestCase {
         try Pairing.save(good)
         defer { try? FileManager.default.removeItem(at: .documentsDirectory.appending(path: "StikJIT")) }
         XCTAssertEqual(Pairing.saved, good)
+    }
+
+    func testProfiles() throws {
+        let kept = Profiles.root, chosen = UserDefaults.standard.string(forKey: "profile")
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { Profiles.root = kept; UserDefaults.standard.set(chosen, forKey: "profile") }
+        // a new player, and one from before there were profiles
+        XCTAssertEqual(Profiles.current().name, "Minecraft 26.3")
+        let world = Profiles.root.appending(path: "Minecraft 26.3/saves/Swiat/level.dat")
+        try FileManager.default.createDirectory(at: world.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([1]).write(to: world)
+        XCTAssertEqual(Profiles.all().map(\.key), ["Minecraft 26.3"])
+        let new = try Profiles.create("  Testowy ", "26.4.1")
+        Profiles.choose(new)
+        XCTAssertEqual(Profiles.current(), new)
+        XCTAssertEqual([new.key, new.name], ["Profile/1", "Testowy"])
+        // removing keeps the worlds, only erasing does not
+        let old = Profiles.all()[0]
+        try Profiles.delete(old)
+        XCTAssertEqual(Profiles.visible(), [new])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: world.path))
+        try Profiles.delete(old, false)
+        try Profiles.rename(old, "Stary")
+        XCTAssertEqual(Profiles.visible().map(\.name), ["Stary", "Testowy"])
+        try Profiles.erase(old)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: world.path))
+        XCTAssertEqual(Profiles.all(), [new])
+    }
+
+    /// The real Modrinth: a mod with one it needs, for the version we play.
+    func testMods() async throws {
+        let p = Profile(dir: .temporaryDirectory.appending(path: UUID().uuidString), version: "26.3", name: "Test")
+        defer { try? FileManager.default.removeItem(at: p.dir) }
+        let hud = Bundle.main.url(forResource: "slashclient-hud-26.3", withExtension: "jar")!
+        XCTAssertEqual(Mods.describe(hud, .mods, "x")?.name.isEmpty, false)
+        XCTAssertThrowsError(try Mods.add(p, .mods, hud))
+        XCTAssertThrowsError(try Mods.add(p, .shaders, hud))
+        let found: [Found] = try await Core.shared.call("search", "mod menu", "mods", "26.3", "0")
+        XCTAssertTrue(found.contains { $0.project == "mOgUt4GM" })
+        try await Mods.install(p, .mods, "mOgUt4GM")
+        let list = Mods.list(p, .mods)
+        print("MODS:", list.map { "\($0.mod) \($0.version)" })
+        XCTAssertGreaterThan(list.count, 1)
+        XCTAssertTrue(Mods.projects(p).contains("mOgUt4GM"))
+        let menu = try XCTUnwrap(list.first { $0.mod == "modmenu" })
+        try Mods.turn(menu, false)
+        XCTAssertEqual(Mods.list(p, .mods).first { $0.mod == "modmenu" }?.on, false)
+        // again: in the same place, and still off
+        try await Mods.install(p, .mods, "mOgUt4GM")
+        XCTAssertEqual(Mods.list(p, .mods).map(\.id), list.map(\.id))
+        XCTAssertEqual(Mods.list(p, .mods).first { $0.mod == "modmenu" }?.on, false)
+        _ = try await Mods.updates(p, .mods)
+        for m in Mods.list(p, .mods) { try Mods.delete(m) }
+        XCTAssertTrue(Mods.projects(p).isEmpty)
     }
 
     func testPlayTime() {

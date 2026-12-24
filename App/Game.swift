@@ -6,6 +6,7 @@ enum Game {
     /// `account` nil: the game opens as a player who is not signed in, only for trials in the simulator.
     @MainActor static func play(_ install: Install, _ account: Account?) async throws {
         guard let launch = install.launch else { throw Problem(t("Najpierw pobierz grę.", "Download the game first.")) }
+        try install.putHud()
         try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? ""))
         let screen = UIScreen.main.bounds.size
         try await prepareHud(install, screen)
@@ -31,7 +32,7 @@ enum Game {
             }
             Phone.testRunning = false
             TouchControls.start(install)
-            PlayTime.count("Minecraft \(install.version)")
+            PlayTime.count(install.profile)
             running = true
             var list = game.map { strdup($0) }
             java_game(natives, "pl/slashclient/boot/Main", &list, Int32(list.count))

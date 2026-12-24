@@ -16,25 +16,26 @@ enum PlayTime {
     }()
 
     /// Counts from now until the app ends; the time the player is away does not count.
-    @MainActor static func count(_ name: String) {
-        add(name, 0, start: true)
+    @MainActor static func count(_ p: Profile) {
+        add(p.key, 0, start: true, name: p.name)
         var last = Date.now
         RunLoop.main.add(Timer(timeInterval: 30, repeats: true) { _ in
             MainActor.assumeIsolated {
                 let passed = Date.now.timeIntervalSince(last)
                 last = .now
                 // iOS stops the clock of an app in the background, so the first count after coming back would be too long
-                if UIApplication.shared.applicationState == .active, passed < 45 { add(name, Int(passed * 1000), start: false) }
+                if UIApplication.shared.applicationState == .active, passed < 45 { add(p.key, Int(passed * 1000), start: false, name: p.name) }
             }
         }, forMode: .common)
     }
 
-    static func add(_ name: String, _ ms: Int, start: Bool, day: Date = .now) {
+    static func add(_ key: String, _ ms: Int, start: Bool, day: Date = .now, name: String? = nil) {
         let file = folder.appending(path: names.string(from: day) + ".json")
-        var all = read(file), one = all[name] ?? Played(name: name)
+        var all = read(file), one = all[key] ?? Played(name: key)
+        one.name = name ?? one.name
         one.ms += ms
         if start { one.games += 1 }
-        all[name] = one
+        all[key] = one
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try? JSONEncoder().encode(all).write(to: file, options: .atomic)
     }

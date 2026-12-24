@@ -3,17 +3,20 @@ import Foundation
 
 /// Downloads a version of the game. Interrupted, it goes on from the last whole file.
 struct Install {
-    let version: String
+    let profile: Profile
+    var version: String { profile.version }
 
     /// Libraries, sounds and the game itself, which can be downloaded again.
     static let shared = URL.applicationSupportDirectory.appending(path: "game")
     /// The player's own worlds, settings and mods, visible in the Files app.
-    var dir: URL { URL.documentsDirectory.appending(path: "Minecraft \(version)") }
+    var dir: URL { profile.dir }
     private var marker: URL { Self.shared.appending(path: "versions/\(version)/ready") }
 
     /// Written last, so it is there only when everything else is.
     var launch: Launch? { (try? Data(contentsOf: marker)).flatMap { try? JSONDecoder().decode(Launch.self, from: $0) } }
-    var ready: Bool { launch != nil }
+    /// A new profile of a version that is here already still lacks the Fabric API and our mod.
+    var ready: Bool { launch != nil && FileManager.default.fileExists(atPath: hud.path) }
+    private var hud: URL { dir.appending(path: "mods/slashclient-hud.jar") }
     var options: URL { dir.appending(path: "options.txt") }
 
     private func place(_ file: GameFile) -> URL { (file.path.hasPrefix("mods/") ? dir : Self.shared).appending(path: file.path) }
@@ -60,17 +63,26 @@ struct Install {
 
     @discardableResult
     private func download(_ file: GameFile) async throws -> Int64 {
-        var problem: Error = Problem(file.url)
+        let part = try await Self.fetch(file.url, file.sha1), to = place(file)
+        defer { try? FileManager.default.removeItem(at: part) }
+        try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: to)
+        try FileManager.default.moveItem(at: part, to: to)
+        return file.size ?? 0
+    }
+
+    /// A file with this hash, in a temporary place.
+    static func fetch(_ address: String, _ hash: String) async throws -> URL {
+        guard let url = URL(string: address) else { throw Problem(address) }
+        var problem: Error = Problem(address)
         for _ in 0..<3 {
             do {
-                let (part, answer) = try await URLSession.shared.download(from: URL(string: file.url)!)
-                defer { try? FileManager.default.removeItem(at: part) }
-                guard (answer as? HTTPURLResponse)?.statusCode == 200, try Self.sha1(part) == file.sha1 else { throw Problem(t("Uszkodzony plik: ", "Damaged file: ") + file.path) }
-                let to = place(file)
-                try FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? FileManager.default.removeItem(at: to)
-                try FileManager.default.moveItem(at: part, to: to)
-                return file.size ?? 0
+                let (part, answer) = try await URLSession.shared.download(from: url)
+                guard (answer as? HTTPURLResponse)?.statusCode == 200, try sha1(part) == hash else {
+                    try? FileManager.default.removeItem(at: part)
+                    throw Problem(t("Uszkodzony plik: ", "Damaged file: ") + url.lastPathComponent)
+                }
+                return part
             } catch {
                 try Task.checkCancellation()
                 problem = error
@@ -79,7 +91,7 @@ struct Install {
         throw problem
     }
 
-    private static func sha1(_ file: URL) throws -> String {
+    static func sha1(_ file: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: file)
         defer { try? handle.close() }
         var hash = Insecure.SHA1()
@@ -94,11 +106,15 @@ struct Install {
         for name in try files.contentsOfDirectory(atPath: mods.path) where name.hasPrefix("fabric-api-") && !ours.contains(name) {
             try files.removeItem(at: mods.appending(path: name))
         }
-        guard let hud = Bundle.main.url(forResource: "slashclient-hud-\(version)", withExtension: "jar") else {
+        try putHud()
+    }
+
+    /// Also before each game: a newer app brings a newer mod.
+    func putHud() throws {
+        guard let ours = Bundle.main.url(forResource: "slashclient-hud-\(version)", withExtension: "jar") else {
             throw Problem(t("W tej aplikacji brakuje moda SlashClient dla \(version).", "This app lacks the SlashClient mod for \(version)."))
         }
-        let to = mods.appending(path: "slashclient-hud.jar")
-        try? files.removeItem(at: to)
-        try files.copyItem(at: hud, to: to)
+        try? FileManager.default.removeItem(at: hud)
+        try FileManager.default.copyItem(at: ours, to: hud)
     }
 }

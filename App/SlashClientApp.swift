@@ -14,7 +14,7 @@ struct Home: View {
     @State private var account = Keychain.load()
     @State private var code: DeviceCode?
     @State private var versions: [String] = []
-    @AppStorage("version") private var version = "26.3"
+    @State private var profile = Profiles.current()
     @State private var progress: Double?
     @State private var ready = false
     @State private var debugged = Phone.debugged
@@ -62,7 +62,6 @@ struct Home: View {
             }
             ended = await Game.lastEnd()
             await attempt { versions = try await Core.shared.call("versions") }
-            if !versions.isEmpty, !versions.contains(version) { version = versions[0] }
             #if targetEnvironment(simulator)
             // the build on GitHub has no fingers and no account: `simctl launch … -play YES`
             if UserDefaults.standard.bool(forKey: "play") { await play() }
@@ -85,7 +84,7 @@ struct Home: View {
             }
             if !Task.isCancelled { self.code = nil }
         }
-        .onChange(of: version, initial: true) { ready = Install(version: version).ready }
+        .onChange(of: profile, initial: true) { ready = Install(profile: profile).ready }
         .onChange(of: phase) { debugged = Phone.debugged; memory = Phone.memory }
     }
 
@@ -110,7 +109,11 @@ struct Home: View {
 
     private var gameSection: some View {
         Section {
-            Picker(t("Wersja", "Version"), selection: $version) { ForEach(versions, id: \.self) { Text($0) } }.disabled(progress != nil)
+            NavigationLink { ProfilesPage(chosen: $profile, versions: versions) } label: {
+                LabeledContent(t("Profil", "Profile")) { Text(profile.name == "Minecraft \(profile.version)" ? profile.name : "\(profile.name) (\(profile.version))") }
+            }
+            .disabled(progress != nil || versions.isEmpty)
+            NavigationLink(t("Mody, paczki i shadery", "Mods, packs and shaders")) { ModsPage(profile: profile) }.disabled(progress != nil || !ready)
             if let progress {
                 ProgressView(value: progress) { Text(t("Pobieranie: \(Int(progress * 100))%", "Downloading: \(Int(progress * 100))%")) }
             } else if ready {
@@ -193,13 +196,13 @@ struct Home: View {
                 try Keychain.save(fresh)
                 account = fresh
             }
-            try await Game.play(Install(version: version), account)
+            try await Game.play(Install(profile: profile), account)
         }
         starting = false
     }
 
     private func install() async {
-        let installed = Install(version: version)
+        let installed = Install(profile: profile)
         progress = 0
         // the screen going dark would stop the download
         UIApplication.shared.isIdleTimerDisabled = true

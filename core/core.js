@@ -243,7 +243,65 @@ var core = (() => {
     return t(`Mod „${mod}” potrzebuje innej wersji moda „${other}” (${version}; masz ${present}). Zaktualizuj oba.`, `The mod “${mod}” needs another version of the mod “${other}” (${version}; you have ${present}). Update both.`);
   }
 
-  const api = { ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  // ---- Modrinth
+
+  // what the app calls it -> its type and loader there, and how its files end
+  const KINDS = { mods: ['mod', 'fabric', '.jar'], packs: ['resourcepack', 'minecraft', '.zip'], shaders: ['shader', 'iris', '.zip'] };
+  const FABRIC_API = 'P7dR8mSH', MODRINTH = 'https://api.modrinth.com/v2', asked = (list) => encodeURIComponent(JSON.stringify(list));
+
+  async function modrinth(path, body) {
+    const answer = await (body ? post(MODRINTH + path, body) : json({ url: MODRINTH + path }));
+    if (answer.status !== 200) throw new Problem(t(`Modrinth nie odpowiada (${answer.status}). Spróbuj za chwilę.`, `Modrinth does not answer (${answer.status}). Try again in a moment.`));
+    return answer.body;
+  }
+
+  async function search(query, kind, version, offset) {
+    const [type, loader] = KINDS[kind], facets = [[`project_type:${type}`], [`versions:${version}`]];
+    if (kind === 'mods') facets.push([`categories:${loader}`]);
+    const { hits } = await modrinth(`/search?query=${encodeURIComponent(query)}&facets=${asked(facets)}&limit=20&offset=${Number(offset)}&index=${query.trim() ? 'relevance' : 'downloads'}`);
+    return hits.filter((h) => h.project_id !== FABRIC_API).map((h) => ({ project: h.project_id, title: h.title, text: h.description ?? '', icon: h.icon_url ?? '', downloads: h.downloads ?? 0 }));
+  }
+
+  /** The main file of a version, as the app downloads it. */
+  function extra(v, kind) {
+    const end = KINDS[kind][2], files = v.files.filter((f) => f.filename.endsWith(end)), f = files.find((f) => f.primary) ?? files[0];
+    if (!f) throw new Problem(t(`Ta wersja nie ma pliku ${end}.`, `This version has no ${end} file.`));
+    if (!f.url.startsWith('https://') || !/^[0-9a-f]{40}$/.test(f.hashes.sha1)) throw new Error(`bad file ${f.filename}`);
+    return { project: v.project_id, name: f.filename, url: f.url, sha1: f.hashes.sha1 };
+  }
+
+  /** The newest fitting file of a project and of every mod it needs, except those in `have` (JSON): the player has them. */
+  async function pick(project, kind, version, have) {
+    const done = new Set([FABRIC_API, ...JSON.parse(have)]), queue = [project], out = [];
+    done.delete(project);
+    while (queue.length) {
+      const id = queue.shift();
+      if (done.has(id)) continue;
+      done.add(id);
+      if (!/^[\w-]+$/.test(id)) throw new Error(`bad project ${id}`);
+      const [v] = await modrinth(`/project/${id}/version?game_versions=${asked([version])}&loaders=${asked([KINDS[kind][1]])}`);
+      if (!v) throw new Problem(t(`Potrzebny plik nie ma wersji dla Minecrafta ${version}.`, `A file this needs has no version for Minecraft ${version}.`));
+      out.push(extra(v, kind));
+      if (kind === 'mods') queue.push(...v.dependencies.filter((d) => d.dependency_type === 'required' && d.project_id).map((d) => d.project_id));
+    }
+    return out;
+  }
+
+  /** Newer versions of the files with these hashes (JSON); `replaces` says of which. */
+  async function updates(hashes, kind, version) {
+    const all = JSON.parse(hashes), now = await modrinth('/version_files', { hashes: all, algorithm: 'sha1' }), out = [];
+    // a finished release is never "updated" to a beta: each file gets only versions at least as finished as it is
+    const steps = ['release', 'beta', 'alpha'];
+    for (const [i, step] of steps.entries()) {
+      const these = all.filter((h) => now[h] && (now[h].version_type ?? 'release') === step);
+      if (!these.length) continue;
+      const fresh = await modrinth('/version_files/update', { hashes: these, algorithm: 'sha1', loaders: [KINDS[kind][1]], game_versions: [version], version_types: steps.slice(0, i + 1) });
+      for (const h of these) if (fresh[h] && fresh[h].id !== now[h].id) out.push({ ...extra(fresh[h], kind), replaces: h });
+    }
+    return out;
+  }
+
+  const api = { search, pick, updates, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

@@ -1,0 +1,88 @@
+import Foundation
+
+/// A game with its own worlds, mods and settings: one folder, which the player sees in the Files app, described by the profile.json in it.
+struct Profile: Identifiable, Equatable {
+    let dir: URL
+    var version: String, name: String
+    /// Only marked: the worlds stay on the phone until the player erases them.
+    var deleted = false
+
+    /// Its folder never changes, the name can.
+    var key: String { dir.path.replacingOccurrences(of: Profiles.root.path + "/", with: "") }
+    var id: String { key }
+}
+
+/// There is no list that could break: the folders are the list.
+enum Profiles {
+    nonisolated(unsafe) static var root = URL.documentsDirectory
+    private static var folder: URL { root.appending(path: "Profile") }
+    // the same fields as in the launcher for Android
+    private struct Saved: Codable { var name, version: String; var deleted: Bool? }
+
+    /// Every profile on the phone, removed ones too.
+    static func all() -> [Profile] {
+        let files = FileManager.default
+        // from before there were profiles, each version had one folder
+        let old = ((try? files.contentsOfDirectory(atPath: root.path)) ?? []).filter { $0.hasPrefix("Minecraft ") }.sorted().map { read(root.appending(path: $0), String($0.dropFirst(10))) }
+        let new = ((try? files.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap(Int.init).sorted().map { read(folder.appending(path: "\($0)"), nil) }
+        return (old + new).compactMap { $0 }
+    }
+
+    static func visible() -> [Profile] { all().filter { !$0.deleted } }
+
+    private static func read(_ dir: URL, _ version: String?) -> Profile? {
+        let saved = (try? Data(contentsOf: dir.appending(path: "profile.json"))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
+        guard let version = saved?.version ?? version else { return nil }
+        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false)
+    }
+
+    /// The one to play. A new player gets one with the version whose game is known to work.
+    static func current() -> Profile {
+        let list = visible(), key = UserDefaults.standard.string(forKey: "profile") ?? "Minecraft " + (UserDefaults.standard.string(forKey: "version") ?? "26.3")
+        return list.first { $0.key == key } ?? list.first ?? first("26.3")
+    }
+
+    static func choose(_ p: Profile) { UserDefaults.standard.set(p.key, forKey: "profile") }
+
+    static func first(_ version: String) -> Profile {
+        let dir = root.appending(path: "Minecraft \(version)"), old = read(dir, version)
+        // a removed one comes back with its worlds instead of a second one over it
+        return Profile(dir: dir, version: old?.version ?? version, name: old?.name ?? "Minecraft \(version)")
+    }
+
+    @discardableResult
+    static func save(_ p: Profile) throws -> Profile {
+        try FileManager.default.createDirectory(at: p.dir, withIntermediateDirectories: true)
+        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
+        return p
+    }
+
+    static func create(_ name: String, _ version: String) throws -> Profile {
+        let last = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).compactMap(Int.init).max() ?? 0
+        return try save(Profile(dir: folder.appending(path: "\(last + 1)"), version: version, name: named(name, version)))
+    }
+
+    static func rename(_ p: Profile, _ name: String) throws {
+        var p = p
+        p.name = named(name, p.version)
+        try save(p)
+    }
+
+    private static func named(_ name: String, _ version: String) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty ? "Minecraft \(version)" : name
+    }
+
+    static func delete(_ p: Profile, _ deleted: Bool = true) throws {
+        var p = p
+        p.deleted = deleted
+        try save(p)
+    }
+
+    /// For good, with its worlds.
+    static func erase(_ p: Profile) throws {
+        // first, so an erase that is cut short leaves a removed profile, not a half empty one in the list
+        for name in try FileManager.default.contentsOfDirectory(atPath: p.dir.path) where name != "profile.json" { try FileManager.default.removeItem(at: p.dir.appending(path: name)) }
+        try FileManager.default.removeItem(at: p.dir)
+    }
+}

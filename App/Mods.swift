@@ -1,0 +1,161 @@
+import Foundation
+
+/// What the player adds to a profile: the name in core.js, the profile's folder it goes to and how its files end.
+enum Kind: String, CaseIterable {
+    case mods, packs, shaders
+
+    var folder: String {
+        switch self {
+        case .mods: "mods"
+        case .packs: "resourcepacks"
+        case .shaders: "shaderpacks"
+        }
+    }
+    var end: String { self == .mods ? ".jar" : ".zip" }
+    var label: String {
+        switch self {
+        case .mods: t("Mody", "Mods")
+        case .packs: t("Paczki zasobów", "Resource packs")
+        case .shaders: t("Shadery", "Shaders")
+        }
+    }
+}
+
+/// A mod or a pack in a profile.
+struct Mod: Identifiable, Equatable {
+    let file: URL
+    /// What a mod calls itself; a pack has only its file's name.
+    let mod: String, name: String, version: String
+
+    var on: Bool { !file.lastPathComponent.hasSuffix(Mods.off) }
+    /// The file's name whether it is on or off.
+    var id: String { file.lastPathComponent.replacingOccurrences(of: Mods.off, with: "") }
+}
+
+struct Found: Decodable, Identifiable { let project, title, text, icon: String; let downloads: Int; var id: String { project } }
+/// A file on Modrinth; `replaces` is the hash of the one it is a newer version of.
+struct Extra: Decodable, Identifiable { let project, name, url, sha1: String; let replaces: String?; var id: String { sha1 } }
+
+/// Mods and packs of one profile. Fabric API and our own mod come with the launcher and are not in the list.
+enum Mods {
+    static let off = ".disabled"
+    private static func ours(_ name: String) -> Bool { name.hasPrefix("fabric-api-") || name.hasPrefix("slashclient-hud") }
+    private static let ourMods: Set<String> = ["fabric-api", "fabric", "slashclient-hud", "slashclient_hud"]
+
+    static func list(_ p: Profile, _ kind: Kind) -> [Mod] {
+        let folder = p.dir.appending(path: kind.folder)
+        return ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+            .filter { let name = $0.lastPathComponent.replacingOccurrences(of: off, with: ""); return name.hasSuffix(kind.end) && !ours(name) }
+            .map { file in
+                let plain = String(file.lastPathComponent.replacingOccurrences(of: off, with: "").dropLast(kind.end.count))
+                return describe(file, kind, plain) ?? Mod(file: file, mod: "", name: plain, version: t("nieznany plik", "unknown file"))
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    /// What the file says about itself; nil when it is not what `kind` says.
+    static func describe(_ file: URL, _ kind: Kind, _ plain: String) -> Mod? {
+        guard let zip = Zip(file) else { return nil }
+        switch kind {
+        case .mods:
+            guard let json = zip.read("fabric.mod.json") else { return nil }
+            // some mods write it with line breaks inside texts, which the game forgives; then the file's name has to do
+            let about = (try? JSONSerialization.jsonObject(with: json)) as? [String: Any]
+            return Mod(file: file, mod: about?["id"] as? String ?? plain.lowercased(), name: about?["name"] as? String ?? plain, version: about?["version"] as? String ?? "")
+        case .packs: return zip.read("pack.mcmeta") == nil ? nil : Mod(file: file, mod: "", name: plain, version: "")
+        case .shaders: return zip.names.contains { $0.hasPrefix("shaders/") } ? Mod(file: file, mod: "", name: plain, version: "") : nil
+        }
+    }
+
+    static func turn(_ m: Mod, _ on: Bool) throws {
+        guard on != m.on else { return }
+        try FileManager.default.moveItem(at: m.file, to: m.file.deletingLastPathComponent().appending(path: m.id + (on ? "" : off)))
+    }
+
+    static func delete(_ m: Mod) throws { try FileManager.default.removeItem(at: m.file) }
+
+    /// Puts a checked file in the profile, in place of any older one of the same mod and of `old`. Returns its Mod.id.
+    @discardableResult
+    private static func put(_ p: Profile, _ kind: Kind, _ part: URL, _ mod: Mod, _ name: String, old: String? = nil) throws -> String {
+        let files = FileManager.default, folder = p.dir.appending(path: kind.folder)
+        try files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let here = list(p, kind), before = here.filter { $0.id == old || kind == .mods && $0.mod == mod.mod }, others = here.filter { !before.contains($0) }.map(\.id)
+        var clean = name.replacingOccurrences(of: "\\", with: "/").split(separator: "/").last.map(String.init) ?? ""
+        if clean.hasSuffix(kind.end) { clean = String(clean.dropLast(kind.end.count)) }
+        clean = clean.replacingOccurrences(of: "[^\\w .+()\\[\\]-]", with: "_", options: .regularExpression).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        if clean.isEmpty || ours(clean) { clean = "\(kind.rawValue)-\(clean)" }
+        var key = clean + kind.end, n = 1
+        while others.contains(key) { n += 1; key = "\(clean)-\(n)\(kind.end)" }
+        // a mod the player switched off stays off after an update
+        let to = folder.appending(path: key + (!before.isEmpty && before.allSatisfy { !$0.on } ? off : ""))
+        // the new file is in the folder before any old one goes
+        let next = folder.appending(path: ".new")
+        try? files.removeItem(at: next)
+        try files.copyItem(at: part, to: next)
+        for m in before { try files.removeItem(at: m.file) }
+        try files.moveItem(at: next, to: to)
+        return key
+    }
+
+    /// Adds a file the player picked.
+    static func add(_ p: Profile, _ kind: Kind, _ picked: URL) throws {
+        let open = picked.startAccessingSecurityScopedResource()
+        defer { if open { picked.stopAccessingSecurityScopedResource() } }
+        guard let mod = describe(picked, kind, picked.deletingPathExtension().lastPathComponent) else { throw notOne(kind) }
+        guard !ourMods.contains(mod.mod) else { throw Problem(t("\(mod.name) jest już częścią launchera.", "\(mod.name) is already part of the launcher.")) }
+        try put(p, kind, picked, mod, picked.lastPathComponent)
+    }
+
+    private static func notOne(_ kind: Kind) -> Problem {
+        switch kind {
+        case .mods: Problem(t("To nie jest mod na Fabric.", "This is not a Fabric mod."))
+        case .packs: Problem(t("To nie jest paczka zasobów do Minecrafta Java.", "This is not a resource pack for Minecraft Java."))
+        case .shaders: Problem(t("To nie jest paczka shaderów.", "This is not a shader pack."))
+        }
+    }
+
+    // ---- Modrinth
+
+    /// Projects added from here: project -> the mod's own name or the pack's file.
+    private static func added(_ p: Profile) -> [String: String] { (try? Data(contentsOf: p.dir.appending(path: "modrinth.json"))).flatMap { try? JSONDecoder().decode([String: String].self, from: $0) } ?? [:] }
+
+    static func projects(_ p: Profile) -> Set<String> {
+        let here = Set(list(p, .mods).map(\.mod) + list(p, .packs).map(\.id) + list(p, .shaders).map(\.id))
+        return Set(added(p).filter { here.contains($0.value) }.keys)
+    }
+
+    /// Downloads a project with the mods it needs, or its newer version, and puts them in place only when all are here. Until then the player has what they had.
+    static func install(_ p: Profile, _ kind: Kind, _ project: String, update: (old: Mod, new: Extra)? = nil) async throws {
+        let have = String(decoding: try JSONEncoder().encode(Array(projects(p))), as: UTF8.self)
+        var wanted: [Extra] = try await Core.shared.call("pick", project, kind.rawValue, p.version, have)
+        if let update { wanted = [update.new] + wanted.filter { $0.project != project } }
+        var ready: [(extra: Extra, part: URL, mod: Mod)] = []
+        defer { for r in ready { try? FileManager.default.removeItem(at: r.part) } }
+        for extra in wanted {
+            let part = try await Install.fetch(extra.url, extra.sha1)
+            guard let mod = describe(part, kind, String(extra.name.dropLast(kind.end.count))) else {
+                try? FileManager.default.removeItem(at: part)
+                throw notOne(kind)
+            }
+            ready.append((extra, part, mod))
+        }
+        let here = Set(list(p, .mods).map(\.mod))
+        var known = added(p)
+        for r in ready {
+            if kind == .mods { known[r.extra.project] = r.mod.mod }
+            // one the player already has stays the way it is
+            if kind == .mods, r.extra.project != project && here.contains(r.mod.mod) || ourMods.contains(r.mod.mod) { continue }
+            let key = try put(p, kind, r.part, r.mod, r.extra.name, old: r.extra.project == project ? update?.old.id : nil)
+            if kind != .mods { known[r.extra.project] = key }
+        }
+        try JSONEncoder().encode(known).write(to: p.dir.appending(path: "modrinth.json"), options: .atomic)
+    }
+
+    /// What in the profile has a newer version on Modrinth, also files added by hand: Modrinth knows them by their hash.
+    static func updates(_ p: Profile, _ kind: Kind) async throws -> [(old: Mod, new: Extra)] {
+        let files = try Dictionary(list(p, kind).map { (try Install.sha1($0.file), $0) }) { a, _ in a }
+        guard !files.isEmpty else { return [] }
+        let new: [Extra] = try await Core.shared.call("updates", String(decoding: try JSONEncoder().encode(Array(files.keys)), as: UTF8.self), kind.rawValue, p.version)
+        return new.compactMap { e in files[e.replaces ?? ""].map { (old: $0, new: e) } }
+    }
+}
