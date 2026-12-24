@@ -454,6 +454,20 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(new.change(all), " (+50%)")
         XCTAssertEqual(new.payload.object("device")?.text("java"), "25.0.5.1 (x)")
         XCTAssertFalse(String(decoding: new.payload.data, as: UTF8.self).contains("sekret"))
+        // the launcher's own test: its world, and what it makes of the frames
+        for v in ["1.21.4", "26.1", "26.3"] {
+            var other = p
+            other.version = v
+            try QuickTest.prepare(other)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: p.dir.appending(path: "saves/\(QuickTest.world)/level.dat").path), v)
+        }
+        try FileManager.default.removeItem(at: p.dir.appending(path: "saves/\(QuickTest.world)/slashclient-benchmark"))
+        XCTAssertThrowsError(try QuickTest.prepare(p)) // now it is the player's own
+        var at = (0...198).map { Double($0) / 100 }
+        at.append(at[198] + 0.1)
+        let fps = try XCTUnwrap(QuickTest.fps(at))
+        XCTAssertEqual([Benchmark.whole(fps, "avg"), Benchmark.whole(fps, "low1"), Benchmark.whole(fps, "low01")], [96, 10, 10])
+        XCTAssertNil(QuickTest.fps([]))
     }
 
     func testProfiles() throws {

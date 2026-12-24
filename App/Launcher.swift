@@ -130,6 +130,10 @@ final class Launcher {
             if let c = Social.shared.communities.list.first(where: { $0.name == name }) { openCommunity(c.id) }
         }
         if let page = trial.string(forKey: "screen").flatMap(Screen.init) { screen = page }
+        if trial.bool(forKey: "quicktest") {
+            try? QuickTest.prepare(profile)
+            (quick, java) = (["--quickPlaySingleplayer", QuickTest.world], QuickTest.java)
+        }
         if trial.bool(forKey: "play") { if ready { await start() } else { await download() } }
         #endif
     }
@@ -325,6 +329,16 @@ final class Launcher {
     func benchmark(_ world: String?) {
         screen = .home // it shows the download and the start
         play(world.map { ["--quickPlaySingleplayer", $0] } ?? [], java: Benchmark.java(scene: world == nil))
+    }
+
+    /// The quick one needs none of our mod.
+    func quickTest() {
+        let p = profile
+        talk {
+            try await Task.detached { try QuickTest.prepare(p) }.value
+            self.screen = .home
+            self.play(["--quickPlaySingleplayer", QuickTest.world], java: QuickTest.java)
+        }
     }
 
     private func start() async {

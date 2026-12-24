@@ -4,18 +4,22 @@
 app=$(xcrun simctl get_app_container "$SIM" pl.slashclient.launcher data)/Documents
 mkdir -p "$app"
 for one in "$@"; do
-  read -r version loader <<< "$one"
-  name="gra-$version-${loader:-fabric}" folder="Minecraft proba-$version-$loader"
+  read -r version loader more <<< "$one"
+  [ "$loader" = quicktest ] && loader= more=quicktest
+  name="gra-$version-${loader:-fabric}$more" folder="Minecraft proba-$version-$loader"
   mkdir -p "$app/$folder"
   echo "{\"name\":\"Proba\",\"version\":\"$version\",\"loader\":\"$loader\"}" > "$app/$folder/profile.json"
   rm -f "$app/java.log"
   echo "===== $name"
   begin=$SECONDS good=
-  perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -calm YES -profile "$folder" -play YES
+  perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -calm YES -profile "$folder" -play YES ${more:+-quicktest YES}
+  # the quick test says its result itself and closes the game
+  seen='Created: .*(blocks|gui)|Sound engine started|SoundSystem'
+  [ -n "$more" ] && seen='quick test ends'
   while [ $((SECONDS - begin)) -lt "${LIMIT:-420}" ]; do
     sleep 10
     # the game has made its window and read its pictures and sounds
-    grep -qsE 'Created: .*(blocks|gui)|Sound engine started|SoundSystem' "$app/java.log" "$app/$folder/logs/latest.log" && { good=1; sleep 25; break; }
+    grep -qsE "$seen" "$app/java.log" "$app/$folder/logs/latest.log" && { good=1; [ -n "$more" ] || sleep 25; break; }
     [ $((SECONDS - begin)) -gt 40 ] && ! xcrun simctl spawn "$SIM" launchctl list | grep -q pl.slashclient.launcher && { echo "The app is closed"; break; }
   done
   perl -e 'alarm shift; exec @ARGV' 60 xcrun simctl io "$SIM" screenshot "build/$name.png"

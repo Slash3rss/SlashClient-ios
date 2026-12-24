@@ -10,6 +10,7 @@ static void (*button)(int, bool);
 static void (*wheel)(float);
 static void (*keyboard)(bool);
 static void (*away)(bool);
+static bool (*push)(void *);
 
 void input_open(void *sdl) {
     if (!sdl) return;
@@ -21,6 +22,7 @@ void input_open(void *sdl) {
     wheel = dlsym(sdl, "slash_wheel");
     keyboard = dlsym(sdl, "slash_keyboard");
     away = dlsym(sdl, "slash_away");
+    push = dlsym(sdl, "SDL_PushEvent");
     printf("touch buttons: %s\n", world && field && key && move && button && wheel && keyboard && away ? "ready" : "MISSING from SDL");
 }
 
@@ -32,3 +34,9 @@ void input_button(int number, bool down) { if (button) button(number, down); }
 void input_wheel(float y) { if (wheel) wheel(y); }
 void input_keyboard(bool show) { if (keyboard) keyboard(show); }
 void input_away(bool gone) { if (away) away(gone); }
+
+void input_quit(void) {
+    // an SDL_Event is 128 bytes and begins with its type; this one is SDL_EVENT_QUIT
+    union { unsigned type; long long whole[16]; } event = { .type = 0x100 };
+    if (push) push(&event);
+}

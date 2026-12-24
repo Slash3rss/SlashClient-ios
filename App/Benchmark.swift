@@ -21,8 +21,9 @@ struct Benchmark: Identifiable {
     /// Of every profile, the newest first.
     static func all() -> [Benchmark] {
         Profiles.visible().flatMap { p in
-            let data = (try? Data(contentsOf: p.dir.appending(path: "config/slashclient-benchmarks.json"))) ?? Data()
-            let list = (try? JSONSerialization.jsonObject(with: data)) as? [Json] ?? []
+            let list = ["config/slashclient-benchmarks.json", QuickTest.results].flatMap { file in
+                (try? JSONSerialization.jsonObject(with: (try? Data(contentsOf: p.dir.appending(path: file))) ?? Data())) as? [Json] ?? []
+            }
             guard !list.isEmpty else { return [Benchmark]() }
             let mods = Set(Mods.list(p, .mods).filter(\.on).map(\.mod))
             return list.filter { $0.has("fps") }.map { Benchmark(raw: $0, profile: p.name, mods: mods) }
@@ -30,10 +31,11 @@ struct Benchmark: Identifiable {
         .sorted { $0.raw.int("at") > $1.raw.int("at") }
     }
 
-    var kind: String { full ? t("Pełny benchmark", "Full benchmark") : t("Własny świat", "Own world") + ": " + raw.text("world") }
+    var quick: Bool { raw.yes("quick") }
+    var kind: String { quick ? t("Szybki test", "Quick test") : full ? t("Pełny benchmark", "Full benchmark") : t("Własny świat", "Own world") + ": " + raw.text("world") }
     var average: Int { Self.whole(fps, "avg") }
     var low: Int { Self.whole(fps, "low1") }
-    var numbers: String { "1% low: \(low) FPS · 0.1% low: \(Self.whole(fps, "low01")) FPS · " + t("przycięcia: \(raw.int("stutters"))", "stutters: \(raw.int("stutters"))") }
+    var numbers: String { "1% low: \(low) FPS · 0.1% low: \(Self.whole(fps, "low01")) FPS" + (quick ? "" : " · " + t("przycięcia: \(raw.int("stutters"))", "stutters: \(raw.int("stutters"))")) }
     var conditions: String {
         "Minecraft \(raw.text("version")) · \(settings.int("width"))×\(settings.int("height")) · " + t("mody: \(settings.int("mods")) · zasięg \(settings.int("renderDistance"))", "mods: \(settings.int("mods")) · distance \(settings.int("renderDistance"))")
     }
@@ -78,7 +80,7 @@ struct Benchmark: Identifiable {
     }
 
     var text: String {
-        ["SlashClient Benchmark · \(full ? kind : t("Własny świat", "Own world")) · \(Bugs.model)", "\(average) FPS · \(numbers)", scenes.map { "\(Self.scene($0.text("id"))) \(Self.whole($0, "avg"))" }.joined(separator: " · "), conditions]
+        ["SlashClient Benchmark · \(full || quick ? kind : t("Własny świat", "Own world")) · \(Bugs.model)", "\(average) FPS · \(numbers)", scenes.map { "\(Self.scene($0.text("id"))) \(Self.whole($0, "avg"))" }.joined(separator: " · "), conditions]
             .filter { !$0.isEmpty }.joined(separator: "\n")
     }
 
@@ -118,6 +120,7 @@ struct BenchmarkPage: View {
                 let able = Install(profile: app.profile).withHud
                 if !able { Note(t("Ten profil jest bez moda SlashClient, a to on robi test. Wybierz inny profil.", "This profile is without the SlashClient mod, which does the test. Choose another profile."), .gold) }
                 Primary(t("Pełny benchmark", "Full benchmark")) { app.benchmark(nil) }.disabled(!able)
+                if QuickTest.plays(app.profile.version) { Item(sign: Sign.fps, title: t("Szybki test", "Quick test"), note: t("Minuta w jednym miejscu, kamera się obraca. Działa też bez naszego moda.", "A minute in one place, the camera turns. Works without our mod too.")) { app.quickTest() } }
                 if able, !worlds.isEmpty {
                     Menu {
                         ForEach(worlds, id: \.self) { w in Button(w) { app.benchmark(w) } }
@@ -129,7 +132,7 @@ struct BenchmarkPage: View {
         }
         .onAppear {
             results = Benchmark.all()
-            worlds = Worlds.list(app.profile).map(\.lastPathComponent)
+            worlds = Worlds.list(app.profile).map(\.lastPathComponent).filter { $0 != QuickTest.world }
         }
     }
 
@@ -140,7 +143,7 @@ struct BenchmarkPage: View {
             Text(r.numbers).font(.outfit(14, bold: true))
             let most = r.scenes.map { Benchmark.whole($0, "avg") }.max() ?? 0
             ForEach(r.scenes.indices, id: \.self) { i in part(r.scenes[i], most) }
-            if newest { ForEach(r.tips, id: \.self) { Note("• " + $0, .ink) } }
+            if newest, !r.quick { ForEach(r.tips, id: \.self) { Note("• " + $0, .ink) } }
             if r.cpu > 0 || r.gpu > 0 { Note(t("Obciążenie: ", "Load: ") + [r.cpu > 0 ? "CPU \(r.cpu)%" : "", r.gpu > 0 ? "GPU \(r.gpu)%" : ""].filter { !$0.isEmpty }.joined(separator: " · ")) }
             Note(r.conditions)
             Note("\(r.profile) · " + Date(timeIntervalSince1970: Double(r.raw.int("at")) / 1000).formatted(date: .abbreviated, time: .shortened))
@@ -148,7 +151,7 @@ struct BenchmarkPage: View {
                 ShareLink(item: r.text) { Label { Text(t("Wyślij tekst", "Send as text")) } icon: { Icon(sign: Sign.share, color: .ink) } }.frame(minHeight: 44)
                 if let link = links[r.id] {
                     ShareLink(item: link) { Text(t("Wyślij link", "Send the link")) }.frame(minHeight: 44)
-                } else {
+                } else if !r.quick {
                     // the page has the result and the phone's model, never the nick
                     Small(t("Zrób link", "Make a link")) { app.talk { links[r.id] = try await Social.shared.shareBenchmark(r.payload) } }
                 }

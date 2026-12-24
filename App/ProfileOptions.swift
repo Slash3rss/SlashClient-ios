@@ -142,7 +142,7 @@ enum Weak {
 
     private static let lent = ".slashclient/lent-options.json"
     /// For the test the FPS limit is off.
-    static func lend(_ install: Install) async throws { try await apply(install, "benchmark", lent) }
+    static func lend(_ install: Install, quick: Bool) async throws { try await apply(install, quick ? "quick" : "benchmark", lent) }
     static func giveBack(_ install: Install) async throws { try await apply(install, "", lent) }
 
     /// Before a start: only a mode just picked or switched off changes anything, so what the player sets in the game after that stays.

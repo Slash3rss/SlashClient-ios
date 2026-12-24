@@ -379,6 +379,9 @@ var core = (() => {
     biomeBlendRadius: '0', mipmapLevels: '0', entityDistanceScaling: '0.75', maxFps: '60',
   };
 
+  // the same distance and mouse everywhere, so two phones can be compared
+  const QUICK = { maxFps: '260', enableVsync: 'false', renderDistance: '8', simulationDistance: '5', mouseSensitivity: '0.5', invertXMouse: 'false', inactivityFpsLimit: '"minimized"', pauseOnLostFocus: 'false' };
+
   /**
    * options.txt with the settings of a mode for slower phones ('light', 'lighter' or '' for none) or for a 'benchmark'. `state` remembers the mode and
    * the player's own settings under it, which come back when it goes. The same mode again changes nothing.
@@ -390,7 +393,7 @@ var core = (() => {
     const now = new Map(text.split(/\r?\n/).filter(Boolean).map((l) => [l.split(':')[0], l.slice(l.indexOf(':') + 1)]));
     for (const [k, v] of Object.entries(was.before ?? {})) if (v === null) now.delete(k); else now.set(k, v);
     // the game's own set of graphics settings would write over ours at every start
-    const values = { '': {}, light: { ...LIGHT, graphicsPreset: '"custom"' }, lighter: { ...LIGHTER, graphicsPreset: '"custom"' }, benchmark: { maxFps: '260', enableVsync: 'false', pauseOnLostFocus: 'false' } }[mode];
+    const values = { '': {}, light: { ...LIGHT, graphicsPreset: '"custom"' }, lighter: { ...LIGHTER, graphicsPreset: '"custom"' }, benchmark: { maxFps: '260', enableVsync: 'false', pauseOnLostFocus: 'false' }, quick: QUICK }[mode];
     const before = Object.fromEntries(Object.keys(values).map((k) => [k, now.get(k) ?? null]));
     for (const [k, v] of Object.entries(values)) now.set(k, v);
     return { text: [...now].map(([k, v]) => `${k}:${v}\n`).join(''), state: JSON.stringify({ preset: mode, before }) };

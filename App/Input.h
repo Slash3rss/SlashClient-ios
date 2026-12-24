@@ -13,3 +13,5 @@ void input_wheel(float y);
 void input_keyboard(bool show);
 /// The game stands still while the player is out of the app.
 void input_away(bool away);
+/// As if the player closed the game's window.
+void input_quit(void);

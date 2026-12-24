@@ -11,8 +11,8 @@ enum Game {
         try await Weak.giveBack(install)
         try await Sync.before(install.profile)
         try await Weak.apply(install)
-        let benchmark = !java.isEmpty
-        if benchmark { try await Weak.lend(install) }
+        let benchmark = !java.isEmpty, quickly = java == QuickTest.java
+        if benchmark { try await Weak.lend(install, quick: quickly) }
         UserDefaults.standard.set(benchmark, forKey: "benchmarked")
         try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? "", install.version))
         try LoaderSteps.calm(install.profile)
@@ -45,6 +45,7 @@ enum Game {
             running = true
             @MainActor func go() {
                 TouchControls.start(install)
+                if quickly { QuickTest.start(install) }
                 PlayTime.count(install.profile)
                 Sessions.begin(benchmark ? nil : install.profile)
                 var list = game.map { strdup($0) }
