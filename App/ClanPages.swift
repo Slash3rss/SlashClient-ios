@@ -88,6 +88,7 @@ private struct Clan: View {
             HStack(spacing: 12) {
                 emblem(clan)
                 names("[\(clan.text("tag"))] \(title)", "\(role(my)) · " + t("osób: \(members.count)", "people: \(members.count)"))
+                Tool(sign: Sign.copy, name: t("Kopiuj tag", "Copy the tag")) { UIPasteboard.general.string = clan.text("tag") }
             }
             if Social.shared.groups.contains(where: { $0.id == chat }) { Primary(t("Czat klanu", "Clan chat")) { app.openChat(chat, true) } }
             Switch(title: t("Pokazuj tag przy moim nicku", "Show the tag by my nick"), on: Binding(get: { !clan.yes("tagHidden") }, set: { act("POST", "/mine/hide-tag", ["hidden": !$0]) }))

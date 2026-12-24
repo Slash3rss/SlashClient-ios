@@ -4,7 +4,6 @@ import UIKit
 /// The small HTTP server through which SlashClient HUD in the game reaches friends and chat (src/main/bridge.ts on a PC, with
 /// the same addresses and answers). The mod never sees the account's token: it has this server's address and a key, and only
 /// what is named here can be asked for. Other apps on the phone see the port too, and get nothing without the key.
-// shortcut: no wiki and no change of account in the game yet; the mod says it did not work
 @MainActor
 final class Bridge {
     private(set) static var now: Bridge?
@@ -20,6 +19,10 @@ final class Bridge {
     private var listener: NWListener?
     private var events: [Json] = [], seq = 0
     private var watch: Task<Void, Never>?
+    /// When our server last heard which Minecraft player this is.
+    private var linked = Date.distantPast
+    /// The accounts the player let the game change to.
+    private var allowed: Set<String> = []
 
     init(_ social: Social, _ account: Account?, version: String, mod: String) {
         self.social = social
@@ -146,7 +149,7 @@ final class Bridge {
 
     private func follow(_ log: URL) {
         watch = Task { [weak self] in
-            var at: UInt64 = 0, rest = "", linked = Date.distantPast
+            var at: UInt64 = 0, rest = ""
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
                 guard let self, !Task.isCancelled else { return }
@@ -163,8 +166,8 @@ final class Bridge {
                 }
                 self.social.playing(self.playing.now(self.social.me?.showServer == true))
                 // our server learns which Minecraft player this account is now: for the looks, emotes and waypoints
-                if !self.social.connected { linked = .distantPast } else if let a = self.account, -linked.timeIntervalSinceNow > 240 {
-                    linked = .now
+                if !self.social.connected { self.linked = .distantPast } else if let a = self.account, -self.linked.timeIntervalSinceNow > 240 {
+                    self.linked = .now
                     // an account that is not this player's: again in a while
                     _ = try? await self.social.call("POST", "/v1/mc/link", a.offline ? ["uuid": a.uuid, "name": a.name, "offline": true] : ["uuid": a.uuid])
                 }
@@ -187,6 +190,22 @@ final class Bridge {
                 return Self.ok(["signedIn": social.me != nil, "user": social.me?.raw ?? NSNull(), "connected": social.connected, "status": social.status, "events": Self.forwarded])
             case ("GET", "/events"): return await news(Int(Self.query(r.url)["after"] ?? "") ?? 0)
             case ("GET", "/session"): return try await session(r)
+            case ("GET", "/accounts"):
+                return Self.ok(["accounts": Launcher.shared.accounts.all.map { ["id": $0.uuid, "name": $0.name, "type": $0.offline ? "offline" : "msa", "current": $0.uuid == account?.uuid] as Json }])
+            case ("POST", "/accounts/use"): return try await use(body.text("id"))
+            case ("GET", "/skyup-wiki/index"): return try await core("skyupIndex")
+            case ("GET", "/skyup-wiki/search"): return try await core("skyupSearch", Self.query(r.url)["q"] ?? "")
+            case ("GET", "/mc-wiki/search"), ("GET", "/mc-wiki/article"), ("GET", "/mc-wiki/lookup"):
+                let q = Self.query(r.url), lang = q["lang"] ?? ""
+                if path.hasSuffix("search") { return try await core("mcSearch", lang, q["q"] ?? "") }
+                if path.hasSuffix("article") { return try await core("mcArticle", lang, q["title"] ?? "") }
+                let found = try await core("mcLookup", lang, q["id"] ?? "", q["name"] ?? "")
+                return found.data == Data("null".utf8) ? Self.no(404, "not_found") : found
+            case ("GET", "/gif/still"):
+                guard let u = Self.query(r.url)["u"], Gif.fine(u), let url = social.gif(u) else { return Self.no(404, "not_found") }
+                let (data, answer) = try await URLSession.shared.data(from: url)
+                guard (answer as? HTTPURLResponse)?.statusCode == 200, data.count <= 4 << 20 else { return Self.no(404, "not_found") }
+                return Answer(status: 200, type: "application/octet-stream", data: data)
             case ("POST", "/status"):
                 let server = body.text("server")
                 guard !body.has("server") || Social.isAddress(server) else { return Self.bad }
@@ -208,11 +227,16 @@ final class Bridge {
             case ("POST", "/chat/image"): return try await sendPicture(body)
             default: break
             }
-            if get, let id = Self.match(#"/chat/image/([\w-]{22})"#, r.url)?.first {
-                let data = try await social.picture(id)
-                // the game reads only PNG and stretches it over its window; made aside, so the game does not stop for it
-                guard let png = await Task.detached(operation: { Gallery.small(data, 2560)?.pngData() }).value else { throw SocialError("bad_image") }
-                return Answer(status: 200, type: "image/png", data: png)
+            // the game stretches a picture of a chat over its window
+            if get, let id = Self.match(#"/chat/image/([\w-]{22})"#, r.url)?.first { return try await png(social.picture(id), 2560) }
+            if get, let m = Self.match(#"/community/image/([\w-]{1,32})/([\w-]{22})"#, r.url) { return try await png(social.picture(m[1], "/v1/communities/\(m[0])/images/"), 2560) }
+            if get, let page = Self.match("/skyup-wiki/article/([a-z0-9][a-z0-9-]{0,79})", r.url)?.first { return try await core("skyupArticle", page) }
+            if get, let id = Self.match("/(?:skyup|mc)-wiki/image/([0-9a-f]{20})", r.url)?.first {
+                let known: String = try await Core.shared.call("wikiPicture", id)
+                guard let url = URL(string: known), !known.isEmpty else { return Self.no(404, "not_found") }
+                let (data, _) = try await URLSession.shared.data(from: url)
+                guard data.count <= 4 << 20 else { throw SocialError("bad_image") }
+                return try await png(data, 400)
             }
             if get, let m = Self.match(#"/(clan|community)/logo/([\w-]{1,32})\?v=(\d{1,16})"#, r.url) {
                 return Answer(status: 200, type: "image/png", data: try await social.download("/v1/\(m[0] == "clan" ? "clans" : "communities")/\(m[1])/logo.png?v=\(m[2])"))
@@ -235,8 +259,55 @@ final class Bridge {
             // a short code the mod knows, or a sentence for the player
             var j: Json = ["error": e.code]
             if e.status > 0 { j["status"] = e.status }
-            return Self.json(get && path.hasPrefix("/chat/") ? 404 : 502, j)
+            return Self.json(get && (path.hasPrefix("/chat/") || path.hasPrefix("/community/")) ? 404 : 502, j)
         } catch { return Self.no(502, error.localizedDescription) }
+    }
+
+    private func core(_ name: String, _ args: String...) async throws -> Answer {
+        Answer(status: 200, type: "application/json; charset=utf-8", data: Data(try await Core.shared.text(name, args).utf8))
+    }
+
+    /// The only kind of picture the game reads; made aside, so the game does not stop for it.
+    private func png(_ data: Data, _ side: Int) async throws -> Answer {
+        guard let png = await Task.detached(operation: { Gallery.small(data, side)?.pngData() }).value else { throw SocialError("bad_image") }
+        return Answer(status: 200, type: "image/png", data: png)
+    }
+
+    /// Another account, picked in the game's menu. Any mod could ask for it, so the player says yes, once for each.
+    private func use(_ id: String) async throws -> Answer {
+        guard let a = Launcher.shared.accounts.all.first(where: { $0.uuid == id }) else { throw SocialError("no_account") }
+        if !allowed.contains(id) {
+            guard await Self.asked(a.name) else { throw Problem(t("Nie potwierdzono zmiany konta.", "The change of account was not confirmed.")) }
+            allowed.insert(id)
+        }
+        account = a
+        linked = .distantPast
+        // the launcher starts the next game with it too
+        Launcher.shared.play(as: a)
+        return try await session(Request(method: "GET", url: "/session", headers: [:], body: Data()))
+    }
+
+    /// Over the game; no answer in time is a no, for the mod waits half a minute.
+    private static func asked(_ name: String) async -> Bool {
+        var top = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }?.rootViewController
+        while let next = top?.presentedViewController { top = next }
+        guard let top else { return false }
+        return await withCheckedContinuation { waiting in
+            var open = true
+            let alert = UIAlertController(title: t("Zmienić konto na \(name)?", "Change the account to \(name)?"), message: t("Gra będzie używać tego konta na serwerach i światach, do których teraz wejdziesz.", "The game will use this account on servers and worlds you join from now on."), preferredStyle: .alert)
+            func end(_ yes: Bool) {
+                guard open else { return }
+                open = false
+                waiting.resume(returning: yes)
+            }
+            alert.addAction(UIAlertAction(title: t("Anuluj", "Cancel"), style: .cancel) { _ in end(false) })
+            alert.addAction(UIAlertAction(title: t("Zmień", "Change"), style: .default) { _ in end(true) })
+            top.present(alert, animated: true)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 25) {
+                if open { alert.dismiss(animated: true) }
+                end(false)
+            }
+        }
     }
 
     private var forced = Date.distantPast
@@ -258,10 +329,11 @@ final class Bridge {
 
     /// The path comes from the game, so any mod could name any file: only a picture among a profile's screenshots goes out.
     private func sendPicture(_ j: Json) async throws -> Answer {
-        let group = j.has("group"), to = j.text(group ? "group" : "friend")
-        guard !j.has("community"), Self.match(#"[\w-]{1,64}"#, to) != nil else { return Self.bad }
+        let group = j.has("group"), community = j.has("community"), to = j.text(community ? "community" : group ? "group" : "friend"), channel = j.text("channel")
+        guard Self.match(#"[\w-]{1,64}"#, to) != nil, !community || Self.match(#"[\w-]{1,64}"#, channel) != nil else { return Self.bad }
         let file = URL(filePath: j.text("path")).resolvingSymlinksInPath(), folder = file.deletingLastPathComponent().path
         guard Profiles.visible().contains(where: { Install(profile: $0).dir.appending(path: "screenshots").resolvingSymlinksInPath().path == folder }), let data = try? Data(contentsOf: file) else { throw SocialError("not_a_screenshot") }
+        if community { return Self.ok(["message": try await social.communities.sendPicture(Room(community: to, channel: channel), data)]) }
         return Self.ok(["message": try await social.sendPicture(to, group, data)])
     }
 
@@ -363,6 +435,17 @@ struct Playing {
     private var said: (server: String, text: String)?
 
     init(version: String) { self.version = version }
+
+    /// The address of the server a profile's game was on last, "" when there was none.
+    static func last(_ p: Profile) -> String {
+        guard let log = try? String(contentsOf: Install(profile: p).dir.appending(path: "logs/latest.log"), encoding: .utf8) else { return "" }
+        var now = Playing(version: p.version), found = ""
+        for line in log.split(separator: "\n") where line.contains("]: Connecting to ") {
+            now.line(String(line))
+            if let server = now.server, Social.isAddress(server) { found = server }
+        }
+        return found
+    }
 
     mutating func line(_ line: String) {
         // words of another player are not a place

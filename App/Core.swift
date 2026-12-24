@@ -84,8 +84,10 @@ final class Core {
             }
         }
         js.setObject(unsafeBitCast(http, to: AnyObject.self), forKeyedSubscript: "hostHttp" as NSString)
-        let source = Bundle.main.url(forResource: "core", withExtension: "js")!
-        js.evaluateScript(try! String(contentsOf: source, encoding: .utf8), withSourceURL: source)
+        for name in ["core", "wiki"] {
+            let source = Bundle.main.url(forResource: name, withExtension: "js")!
+            js.evaluateScript(try! String(contentsOf: source, encoding: .utf8), withSourceURL: source)
+        }
         core = js.objectForKeyedSubscript("core")
         speak()
     }
@@ -94,12 +96,17 @@ final class Core {
     func speak() { core.invokeMethod("setPolish", withArguments: [polish]) }
 
     func call<T: Decodable>(_ name: String, _ args: String...) async throws -> T {
-        let json: String = try await withCheckedThrowingContinuation { waiting in
+        let json = try await text(name, args)
+        do { return try JSONDecoder().decode(T.self, from: Data(json.utf8)) } catch { throw Problem("\(name): \(error) \(json.prefix(200))") }
+    }
+
+    /// The answer as JSON.
+    func text(_ name: String, _ args: [String]) async throws -> String {
+        try await try await withCheckedThrowingContinuation { waiting in
             let ok: @convention(block) (String) -> Void = { waiting.resume(returning: $0) }
             let fail: @convention(block) (String) -> Void = { waiting.resume(throwing: Problem($0)) }
             core.invokeMethod("run", withArguments: [name, args, unsafeBitCast(ok, to: AnyObject.self), unsafeBitCast(fail, to: AnyObject.self)])
         }
-        do { return try JSONDecoder().decode(T.self, from: Data(json.utf8)) } catch { throw Problem("\(name): \(error) \(json.prefix(200))") }
     }
 
     private struct Request: Decodable { let url: String; let method: String?; let headers: [String: String]?; let body: String? }

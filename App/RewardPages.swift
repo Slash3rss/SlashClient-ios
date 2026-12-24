@@ -9,7 +9,7 @@ func sparks(_ n: Int) -> String {
 }
 private func price(_ n: Int) -> String { "✦ \(n.formatted())" }
 
-private extension Dictionary where Key == String, Value == Any {
+extension Dictionary where Key == String, Value == Any {
     /// The text in the player's language: the server sends `name` and `nameEn`.
     func both(_ key: String) -> String { t(text(key), text(key + "En").isEmpty ? text(key) : text(key + "En")) }
     func double(_ key: String) -> Double { (self[key] as? NSNumber)?.doubleValue ?? 0 }
@@ -273,22 +273,113 @@ struct CosmeticsPage: View {
 
 // ---- achievements and challenges
 
+/// What is earned by playing, and how others see the player; also a friend's achievements and profile (`app.friend`).
 struct RewardsPage: View {
     @Environment(Launcher.self) private var app
     @State private var challenges: Json?
-    @State private var part = "list"
+    @State private var invites: Json?
+    @State private var unseen = 0
+    @State private var code = ""
+    @State private var part = UserDefaults.standard.string(forKey: "part") ?? "list"
     @State private var category = ""
 
     var body: some View {
-        Page(title: t("Osiągnięcia", "Achievements")) {
+        let friend = app.friend, me = Social.shared.me
+        Page(title: friend?.name ?? t("Osiągnięcia", "Achievements"), back: friend == nil ? nil : { app.screen = .friends }) {
             if Social.shared.signedIn {
-                Item(sign: Signs.of("bag-shopping"), title: t("Kosmetyki i sklep", "Cosmetics and the shop"), note: t("Tu wydasz zebrane Iskry", "Where the Sparks you collected are spent")) { app.screen = .cosmetics }
-                // only some servers have them
-                if challenges?.yes("enabled") == true { Chips(options: [("list", t("Osiągnięcia", "Achievements")), ("now", t("Wyzwania", "Challenges"))], chosen: part) { part = $0 } }
-                if part == "now", let challenges { tasks(challenges) } else { Asked(path: "/v1/achievements") { list($0) } }
+                if friend == nil, unseen > 0 {
+                    Card {
+                        Heading(sign: Signs.of("gift"), title: "+" + sparks(unseen))
+                        Note(t("Tyle doszło od ostatniego razu. Iskry są już na Twoim koncie.", "This came in since last time. The Sparks are already on your account."))
+                        Small("OK") { app.talk { _ = try await Social.shared.call("POST", "/v1/wallet/seen"); unseen = 0 } }
+                    }
+                }
+                if friend == nil { Item(sign: Signs.of("bag-shopping"), title: t("Kosmetyki i sklep", "Cosmetics and the shop"), note: t("Tu wydasz zebrane Iskry", "Where the Sparks you collected are spent")) { app.screen = .cosmetics } }
+                // challenges and invites: only some servers have them
+                Chips(options: parts(friend), chosen: part) { part = $0 }
+                if part == "now", let challenges { tasks(challenges) } else if part == "invites", let invites { recommend(invites) } else if part == "profile", let who = friend ?? me?.person {
+                    PlayerProfile(handle: who.handle, own: friend == nil)
+                } else { Asked(path: "/v1/achievements" + (friend.map { "/" + $0.id } ?? "")) { list($0) } }
             } else { SignInCard() }
         }
-        .task(id: Social.shared.me?.id) { challenges = try? await Social.shared.call("GET", "/v1/challenges") }
+        .task(id: Social.shared.me?.id) {
+            guard app.friend == nil else { return }
+            challenges = try? await Social.shared.call("GET", "/v1/challenges")
+            unseen = (try? await Social.shared.call("GET", "/v1/wallet?limit=1"))?.object("unseen")?.int("amount") ?? 0
+            await askInvites()
+        }
+    }
+
+    private func parts(_ friend: Person?) -> [(String, String)] {
+        var all: [(String, String)] = [("list", t("Osiągnięcia", "Achievements"))]
+        if friend == nil, challenges?.yes("enabled") == true { all.append(("now", t("Wyzwania", "Challenges"))) }
+        if friend == nil, invites?.yes("enabled") == true { all.append(("invites", t("Poleć", "Recommend"))) }
+        if Social.shared.profiles { all.append(("profile", t("Profil gracza", "Player's profile"))) }
+        return all
+    }
+
+    private func askInvites() async {
+        invites = try? await Social.shared.call("GET", "/v1/referrals")
+        if code.isEmpty { code = invites?.object("suggested")?.text("code") ?? "" }
+    }
+
+    /// A friend's code as typed or pasted, also from the link /z/CODE.
+    static func inviteCode(_ typed: String) -> String {
+        let from = typed.range(of: "/z/").map { typed[$0.upperBound...].prefix { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") } } ?? typed[...]
+        return String(from.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }.prefix(32))
+    }
+
+    @ViewBuilder private func recommend(_ r: Json) -> some View {
+        let hours = r.double("hoursGoal").formatted(), days = r.int("daysGoal"), text = t("Zagraj ze mną w SlashClient! Mój kod: ", "Play with me in SlashClient! My code: ") + r.text("code") + "\n" + r.text("link")
+        let mine = sparks(r.int("inviterSparks")), theirs = sparks(r.int("inviteeSparks"))
+        Card {
+            Heading(sign: Sign.invite, title: t("Poleć SlashClient znajomym", "Recommend SlashClient to friends"))
+            Note(t("Znajomy wpisuje Twój kod w ciągu kilku dni od założenia konta. Gdy połączy konto Minecraft i pogra \(hours) h (dni z grą: co najmniej \(days)), dostaniesz: \(mine), a on: \(theirs).", "A friend enters your code within a few days of making an account. Once they link a Minecraft account and play \(hours) h (on at least this many days: \(days)), you get \(mine) and they get \(theirs)."))
+            Text(r.text("code")).font(.outfit(28, bold: true)).foregroundStyle(Color.gold).textSelection(.enabled)
+            ShareLink(item: text) { Text(t("Wyślij zaproszenie", "Send an invite")).font(.outfit(15, bold: true)).padding(.horizontal, 16).frame(minHeight: 44).glass(10) }.buttonStyle(Pressed())
+        }
+        if let by = r.object("redeemed") { Card { Text(t("Zaprosił(a) Cię: ", "You were invited by ") + by.text("name")) } } else if r.yes("canRedeem") {
+            Card {
+                Heading(sign: Signs.of("gift"), title: t("Masz kod od znajomego?", "Got a code from a friend?"))
+                if let by = r.object("suggested") { Note(t("Zaprasza Cię \(by.text("name")).", "\(by.text("name")) invites you.")) }
+                Field(name: t("Kod znajomego", "Friend's code"), text: $code).textInputAutocapitalization(.characters)
+                let clean = Self.inviteCode(code)
+                if !clean.isEmpty {
+                    Primary(t("Zatwierdź", "Confirm")) {
+                        app.talk {
+                            let by = try await Social.shared.call("POST", "/v1/referrals/redeem", ["code": clean]).object("inviter")?.text("name") ?? ""
+                            app.message = t("Połączono z: \(by). Nagrody dostaniecie oboje, gdy trochę pograsz.", "Connected with \(by). You both get rewards once you have played a bit.")
+                            await askInvites()
+                        }
+                    }
+                }
+            }
+        }
+        let rewards = r.list("rewards"), invited = r.list("invited")
+        if !rewards.isEmpty {
+            Card {
+                Heading(sign: Signs.of("gift"), title: t("Nagrody za zaproszenia", "Rewards for invites"))
+                ForEach(Array(rewards.enumerated()), id: \.offset) { _, w in
+                    let n = w.int("count")
+                    goal(["name": t("Zaproszeni: \(n)", "Invited: \(n)"), "icon": "gift", "sparks": w.int("sparks"), "progress": Double(r.int("counted")) / Double(max(1, n))], w.text("itemName"), done: w.yes("reached"))
+                }
+            }
+        }
+        Card {
+            Heading(sign: Sign.friends, title: t("Zaproszeni znajomi", "Invited friends"))
+            if invited.isEmpty { Note(t("Nikt jeszcze nie wpisał Twojego kodu.", "Nobody has entered your code yet.")) }
+            ForEach(Array(invited.enumerated()), id: \.offset) { _, f in Line(what: f.text("name"), value: state(f, hours, days)) }
+        }
+    }
+
+    private func state(_ f: Json, _ hours: String, _ days: Int) -> String {
+        switch f.text("status") {
+        case "counted": return t("Zaliczone", "Counted")
+        case "rejected": return t("Odrzucone", "Rejected")
+        default:
+            let played = f.double("hours").formatted(.number.precision(.fractionLength(0...1)))
+            return t("Czeka: \(played) z \(hours) h, dni: \(f.int("days")) z \(days)", "Waiting: \(played) of \(hours) h, days: \(f.int("days")) of \(days)") + (f.yes("minecraft") ? "" : t("; brak konta Minecraft", "; no Minecraft account"))
+        }
     }
 
     /// One thing to earn: its sign, name and how far the player is.

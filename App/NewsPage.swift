@@ -5,13 +5,15 @@ import WebKit
 /// Minecraft's patch notes from Mojang, SlashClient's own, and the wikis; from the same places as on a PC.
 struct NewsPage: View {
     @Environment(Launcher.self) private var app
-    @State private var part = "minecraft"
+    @State private var part = UserDefaults.standard.string(forKey: "part") ?? "minecraft"
     @State private var minecraft: [Json] = []
     @State private var ours: [Json] = []
     @State private var trouble = false
     @State private var round = 0
     @State private var most = 20
-    @State private var query = ""
+    @State private var wiki = Wiki.minecraft
+    /// The way through the articles, the open one last.
+    @State private var stops: [WikiStop] = []
     @State private var story: Story?
     @State private var web: Web?
 
@@ -20,14 +22,14 @@ struct NewsPage: View {
     private static let mojang = "https://launchercontent.mojang.com"
 
     var body: some View {
-        Page(title: story?.title ?? t("Nowości i wiki", "News and wiki"), back: { if story == nil { app.screen = .home } else { story = nil } }) {
-            if let story { PatchNotes(path: story.path) { web = Web(id: $0) } } else {
+        Page(title: story?.title ?? stops.last.map { t("Wiki: \($0.wiki.title)", "\($0.wiki.title) wiki") } ?? t("Nowości i wiki", "News and wiki"), back: { if !stops.isEmpty { stops.removeLast() } else if story == nil { app.screen = .home } else { story = nil } }) {
+            if let stop = stops.last { WikiArticle(stop: stop) { stops.append($0) } web: { web = Web(id: $0) } } else if let story { PatchNotes(path: story.path) { web = Web(id: $0) } } else {
                 Chips(options: [("minecraft", "Minecraft"), ("ours", "SlashClient"), ("wiki", "Wiki")], chosen: part) { part = $0 }
                 if trouble, part != "wiki" {
                     Note(t("Nie udało się wczytać. Sprawdź internet.", "This could not be loaded. Check your connection."))
                     Small(t("Spróbuj ponownie", "Try again")) { round += 1 }
                 }
-                if part == "minecraft" { stories } else if part == "ours" { releases } else { wikis }
+                if part == "minecraft" { stories } else if part == "ours" { releases } else { WikiHome(open: { stops.append($0) }, wiki: $wiki) }
             }
         }
         .task(id: "\(part) \(round)") { await load() }
@@ -98,23 +100,6 @@ struct NewsPage: View {
             Text(text).font(.outfit(head ? 16 : 15, bold: head)).padding(.top, head ? 6 : 0)
         }
     }
-
-    @ViewBuilder private var wikis: some View {
-        Card {
-            Heading(sign: Sign.search, title: "Minecraft Wiki")
-            Field(name: t("Szukaj, np. Creeper", "Search, like Creeper"), text: $query).submitLabel(.search).onSubmit(search)
-            Primary(t("Szukaj", "Search"), action: search).disabled(query.trimmingCharacters(in: .whitespaces).isEmpty)
-        }
-        Item(sign: Sign.list, title: t("Wiki SlashClient", "SlashClient wiki"), note: t("Jak działa launcher i mod", "How the launcher and the mod work")) { show("https://slashclient.pl" + t("/wiki", "/en/wiki")) }
-        Item(sign: Sign.servers, title: t("Wiki SkyUp.pl", "SkyUp.pl wiki"), note: t("Poradniki do serwera", "Guides for the server")) { show("https://skyup.pl/wiki") }
-    }
-
-    private func search() {
-        let words = query.trimmingCharacters(in: .whitespaces).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
-        if !words.isEmpty { show(t("https://minecraft.fandom.com/pl/wiki/Specjalna:Szukaj?query=", "https://minecraft.wiki/?search=") + words) }
-    }
-
-    private func show(_ url: String) { web = URL(string: url).map(Web.init) }
 }
 
 /// One of Mojang's articles. It is their HTML, shown without scripts; a link in it opens in Safari's window.

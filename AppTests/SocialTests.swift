@@ -94,6 +94,44 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(Waypoint(["name": "Baza", "x": 1, "y": 64, "z": -3, "dimension": "minecraft:the_nether", "world": "server:skyup.pl", "mode": "Wyspy"]).place, "1 64 -3 · Nether · skyup.pl · Wyspy")
     }
 
+    func testFriendsExtras() throws {
+        XCTAssertNil(Rank(["name": "VIP"]))
+        XCTAssertNil(Rank(["id": "vip", "name": "VIP", "icon": "https://zly.pl/logo.png"])?.icon)
+        XCTAssertEqual(Rank(["id": "vip", "name": "VIP", "icon": "/v1/ranks/vip/logo.png?v=2"])?.icon, "/v1/ranks/vip/logo.png?v=2")
+        let content: [Json] = [["source": "modrinth", "id": "AANobbMI", "type": "mod", "name": "Sodium", "count": 4, "friends": [["name": "Ola"], ["name": "Kuba"]] as [Json]], ["source": "curseforge", "id": "123", "type": "mod", "count": 1], ["source": "modrinth", "id": "../x", "type": "mod"]]
+        let liked = Popular.content(["enabled": true, "content": content])
+        XCTAssertEqual(liked.map(\.key), ["AANobbMI", "cf:123"])
+        XCTAssertTrue(["Ola, Kuba i 2 innych", "Ola, Kuba and 2 more"].contains(liked[0].who))
+        XCTAssertTrue(Popular.content(["enabled": false, "content": content]).isEmpty)
+        XCTAssertEqual(Popular.servers(["enabled": true, "servers": [["address": "skyup.pl"], ["address": "a b"]] as [Json]]).map(\.key), ["skyup.pl"])
+        XCTAssertEqual(RewardsPage.inviteCode("https://slashclient.pl/z/abc_12?x=1"), "ABC_12")
+        XCTAssertEqual(RewardsPage.inviteCode(" ab-c1 "), "ABC1")
+        XCTAssertTrue(Suggestions.met(["minutes": 90, "mutual": 2, "server": "skyup.pl"]).contains("skyup.pl · 2 h · "))
+        var friend = Friend(["id": "1", "name": "Ola", "stream": ["url": "https://www.twitch.tv/ola"] as Json])
+        XCTAssertNotNil(friend.watch)
+        friend.stream = ["url": "https://www.twitch.tv.zly.pl/ola"]
+        XCTAssertNil(friend.watch)
+        let link = try XCTUnwrap(WikiText.link(["t": "x", "wiki": "Dąb & sosna", "anchor": "Typy"]))
+        XCTAssertEqual(WikiText.stop(link, .minecraft), WikiStop(wiki: .minecraft, id: "Dąb & sosna", anchor: "Typy"))
+        XCTAssertNil(WikiText.link(["t": "x", "url": "javascript:alert(1)"]))
+        XCTAssertNil(WikiText.link(["t": "x"]))
+    }
+
+    /// The code from the PC in the phone's own engine, on the real wikis.
+    @MainActor func testWikis() async throws {
+        for wiki in [Wiki.ours, .skyup] {
+            let first = try await wiki.index().first?.list("articles").first
+            let article = try await wiki.article(wiki.id(try XCTUnwrap(first)))
+            XCTAssertFalse(article.list("blocks").isEmpty, wiki.rawValue)
+        }
+        let found = try await Wiki.minecraft.search("Creeper")
+        XCTAssertTrue(found.contains { $0.text("title") == "Creeper" })
+        do {
+            _ = try await Wiki.minecraft.article("Nie ma takiej strony 123")
+            XCTFail("an article that is not there")
+        } catch { XCTAssertTrue(["Na wiki nie ma takiej strony.", "The wiki has no such page."].contains(error.localizedDescription), error.localizedDescription) }
+    }
+
     /// Signing in through the browser and links on a server whose Google, GitHub and Microsoft are made up (tools/social.mjs).
     @MainActor func testLoginsAndLinks() async throws {
         guard let server = ProcessInfo.processInfo.environment["SERVER"] else { throw XCTSkip("no test server") }
@@ -391,6 +429,18 @@ final class SocialTests: XCTestCase {
             let no = try await game(method, path, body)
             XCTAssertEqual(no.0, 403, path)
         }
+        // the wikis and the accounts of the game's menu
+        let oak = try await game("GET", "/mc-wiki/article?lang=en&title=Oak%20Planks")
+        XCTAssertEqual(oak.0, 200, "\(oak.1)")
+        let picture = oak.1.list("blocks").compactMap { $0.object("img") ?? $0.list("spans").compactMap { $0.object("img") }.first }.first
+        let drawn = try await game("GET", "/mc-wiki/image/" + (try XCTUnwrap(picture)).text("id"))
+        XCTAssertEqual(drawn.0, 200)
+        let unknown = try await game("GET", "/mc-wiki/image/" + String(repeating: "0", count: 20))
+        XCTAssertEqual(unknown.0, 404)
+        let accounts = try await game("GET", "/accounts").1
+        XCTAssertTrue(accounts.has("accounts"))
+        let nobody = try await game("POST", "/accounts/use", ["id": "nie ma"])
+        XCTAssertEqual(nobody.1.text("error"), "no_account")
         let file = try await game("POST", "/chat/image", ["friend": a, "path": URL.documentsDirectory.appending(path: "social.json").path])
         XCTAssertEqual(file.1.text("error"), "not_a_screenshot")
         // Ala's world, which answers everything with the same: Ola's game reaches it through the server

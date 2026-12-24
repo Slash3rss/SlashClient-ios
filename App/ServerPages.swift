@@ -26,6 +26,7 @@ struct ServersPage: View {
     @State private var mode = ""
     @State private var sort = 0
     @State private var open: Server?
+    @State private var popular: [Popular] = []
     @State private var most = 40
 
     var body: some View {
@@ -44,6 +45,12 @@ struct ServersPage: View {
                     }
                     Pick(label: t("Kolejność", "Order"), value: sorts[sort]) {} options: { ForEach(0..<3, id: \.self) { i in Button(sorts[i]) { sort = i } } }
                 }
+                if query.isEmpty {
+                    PopularCard(list: popular, note: { t("Grają: ", "Playing: ") + $0.who }) { p in
+                        if let s = list?.first(where: { $0.ip.lowercased() == p.key.lowercased() }) { Tool(sign: Sign.list, name: t("Pokaż: \(p.name)", "Show: \(p.name)")) { open = s } }
+                        Tool(sign: Sign.play, name: t("Dołącz: \(p.name)", "Join: \(p.name)"), color: app.look.light) { app.join(p.key) }
+                    }
+                }
                 if trouble { Note(t("Nie udało się pobrać listy serwerów. Sprawdź internet i odśwież.", "The server list could not be loaded. Check your connection and refresh."), .bad) } else if list == nil {
                     Note(t("Wczytuję…", "Loading…"))
                 } else if shown.isEmpty { Note(t("Żaden serwer nie pasuje.", "No server fits.")) }
@@ -57,6 +64,7 @@ struct ServersPage: View {
             if let open { ServerPage(s: open) { self.open = nil } }
         }
         .task { await load() }
+        .task { popular = Popular.servers(await Popular.ask()) }
         .onChange(of: query + mode + "\(sort)") { most = 40 }
     }
 

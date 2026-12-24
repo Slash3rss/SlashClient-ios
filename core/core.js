@@ -1111,6 +1111,11 @@ var core = (() => {
 
   return {
     setPolish(yes) { polish = yes; },
+    // for core/wiki.js, which adds its own to what the app can call
+    t, http,
+    more(all) {
+      for (const [name, f] of Object.entries(all)) api[name] = (...args) => f(...args).catch((e) => { throw e.constructor === Error ? new Problem(e.message) : e; });
+    },
     /** Called by the app: `args` are texts, the answer goes to `ok` as JSON, or to `fail` as words for the player. */
     run(name, args, ok, fail) {
       Promise.resolve().then(() => api[name](...args)).then((r) => ok(JSON.stringify(r)), (e) => fail(e instanceof Problem ? e.message : `${t('Coś poszło nie tak', 'Something went wrong')}: ${e.message}`));

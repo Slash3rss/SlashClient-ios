@@ -39,7 +39,9 @@ struct Me: @unchecked Sendable {
 }
 
 struct Friend: Identifiable, @unchecked Sendable {
-    let person: Person, muted: Bool, clan: String
+    let person: Person, muted: Bool, clan: String, rank: Rank?
+    /// What they broadcast now, nil when they do not.
+    var stream: Json?
     var presence: Json, unread: Int, lastAt: Int
     var id: String { person.id }
     var name: String { person.name }
@@ -48,6 +50,8 @@ struct Friend: Identifiable, @unchecked Sendable {
         person = Person(j)
         muted = j.yes("muted")
         clan = j.text("clan")
+        rank = Rank(j.object("badgeRank"))
+        stream = j.object("stream")
         presence = j.object("presence") ?? [:]
         unread = j.int("unread")
         lastAt = j.int("lastMessageAt")
@@ -61,6 +65,11 @@ struct Friend: Identifiable, @unchecked Sendable {
     /// Their world is open to friends.
     var lan: Bool { !offline && presence.yes("lan") }
     var version: String { activity.text("version").components(separatedBy: " · ")[0] }
+    /// Only an address of a channel there: tapping it opens the browser.
+    var watch: URL? {
+        guard let url = stream?.text("url"), url.range(of: #"^https://(www\.twitch\.tv|kick\.com)/[\w-]{1,40}\z"#, options: .regularExpression) != nil else { return nil }
+        return URL(string: url)
+    }
 
     var dot: Color {
         if offline { return .faint }
@@ -182,6 +191,8 @@ final class Social {
     private(set) var pictures = true
     /// Whether screenshots and clips can be shared by link.
     private(set) var mediaLinks = true
+    /// Players have pages of their own.
+    private(set) var profiles = true
     private(set) var newGroups = true
     var status: String { kept.status }
     var unread: Int { friends.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) } + groups.reduce(0) { $0 + $1.unread } + incoming.count + communities.news }
@@ -493,6 +504,7 @@ final class Social {
             let jobs: [() async throws -> Void] = [loadFriends, loadGroups, loadFeatures, publishKey, keys.refresh, communities.load, { if let c = self.chat { try await self.load(c.id, c.group) } }]
             for job in jobs { do { try await job() } catch { print("SlashClient social: \(error)") } }
         case "presence": friend(e.text("id")) { $0.presence = e.object("presence") ?? [:] }
+        case "stream": friend(e.text("id")) { $0.stream = e.object("stream") }
         case "message", "message-edit", "message-delete": if let message { await onMessage(message, false, e) }
         case "group-message", "group-message-edit", "group-message-delete": if let message { await onMessage(message, true, e) }
         case "read":
@@ -581,6 +593,20 @@ final class Social {
         change(id) { Self.put(&$0, [m]) }
     }
 
+    /// `character`: one Minecraft account's own badge in the game. The answer has only what changed.
+    func setBadge(_ rank: String, _ character: String?) async throws {
+        var body: Json = ["rank": rank]
+        if let character { body["character"] = character }
+        let new = try await call("POST", "/v1/me/badge", body)
+        if let old = me?.raw { take(me: old.merging(new) { $1 }) }
+    }
+
+    /// The conversation's pictures before a message, or the newest ones, and what the server says of them.
+    func media(_ id: String, _ group: Bool, _ before: Int?) async throws -> ([Message], Json) {
+        let j = try await call("GET", (group ? "/v1/groups/\(id)/media" : "/v1/messages/\(id)/media") + (before.map { "?before=\($0)" } ?? ""))
+        return (await openAll(j.list("media"), group), j)
+    }
+
     func setShowServer(_ show: Bool) async throws { take(me: try await call("POST", "/v1/me", ["showServer": show])) }
     func setNick(_ nick: String) async throws { take(me: try await call("POST", "/v1/me/handle", ["handle": nick])) }
     private func take(me j: Json) { if j.has("id") { me = Me(j) } }
@@ -597,6 +623,7 @@ final class Social {
         if let p = j.object("pictures") { look = (min(3840, max(640, p.int("maxSide"))), min(100, max(50, p.int("quality")))) }
         pictures = !f.has("chatImages") || f.yes("chatImages")
         mediaLinks = !f.has("media") || f.yes("media")
+        profiles = !f.has("profiles") || f.yes("profiles")
         newGroups = !f.has("groups") || f.yes("groups")
         let g = try? await call("GET", "/v1/gifs", auth: false)
         gifProxy = g?.yes("proxy") ?? false

@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-const source = fs.readFileSync(new URL('../core/core.js', import.meta.url), 'utf8');
+const [source, wiki] = ['core', 'wiki'].map((f) => fs.readFileSync(new URL(`../core/${f}.js`, import.meta.url), 'utf8'));
 
 /** The core in a bare engine, as on an iPhone: no fetch, URL or timers. `answer(request)` plays the internet. */
 function load(answer) {
@@ -13,6 +13,7 @@ function load(answer) {
     hostHttp: (request, done) => Promise.resolve(answer(JSON.parse(request))).then(({ status = 200, body = '' }) => done(status, typeof body === 'string' ? body : JSON.stringify(body))),
   });
   vm.runInContext(source, context);
+  vm.runInContext(wiki, context);
   return (name, ...args) => new Promise((ok, fail) => context.core.run(name, args, (r) => ok(JSON.parse(r)), (m) => fail(new Error(m))));
 }
 
@@ -346,4 +347,60 @@ test('live: every file of every version is there and matches its hash', { skip: 
     }));
     console.log(version, files.length, 'files,', sounds.length, 'sounds,', Math.round([...files, ...sounds].reduce((s, f) => s + (f.size ?? 0), 0) / 2 ** 20), 'MB');
   }));
+});
+
+test('wiki: addresses as browsers read them', async () => {
+  const phone = await import('../tools/wiki-phone.js');
+  const bases = ['https://minecraft.wiki', 'https://skyup.pl/wiki/a?x=1'];
+  for (const href of ['/w/Oak_Planks#Crafting', '/w/Dąb?action=edit', '//i.imgur.com/a.png', 'https://Skyup.pl:443/a/../b/./c', 'https://skyup.pl', '?q=ż ółw', '#Zażółć', '', 'a b/ć', '..', '/w/A%20B/%2e%2e/C',
+    'mailto:a@b.pl', 'javascript:alert(1)', 'http://x.pl:8080/?a=1&b', '\\\\evil.pl\\x', '/images/a.png?format=x&b=2#c']) {
+    for (const base of bases) {
+      const real = new URL(href, base), mine = new phone.URL(href, base);
+      for (const part of ['protocol', 'origin', 'pathname', 'search', 'hash', 'hostname']) assert.equal(mine[part], real[part], `${part} of ${href} at ${base}`);
+      assert.equal(mine.toString(), real.toString());
+    }
+  }
+  for (const bad of ['/w/A', 'https://', 'https://a b.pl/']) assert.throws(() => new phone.URL(bad));
+  const real = new URL('https://x.pl/a.png?cb=1&format=webp'), mine = new phone.URL(real.toString());
+  for (const u of [real, mine]) { u.searchParams.set('format', 'original'); u.searchParams.set('ż', 'a b+c'); }
+  assert.equal(mine.toString(), real.toString());
+  const params = { format: 'json', titles: "Dąb|Oak's (x)!~*", q: 'a+b c' };
+  assert.equal(new phone.URLSearchParams(params).toString(), new URLSearchParams(params).toString());
+});
+
+test('wiki: an article as blocks for the game, a search and the thing in the hand', async () => {
+  const asked = [];
+  const run = load(({ url }) => {
+    asked.push(url);
+    const q = new URL(url).searchParams, polish = url.startsWith('https://minecraft.fandom.com/pl/api.php');
+    if (q.get('action') === 'parse') return q.get('page') === 'Nic' ? { body: { error: { code: 'missingtitle', info: 'x' } } } : { body: { parse: { title: 'Dąb', text: `<h2><span class="mw-headline" id="Opis">Opis</span></h2><script>x()</script>
+      <p>To <b>drzewo</b> i <a href="/pl/wiki/Drewno#Typy">drewno</a>. <a href="https://example.com/">x</a></p><ul><li>a</li></ul>
+      <table><tr><th>A</th><td>1</td></tr></table><img src="https://static.wikia.nocookie.net/minecraft_pl_gamepedia/images/a/ab/D%C4%85b.png/revision/latest?cb=1" width="16" height="16"><h2><span id="Film">Film</span></h2>` } } };
+    if (q.get('list') === 'search') return { body: { query: { search: [{ title: 'Oak', snippet: 'an <span class="searchmatch">oak</span>' }] } } };
+    return { body: { query: { pages: polish ? [{ title: 'Dębowe deski', missing: true }] : [{ title: 'Oak Planks' }] } } };
+  });
+  const a = await run('mcArticle', 'pl', 'Dąb');
+  assert.equal(a.url, 'https://minecraft.fandom.com/pl/wiki/D%C4%85b');
+  assert.deepEqual(a.blocks.map((b) => b.k), ['h', 'p', 'li', 'table', 'img']);
+  assert.deepEqual(a.blocks[1].spans.map((s) => [s.t, s.b, s.wiki, s.anchor, s.url]), [['To ', undefined, undefined, undefined, undefined], ['drzewo', 1, undefined, undefined, undefined], [' i ', undefined, undefined, undefined, undefined], ['drewno', undefined, 'Drewno', 'Typy', undefined], ['. ', undefined, undefined, undefined, undefined], ['x', undefined, undefined, undefined, 'https://example.com/']]);
+  const { id } = a.blocks[4].img;
+  assert.match(id, /^[0-9a-f]{20}$/);
+  assert.equal(await run('wikiPicture', id), 'https://static.wikia.nocookie.net/minecraft_pl_gamepedia/images/a/ab/D%C4%85b.png/revision/latest?cb=1&format=original');
+  assert.equal(await run('wikiPicture', 'f'.repeat(20)), '');
+  assert.deepEqual(await run('mcSearch', 'en', 'oak'), [{ title: 'Oak', snippet: 'an oak' }]);
+  // not on the Polish wiki: the English one
+  assert.deepEqual(await run('mcLookup', 'pl', 'minecraft:oak_planks', 'Dębowe deski'), { title: 'Oak Planks', lang: 'en' });
+  await assert.rejects(run('mcArticle', 'pl', 'Nic'), /^Error: Na wiki nie ma takiej strony\.$/);
+  const n = asked.length;
+  await run('mcArticle', 'pl', 'Dąb');
+  assert.equal(asked.length, n, 'the second time from memory');
+});
+
+test('wiki: the internet', { skip: !process.env.LIVE }, async () => {
+  const run = load(async ({ url, headers }) => { const r = await fetch(url, { headers }); return { status: r.status, body: await r.text() }; });
+  const index = await run('skyupIndex'), first = index[0].articles[0];
+  assert.ok((await run('skyupArticle', first.slug)).blocks.length > 0);
+  const ours = await run('slashIndex', 'https://slashclient.pl', 'pl');
+  assert.ok((await run('slashArticle', 'https://slashclient.pl', ours[0].pages[0].slug, 'pl')).blocks.length > 0);
+  assert.ok((await run('mcArticle', 'en', 'Creeper')).blocks.length > 10);
 });

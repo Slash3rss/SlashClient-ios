@@ -173,6 +173,7 @@ struct ModsPage: View {
     @State private var worlds: [URL] = []
     @State private var picked: URL?
     @State private var choosing: Found?
+    @State private var popular: [Popular] = []
     // grows when the list of files to get by hand may have changed
     @State private var hands = 0
     // nil until the player asks, and again after a change of the mods
@@ -213,12 +214,20 @@ struct ModsPage: View {
                 fromFile(t("Wczytaj paczkę z pliku", "Open a modpack file"))
             }
             if let place, kind != .modpacks { HandsCard(place: place, done: reload).id(hands) }
-            if own && kind != .modpacks { if place != nil { installed } } else { search }
+            if own && kind != .modpacks { if place != nil { installed } } else {
+                if text.isEmpty {
+                    PopularCard(list: liked, note: { $0.who }) { p in
+                        if place != nil { Tool(sign: Sign.add, name: t("Dodaj: \(p.name)", "Add: \(p.name)"), color: app.look.light) { add(project: p.key) }.disabled(busy || app.progress != nil) }
+                    }
+                }
+                search
+            }
         }
         .onAppear { worlds = Worlds.list(profile); reload() }
         .onChange(of: list) { troubles = nil }
         .onChange(of: kind) { fresh = nil; found = nil; marked = nil; reload() }
         .onChange(of: curse) { found = nil }
+        .task { popular = Popular.content(await Popular.ask()) }
         // the kind and the site too: another one is another search
         .task(id: text + kind.rawValue + (curse ? "+" : "")) {
             // waits until the player stops typing
@@ -417,6 +426,12 @@ struct ModsPage: View {
         }
     }
 
+    /// What friends use of this kind and the profile has not.
+    private var liked: [Popular] {
+        let type = kind == .mods ? "mod" : kind == .packs ? "resourcepack" : kind == .shaders ? "shader" : ""
+        return popular.filter { $0.type == type && !here.contains($0.key) }
+    }
+
     /// Without a version chosen by the player it is the newest one that fits.
     private func add(_ f: Found, _ chosen: String = "") {
         if kind == .modpacks {
@@ -426,9 +441,13 @@ struct ModsPage: View {
                     return (file, from)
                 }
             }
-        } else if let place {
+        } else { add(project: f.project, chosen) }
+    }
+
+    private func add(project: String, _ chosen: String = "") {
+        if let place {
             work {
-                let left = try await Mods.install(place, kind, f.project, chosen: chosen)
+                let left = try await Mods.install(place, kind, project, chosen: chosen)
                 hands += 1
                 if !left.isEmpty { app.message = t("Autor pozwala pobrać to tylko ze strony CurseForge: ", "The author lets you download this only from CurseForge's page: ") + left.map(\.title).joined(separator: ", ") + t(". Zrobisz to na górze tej zakładki.", ". You can do it at the top of this tab.") }
             }

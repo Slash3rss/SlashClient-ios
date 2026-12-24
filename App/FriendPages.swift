@@ -33,6 +33,8 @@ struct Row<Tools: View>: View {
     let person: Person, line: String
     var dot: Color?
     var unread = 0
+    var rank: Rank?
+    var clan = ""
     var open: (() -> Void)?
     @ViewBuilder let tools: Tools
     var body: some View {
@@ -41,7 +43,7 @@ struct Row<Tools: View>: View {
                 HStack(spacing: 12) {
                     Face(person: person, dot: dot)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(person.name).font(.outfit(15, bold: true)).lineLimit(1)
+                        Nick(name: person.name, rank: rank, clan: clan)
                         Text(line).font(.outfit(13)).foregroundStyle(Color.muted).lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -84,15 +86,31 @@ private struct FriendMenu: View {
     @State private var address = ""
     @State private var leaving = false
     @State private var blocking = false
+    /// Waits for a yes: the friend plays another version of the game.
+    @State private var going: Going?
+    private struct Going { let run: () -> Void }
+
+    /// Asks first when the chosen profile has another version of the game.
+    private func join(_ run: @escaping () -> Void) { if friend.version.isEmpty || friend.version == app.profile.version { run() } else { going = Going(run: run) } }
 
     var body: some View {
         let social = Social.shared, p = friend.person
         Menu {
-            if let server = friend.server { Button(t("Dołącz: \(server)", "Join: \(server)")) { app.join(server) } }
+            if let server = friend.server { Button(t("Dołącz: \(server)", "Join: \(server)")) { join { app.join(server) } } }
             if friend.lan {
-                Button(t("Dołącz do świata", "Join the world")) { app.talk { app.join("127.0.0.1:\(try await social.lan.join(p.id))") } }
+                Button(t("Dołącz do świata", "Join the world")) { join { app.talk { app.join("127.0.0.1:\(try await social.lan.join(p.id))") } } }
             }
-            Button(t("Zaproś do gry", "Invite to play")) { inviting = true }
+            if let watch = friend.watch { Button(t("Oglądaj", "Watch")) { UIApplication.shared.open(watch) } }
+            Button(t("Zaproś do gry", "Invite to play")) {
+                if address.isEmpty { address = Playing.last(app.profile) }
+                inviting = true
+            }
+            if social.profiles {
+                Button(t("Profil i osiągnięcia", "Profile and achievements")) {
+                    app.screen = .rewards
+                    app.friend = p
+                }
+            }
             Button(t("Kopiuj nick", "Copy the nick")) { UIPasteboard.general.string = p.handle }
             if friend.unread > 0 { Button(t("Oznacz jako przeczytane", "Mark as read")) { app.talk { try await social.markRead(p.id, false) } } }
             Button(friend.muted ? t("Wyłącz wyciszenie", "Unmute") : t("Wycisz", "Mute")) { app.talk { try await social.mute(p, !friend.muted) } }
@@ -110,6 +128,12 @@ private struct FriendMenu: View {
                 }
             }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
+        }
+        .alert(t("Inna wersja gry", "Another version of the game"), isPresented: Binding($going), presenting: going) { g in
+            Button(t("Dołącz mimo to", "Join anyway")) { g.run() }
+            Button(t("Anuluj", "Cancel"), role: .cancel) {}
+        } message: { _ in
+            Text(t("\(p.name) gra w wersji \(friend.version), a Twój wybrany profil ma \(app.profile.version). Serwer może Cię nie wpuścić. Profil zmienisz na stronie głównej.", "\(p.name) plays version \(friend.version) and your chosen profile has \(app.profile.version). The server may not let you in. You can change the profile on the home page."))
         }
         .alert(t("Usunąć \(p.name) ze znajomych?", "Remove \(p.name) from friends?"), isPresented: $leaving) {
             Button(t("Usuń", "Remove"), role: .destructive) { app.talk { try await social.remove(p) } }
@@ -231,7 +255,7 @@ struct FriendsPage: View {
             Heading(sign: Sign.friends, title: t("Znajomi · \(online) online", "Friends · \(online) online"))
             if social.friends.isEmpty { Note(t("Nie masz jeszcze znajomych. Wpisz nick powyżej, żeby kogoś zaprosić.", "You have no friends yet. Type a nick above to invite someone.")) }
             ForEach(social.friends.filter { found($0.name, nick) || found($0.person.handle, nick) }.sorted { ($0.order, -$0.lastAt, $0.name.lowercased()) < ($1.order, -$1.lastAt, $1.name.lowercased()) }) { f in
-                Row(person: f.person, line: social.typing.contains(f.id) ? t("pisze…", "typing…") : f.line, dot: f.dot, unread: f.unread, open: { app.openChat(f.id, false) }) { FriendMenu(friend: f) }
+                Row(person: f.person, line: social.typing.contains(f.id) ? t("pisze…", "typing…") : f.line, dot: f.dot, unread: f.unread, rank: f.rank, clan: f.clan, open: { app.openChat(f.id, false) }) { FriendMenu(friend: f) }
             }
         }
         groups(social, nick)
@@ -240,6 +264,7 @@ struct FriendsPage: View {
             Item(sign: Sign.group, title: t("Społeczności", "Communities") + (social.communities.news > 0 ? " (\(social.communities.news))" : ""), note: t("Duże grupy z kanałami i ankietami", "Big groups with channels and polls")) { app.screen = .communities }
             if !social.friends.isEmpty { PartyCard() }
         }
+        if nick.isEmpty { Suggestions() }
         if !social.outgoing.isEmpty {
             Card {
                 Heading(sign: Sign.invite, title: t("Wysłane zaproszenia", "Invitations sent"))
@@ -327,11 +352,19 @@ struct ChatPage: View {
                     .frame(minHeight: 44).contentShape(.rect)
                 }
                 .buttonStyle(Pressed()).accessibilityHint(t("Wróć", "Back"))
+                if friend != nil { Tool(sign: Sign.picture, name: t("Zdjęcia z rozmowy", "Pictures of this chat"), color: members ? app.look.light : .muted) { members.toggle() } }
                 if let friend { FriendMenu(friend: friend) }
                 if g != nil { Tool(sign: Sign.group, name: t("Kto jest w grupie", "Who is in the group"), color: members ? app.look.light : .muted) { members.toggle() } }
             }
             Note(state(social, friend, g))
-            if members, let g { ScrollView { VStack(spacing: 12) { GroupCard(group: g) } } } else {
+            if members, friend != nil || g != nil {
+                ScrollView {
+                    VStack(spacing: 12) {
+                        if let g { GroupCard(group: g) }
+                        MediaCard(id: id, group: group)
+                    }
+                }
+            } else {
                 if open?.messages.contains(where: \.unreadable) == true { KeyNotice() }
                 if let cannot = open?.cannotRead, !cannot.isEmpty { Note(t("Nie odczytają nowych wiadomości, bo mają launcher bez szyfrowania: ", "They cannot read new messages, because their launcher has no encryption: ") + cannot.joined(separator: ", ")) }
                 if let trouble { Note(trouble, .bad) }
@@ -648,6 +681,8 @@ struct SocialPage: View {
 
     @ViewBuilder private func account(_ social: Social, _ me: Me) -> some View {
         Card { Switch(title: t("Pokazuj znajomym, na jakim serwerze gram", "Show friends which server I play on"), on: Binding(get: { me.showServer }, set: { on in app.talk { try await social.setShowServer(on) } })) }
+        Privacy()
+        BadgeChoice(me: me)
         if let at = me.nickAt {
             Card {
                 Heading(sign: Sign.edit, title: "@\(me.person.handle)")

@@ -171,6 +171,9 @@ jobs:
           for part in channels roles log settings; do
             picture "strona-community-$part" -AppleLanguages '(pl)' -nick Notch -community Testowa -part $part -server http://localhost:8811
           done
+          for of in "news wiki" "rewards profile" "rewards invites"; do
+            picture "strona-${of/ /-}" -AppleLanguages '(pl)' -nick Notch -screen "${of% *}" -part "${of#* }" -server http://localhost:8811
+          done
           picture strona-wizard-jit -AppleLanguages '(pl)' -nick Notch -screen wizard -step 2
           # the look of an ordinary day
           picture strona-zwykla -AppleLanguages '(en)' -nick Notch -seasonal NO

@@ -6,7 +6,9 @@ final class Launcher {
     static let shared = Launcher()
     enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard, benchmark, keys, configs }
 
-    var screen = Screen.home
+    var screen = Screen.home { didSet { if screen != .rewards { friend = nil } } }
+    /// Whose achievements and profile are shown; nil for the player's own.
+    var friend: Person?
     private(set) var accounts = Keychain.load()
     var account: Account? { accounts.chosen }
     /// Who plays the chosen profile: it can have an account of its own.

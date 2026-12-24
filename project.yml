@@ -14,6 +14,8 @@ targets:
       - App
       - path: core/core.js
         buildPhase: resources
+      - path: core/wiki.js # made by tools/wiki.mjs
+        buildPhase: resources
       - path: mods # slashclient-hud-<version>.jar, built from the SlashClient repo; not kept here
         type: group
         buildPhase: resources
@@ -43,8 +45,8 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.28.0"
-        CFBundleVersion: "33"
+        CFBundleShortVersionString: "0.29.0"
+        CFBundleVersion: "34"
         # the helper looks for the phone's own service (StikJIT's guide)
         NSLocalNetworkUsageDescription: The app looks for the service on this phone that turns JIT on.
         # "Save Image" in iOS's own sheet, for screenshots from the game
@@ -81,8 +83,8 @@ targets:
       path: build/Helper-Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.28.0"
-        CFBundleVersion: "33"
+        CFBundleShortVersionString: "0.29.0"
+        CFBundleVersion: "34"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.services
           NSExtensionPrincipalClass: Helper
