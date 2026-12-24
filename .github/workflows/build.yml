@@ -52,6 +52,7 @@ jobs:
     needs: hud
     if: needs.hud.outputs.made != 'true'
     strategy:
+      fail-fast: false
       matrix:
         mc: ${{ fromJson(needs.hud.outputs.versions) }}
     runs-on: ubuntu-latest
@@ -67,11 +68,13 @@ jobs:
       - working-directory: hud
         run: |
           mkdir ../jars
-          ./gradlew build bundle -Pmc=${{ matrix.mc }} --no-daemon
+          # Maven Central at times refuses GitHub's machines for a while
+          build() { for wait in 30 90 0; do ./gradlew build bundle -Pmc=${{ matrix.mc }} --no-daemon "$@" && return; sleep $wait; done; return 1; }
+          build
           cp build/bundle/*.jar ../jars/
           for loader in neoforge forge; do
             grep -q "^${loader}_version=" versions/${{ matrix.mc }}.properties || continue
-            ./gradlew build bundle -Pmc=${{ matrix.mc }} -Ploader=$loader --no-daemon
+            build -Ploader=$loader
             cp build/bundle/*.jar ../jars/
           done
           ls -la ../jars
