@@ -336,7 +336,8 @@ jobs:
           xcrun simctl terminate "$SIM" pl.slashclient.launcher || true
           mkdir -p "$folder/saves/Moja wyspa" && touch "$folder/saves/Moja wyspa/level.dat"
           cp App/Assets.xcassets/grass.imageset/grass.png "$folder/saves/Moja wyspa/icon.png"
-          for one in swiat serwer; do
+          # the first start tells why the game was closed, over the page
+          for one in powod swiat serwer; do
             [ $one = serwer ] && rm -r "$folder/saves/Moja wyspa" && printf '[12:00:00] [Render thread/INFO]: Connecting to skyup.pl, 25565\n' > "$folder/logs/latest.log"
             xcrun simctl launch --terminate-running-process "$SIM" pl.slashclient.launcher -AppleLanguages '(pl)' -nick Notch -screen home -summary NO -calm YES
             sleep 12
