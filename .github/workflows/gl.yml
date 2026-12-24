@@ -41,5 +41,8 @@ jobs:
           cp ../native/MoltenVK/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib .
           codesign -f -s - libslashgl.dylib libMoltenVK.dylib
           xcrun -sdk macosx clang -fno-objc-arc -O1 -w -I ../native/mesa/include -I ../../native/gl ../../native/gl/test.m -o test -L. -lslashgl -framework QuartzCore -framework Foundation -Wl,-rpath,@executable_path
-          ./test 10
+          # after the graphics chip gives up the test would wait forever; then once more, with what Metal has to say about it
+          perl -e 'alarm shift; exec @ARGV' 90 ./test 10 || {
+            MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1 perl -e 'alarm shift; exec @ARGV' 60 ./test 0 || true
+            exit 1; }
       # not in the simulator: its Metal has neither a base vertex nor textures over buffers, which every phone has
