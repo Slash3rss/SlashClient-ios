@@ -58,6 +58,18 @@ test('options: the first start gets ours, later the player\'s stay and only the 
   assert.equal(later, 'version:4900\nmaxFps:120\nkey_key.attack:key.mouse.left\nrenderDistance:8\nonboardAccessibility:false\ntutorialStep:none\nlang:pl_pl\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\n');
 });
 
+test('hud: modules leave the camera, what the player moved stays, a broken file is left to the mod', async () => {
+  const run = load(internet());
+  const first = JSON.parse(await run('hud', '', '38')).modules;
+  assert.deepEqual(first.fps, { scale: 1, enabled: true, ax: 0, ay: 0, dx: 40, dy: 2 });
+  assert.equal(first.keystrokes.enabled, false);
+  const later = JSON.parse(await run('hud', JSON.stringify({ theme: 'x', modules: { fps: { enabled: true, ax: 0.5, ay: 0, dx: 0, dy: 9 }, coords: { enabled: true, ax: 0, ay: 0, dx: 2, dy: 47, scale: 2 } } }), '38'));
+  assert.equal(later.theme, 'x');
+  assert.equal(later.modules.fps.dx, 0);
+  assert.deepEqual([later.modules.coords.dx, later.modules.coords.scale], [40, 2]);
+  assert.equal(await run('hud', '{"modules": {', '38'), '{"modules": {');
+});
+
 test('refresh: a good token stays, an old one is exchanged, no internet keeps the old one', async () => {
   const account = (expiresAt) => JSON.stringify({ name: 'A', uuid: 'u', token: 'old', refresh: 'r', expiresAt });
   const none = () => assert.fail('asked the internet');

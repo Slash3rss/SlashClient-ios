@@ -175,7 +175,35 @@ var core = (() => {
     ].join('\n') + '\n';
   }
 
-  const api = { versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options };
+  /**
+   * The mod's settings with its modules placed for a phone: `side` is how much of the screen's side the camera takes, in the game's
+   * own pixels. Modules the player has already moved or switched stay as they are.
+   */
+  function hud(text, side) {
+    let saved = {};
+    // a file cut short is the mod's to keep aside and replace
+    try { saved = JSON.parse(text || '{}'); } catch { return text; }
+    const at = (enabled, ax, ay, dx, dy) => ({ enabled, ax, ay, dx, dy }), s = Number(side);
+    // module: where the mod puts it, where a phone has room; the ping shows only on servers, so it is last
+    const places = {
+      fps: [at(true, 0, 0, 2, 2), at(true, 0, 0, s + 2, 2)],
+      coords: [at(true, 0, 0, 2, 47), at(true, 0, 0, s + 2, 17)],
+      ping: [at(true, 0, 0, 2, 17), at(true, 0, 0, s + 2, 44)],
+      cps: [at(true, 0, 0, 2, 32), at(false, 0, 0, s + 2, 74)],
+      effects: [at(true, 1, 0, -2, 47), at(true, 0.25, 0, s, 2)],
+      armor: [at(true, 1, 0.5, -2, 20), at(false, 1, 0.5, -s - 2, 20)],
+      items: [at(true, 1, 1, -2, -2), at(false, 1, 1, -s - 2, -2)],
+      keystrokes: [at(true, 0, 0.5, 2, 20), at(false, 0, 0.5, s + 2, 20)],
+    };
+    const modules = saved.modules ??= {};
+    for (const [id, [was, phone]] of Object.entries(places)) {
+      const now = modules[id] ?? was;
+      if (Object.keys(was).every((k) => now[k] === was[k])) modules[id] = { scale: 1, ...now, ...phone };
+    }
+    return JSON.stringify(saved);
+  }
+
+  const api = { versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

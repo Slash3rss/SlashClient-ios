@@ -100,7 +100,7 @@ struct Home: View {
         } header: {
             Text("Minecraft")
         } footer: {
-            Text(t("To pierwsza próba: gra ma dojść do menu. Przycisków do grania jeszcze nie ma.", "This is a first trial: the game should reach its menu. There are no buttons for playing yet."))
+            Text(t("Lewa strona ekranu chodzi, prawa rozgląda się. Krótkie dotknięcie stawia albo używa, przytrzymanie niszczy.", "The left side of the screen walks, the right side looks around. A short tap places or uses, holding breaks."))
         }
     }
 

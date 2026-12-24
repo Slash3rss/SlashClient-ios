@@ -7,6 +7,8 @@ enum Game {
     @MainActor static func play(_ install: Install, _ account: Account?) async throws {
         guard let launch = install.launch else { throw Problem(t("Najpierw pobierz grę.", "Download the game first.")) }
         try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? ""))
+        let screen = UIScreen.main.bounds.size
+        try await prepareHud(install, screen)
         #if targetEnvironment(simulator)
         let asks = false
         #else
@@ -14,7 +16,6 @@ enum Game {
         try await Phone.readyForJava()
         #endif
         UIApplication.shared.isIdleTimerDisabled = true
-        let screen = UIScreen.main.bounds.size
         let java = options(install, launch), game = arguments(install, launch, account, screen)
         // A timer and not a task: the game stays inside this call until it ends, and iOS would keep everything else that waits
         // for the main thread waiting with it if this were one of those things.
@@ -27,6 +28,7 @@ enum Game {
                 exit(1)
             }
             Phone.testRunning = false
+            TouchControls.start(install)
             var list = game.map { strdup($0) }
             java_game(natives, launch.main.replacingOccurrences(of: ".", with: "/"), &list, Int32(list.count))
         }
@@ -37,6 +39,20 @@ enum Game {
     private static func prepareOptions(_ install: Install, _ text: String) throws {
         try FileManager.default.createDirectory(at: install.dir, withIntermediateDirectories: true)
         try text.write(to: install.options, atomically: true, encoding: .utf8)
+    }
+
+    /// Once, before the first game with buttons: moves the mod's modules from under the camera and the buttons.
+    @MainActor private static func prepareHud(_ install: Install, _ screen: CGSize) async throws {
+        let folder = install.dir.appending(path: "config"), file = folder.appending(path: "slashclient-hud.json"), done = folder.appending(path: "slashclient-phone-hud")
+        guard !FileManager.default.fileExists(atPath: done.path) else { return }
+        // the camera is at the top now and on the side in the game
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first
+        let camera = window.map { max($0.safeAreaInsets.top, $0.safeAreaInsets.left) } ?? 0, dots = UIScreen.main.scale
+        let one = TouchControls.guiScale(max(screen.width, screen.height) * dots, min(screen.width, screen.height) * dots, wanted: 0) / dots
+        let text: String = try await Core.shared.call("hud", (try? String(contentsOf: file, encoding: .utf8)) ?? "", String(Int((camera / one).rounded(.up))))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try text.write(to: file, atomically: true, encoding: .utf8)
+        try Data().write(to: done)
     }
 
     private static func options(_ install: Install, _ launch: Launch) -> [String] {

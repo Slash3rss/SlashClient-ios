@@ -49,4 +49,120 @@ final class AppTests: XCTestCase {
         try await install.run { _ in XCTFail("downloaded again") }
         XCTAssertTrue(FileManager.default.fileExists(atPath: own.path))
     }
+
+    // ---- touch buttons
+
+    /// Writes down what the game would get.
+    private final class Notes: GameInput {
+        var world = true
+        var field: (top: CGFloat, height: CGFloat)?
+        var said: [String] = []
+        func key(_ code: Int, _ down: Bool) { said.append("key \(code) \(down ? "down" : "up")") }
+        func button(_ number: Int, _ down: Bool) { said.append("mouse \(number) \(down ? "down" : "up")") }
+        func at(_ point: CGPoint) { said.append("at \(Int(point.x)) \(Int(point.y))") }
+        func turn(_ dx: CGFloat, _ dy: CGFloat) { said.append("turn \(Int(dx)) \(Int(dy))") }
+        func wheel(_ steps: Int) { said.append("wheel \(steps)") }
+        func keyboard(_ show: Bool) { said.append("keyboard \(show)") }
+        func take() -> [String] { defer { said = [] }; return said }
+    }
+
+    /// An iPhone 17 on its side, with the camera's room on both sides.
+    private func controls(_ game: Notes) -> (TouchControls, UIWindow) {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 874, height: 402)), host = UIViewController()
+        window.rootViewController = host
+        window.isHidden = false
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 62 - window.safeAreaInsets.left, bottom: 0, right: 62 - window.safeAreaInsets.right)
+        host.view.backgroundColor = .systemTeal
+        let controls = TouchControls(game: game) { 0 }
+        controls.frame = CGRect(x: 0, y: 0, width: 874, height: 402)
+        host.view.addSubview(controls)
+        controls.watch()
+        window.layoutIfNeeded()
+        return (controls, window)
+    }
+
+    private func wait(_ seconds: Double) { RunLoop.main.run(until: Date(timeIntervalSinceNow: seconds)) }
+
+    private func picture(_ view: UIView, _ name: String) throws {
+        let image = UIGraphicsImageRenderer(bounds: view.bounds).image { view.layer.render(in: $0.cgContext) }
+        try image.pngData()!.write(to: .documentsDirectory.appending(path: name))
+    }
+
+    func testButtonsInAWorld() throws {
+        let game = Notes(), (touch, window) = controls(game)
+        // the left side walks, and a second finger looks around at the same time
+        touch.down(1, CGPoint(x: 200, y: 250))
+        touch.move(1, CGPoint(x: 200, y: 200))
+        touch.down(2, CGPoint(x: 500, y: 200))
+        touch.move(2, CGPoint(x: 520, y: 200))
+        XCTAssertEqual(game.take(), ["key 26 down", "turn 60 0"])
+        try picture(window, "przyciski-swiat.png")
+        touch.up(1, click: true)
+        touch.up(2, click: true)
+        XCTAssertEqual(game.take(), ["key 26 up"])
+        // a short tap uses
+        touch.down(1, CGPoint(x: 500, y: 200))
+        touch.up(1, click: true)
+        wait(0.2)
+        XCTAssertEqual(game.take(), ["mouse 3 down", "mouse 3 up"])
+        // holding breaks
+        touch.down(1, CGPoint(x: 500, y: 200))
+        wait(0.5)
+        XCTAssertEqual(game.take(), ["mouse 1 down"])
+        touch.up(1, click: true)
+        XCTAssertEqual(game.take(), ["mouse 1 up"])
+        // the middle of the hotbar
+        touch.down(1, CGPoint(x: 437, y: 390))
+        touch.up(1, click: true)
+        XCTAssertEqual(game.take(), ["key 34 down", "key 34 up"])
+        // sneaking stays on, and a menu that opens lets go of it
+        let sneak = CGPoint(x: 62 + 0.835 * 750, y: 0.86 * 402)
+        touch.down(1, sneak)
+        touch.up(1, click: true)
+        XCTAssertEqual(game.take(), ["key 225 down"])
+        game.world = false
+        touch.watch()
+        XCTAssertEqual(game.take(), ["key 225 up"])
+    }
+
+    func testMorePanel() throws {
+        let game = Notes(), (touch, window) = controls(game)
+        touch.down(1, CGPoint(x: 62 + 0.945 * 750, y: 0.27 * 402))
+        touch.up(1, click: true)
+        window.layoutIfNeeded()
+        try picture(window, "przyciski-wiecej.png")
+        // the first cell: advancements
+        touch.down(1, CGPoint(x: 70 + 62, y: 201 - 88 + 22))
+        touch.up(1, click: true)
+        wait(0.2)
+        XCTAssertEqual(game.take(), ["key 15 down", "key 15 up"])
+    }
+
+    func testButtonsInMenus() throws {
+        let game = Notes()
+        game.world = false
+        let (touch, window) = controls(game)
+        try picture(window, "przyciski-menu.png")
+        touch.down(1, CGPoint(x: 400, y: 100))
+        touch.up(1, click: true)
+        XCTAssertEqual(game.take(), ["at 400 100", "at 400 100", "mouse 1 down", "mouse 1 up"])
+        // a swipe scrolls and does not click
+        touch.down(1, CGPoint(x: 400, y: 100))
+        touch.move(1, CGPoint(x: 400, y: 146))
+        touch.up(1, click: true)
+        XCTAssertEqual(game.take(), ["at 400 100", "wheel 2"])
+        // the keyboard comes only for a tap in the field, and goes with it
+        game.field = (300, 20)
+        touch.down(1, CGPoint(x: 400, y: 310))
+        touch.up(1, click: true)
+        wait(0.3)
+        XCTAssertEqual(game.take().last, "keyboard true")
+        game.field = nil
+        touch.watch()
+        XCTAssertEqual(game.take(), ["keyboard false"])
+        // Esc, the first of the keys on the edge
+        touch.down(1, CGPoint(x: 26, y: 35))
+        touch.up(1, click: true)
+        XCTAssertEqual(game.take(), ["key 41 down", "key 41 up"])
+    }
 }

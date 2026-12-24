@@ -1,5 +1,6 @@
 #include "Java.h"
 #include "JIT.h"
+#include "Input.h"
 #include <dlfcn.h>
 #include <jni.h>
 #include <pthread.h>
@@ -74,6 +75,7 @@ void java_game(const char *natives, const char *name, char **arguments, int coun
     void (*pump)(bool) = sdl ? dlsym(sdl, "SDL_SetiOSEventPump") : NULL;
     if (ready) ready();
     if (pump) pump(true);
+    input_open(sdl);
 
     jclass game = (*env)->FindClass(env, name);
     jmethodID run = game ? (*env)->GetStaticMethodID(env, game, "main", "([Ljava/lang/String;)V") : NULL;

@@ -126,7 +126,7 @@ jobs:
             xcrun simctl io "$SIM" screenshot "build/gra-$i.png"
             xcrun simctl spawn "$SIM" launchctl list | grep -q pl.slashclient.launcher || { echo "The app is closed"; break; }
           done
-          cp "$app"/*.log "$app"/*/logs/latest.log build/ || true
+          cp "$app"/*.png "$app"/*.log "$app"/*/logs/latest.log build/ || true
           cat "$app/java.log"
           head -150 "$app"/java-crash.log "$app"/*/crash-reports/* 2>/dev/null || true
           tail -5 "$app"/*/logs/latest.log

@@ -25,6 +25,13 @@ fetch() { # address, file, sha256
 source sdl libsdl-org/SDL 4efb4a0d95e8187a77f2574d197e6843e483c5bf
 source openal kcat/openal-soft dc7d7054a5b4f3bec1dc23a42fd616a0847af948
 source freetype freetype/freetype d23519ac7554609760987cd1731b19795758fb82
+# The game waits for typing on many screens where nobody types yet, and SDL would cover half of each with the keyboard. Ours decides when.
+keyboard=$work/sdl/src/video/uikit/SDL_uikitviewcontroller.m
+if ! grep -q slash_wanted "$keyboard"; then
+  perl -0pi -e 's/(bool UIKit_StartTextInput\([^)]*\)\n\{\n)/extern bool slash_wanted;\n$1    if (!slash_wanted) { return true; }\n/; s/if \(SDL_TextInputActive\(window\)\) \{(\s+\[textField becomeFirstResponder\])/if (textFieldFocused) {$1/' "$keyboard"
+  [ "$(grep -c -e 'if (!slash_wanted)' -e 'if (textFieldFocused) {$' "$keyboard")" = 4 ]
+  cat native/input.c >> "$work/sdl/src/events/SDL_mouse.c"
+fi
 make sdl SDL3-shared libSDL3.dylib libSDL3.dylib -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF & sdl=$!
 make openal OpenAL libopenal.dylib libopenal.dylib -DALSOFT_UTILS=OFF -DALSOFT_EXAMPLES=OFF -DALSOFT_TESTS=OFF -DALSOFT_REQUIRE_COREAUDIO=ON & openal=$!
 make freetype freetype libfreetype.dylib libfreetype.dylib -DBUILD_SHARED_LIBS=ON -DFT_DISABLE_ZLIB=ON -DFT_DISABLE_BZIP2=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_BROTLI=ON & freetype=$!
