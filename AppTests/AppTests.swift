@@ -133,6 +133,9 @@ final class AppTests: XCTestCase {
         touch.down(2, CGPoint(x: 500, y: 200))
         touch.move(2, CGPoint(x: 520, y: 200))
         XCTAssertEqual(game.take(), ["key 26 down", "turn 60 0"])
+        // how hot the phone is, in its own corner
+        touch.watch(.serious)
+        XCTAssertTrue(touch.subviews.contains { !$0.isHidden && ($0 as? UILabel)?.text == ProcessInfo.ThermalState.serious.label.text })
         try picture(window, "przyciski-swiat.png")
         touch.up(1, click: true)
         touch.up(2, click: true)

@@ -82,6 +82,19 @@ struct GameButton: Hashable {
     ]
 }
 
+/// How hot the phone is. iOS tells apps no degrees, only how much it holds the phone back.
+extension ProcessInfo.ThermalState {
+    var label: (text: String, color: UIColor) {
+        switch self {
+        case .nominal: (t("Telefon: chłodny", "Phone: cool"), .systemGreen)
+        case .fair: (t("Telefon: ciepły", "Phone: warm"), .systemYellow)
+        case .serious: (t("Telefon: gorący, zwalnia", "Phone: hot, slowed down"), .systemOrange)
+        case .critical: (t("Telefon: bardzo gorący, zrób przerwę", "Phone: very hot, take a break"), .systemRed)
+        @unknown default: ("", .white)
+        }
+    }
+}
+
 /// One round button, or a square one in the "More" panel.
 private final class ButtonView: UILabel {
     static let keyboard = "⌨"
@@ -159,6 +172,7 @@ final class TouchControls: UIView {
     private let menuKeys = ["Esc", ButtonView.keyboard, t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑", t("Kursor", "Cursor")].map { ButtonView($0, size: 38) }
     private let panel = UIView(), arrowView = UIView()
     private let cells = GameButton.rest.map { ($0, ButtonView($0.label, size: 44)) }
+    private let heat = UILabel()
     private let stick = ButtonView("", size: 110), knob = ButtonView("", size: 44)
 
     init(game: GameInput, guiScale: @escaping () -> Int) {
@@ -173,6 +187,11 @@ final class TouchControls: UIView {
             view.layer.cornerRadius = 10
             panel.addSubview(view)
         }
+        heat.font = .systemFont(ofSize: 11, weight: .semibold)
+        heat.textAlignment = .right
+        heat.shadowColor = UIColor(white: 0, alpha: 0.8)
+        heat.shadowOffset = CGSize(width: 1, height: 1)
+        addSubview(heat)
         let shape = CAShapeLayer(), path = UIBezierPath()
         // the tip is at 0, 0: exactly where the click lands
         path.move(to: .zero)
@@ -232,7 +251,13 @@ final class TouchControls: UIView {
         return timer
     }
 
-    func watch() {
+    func watch(_ thermal: ProcessInfo.ThermalState = ProcessInfo.processInfo.thermalState) {
+        let now = thermal.label
+        if heat.text != now.text { (heat.text, heat.textColor) = now }
+        watchGame()
+    }
+
+    private func watchGame() {
         let now = game.world
         if now != world {
             letGo()
@@ -290,6 +315,8 @@ final class TouchControls: UIView {
         // the edge has room for six: the cursor's is across from "Right click"
         menuKeys[6].center = CGPoint(x: bounds.width - 26, y: menuKeys[2].center.y)
         panel.frame = bounds
+        // the free corner under "Jump"
+        heat.frame = CGRect(x: area.maxX - 230, y: bounds.height - 24, width: 220, height: 16)
         let columns = 5, width = min(150, (area.width - 20) / CGFloat(columns)), rows = (cells.count + columns - 1) / columns
         for (i, cell) in cells.enumerated() {
             let left = area.midX - width * CGFloat(columns) / 2 + CGFloat(i % columns) * width, top = bounds.midY - CGFloat(rows * 44) / 2 + CGFloat(i / columns * 44)
@@ -322,6 +349,7 @@ final class TouchControls: UIView {
             view.on = i == 2 && rightClick || i == 3 && shiftClick || i == 6 && touchpad
         }
         panel.isHidden = !world || !more
+        heat.isHidden = !world || more
         arrowView.isHidden = world || !touchpad
         arrowView.center = arrow
         for (b, view) in cells { view.on = toggled.contains(b) }
