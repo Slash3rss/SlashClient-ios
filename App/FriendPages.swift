@@ -102,7 +102,7 @@ private struct FriendMenu: View {
             }
             if let watch = friend.watch { Button(t("Oglądaj", "Watch")) { UIApplication.shared.open(watch) } }
             Button(t("Zaproś do gry", "Invite to play")) {
-                if address.isEmpty { address = Playing.last(app.profile) }
+                if address.isEmpty { address = LastPlace.server(app.profile.dir)?.0 ?? "" }
                 inviting = true
             }
             if social.profiles {

@@ -3,7 +3,16 @@ import SwiftUI
 @main
 struct SlashClientApp: App {
     var body: some Scene {
-        WindowGroup { Main().environment(Launcher.shared).preferredColorScheme(.dark).font(.outfit(15)).foregroundStyle(Color.ink).tint(Launcher.shared.look.light) }
+        WindowGroup { Main().modifier(TextSize()).environment(Launcher.shared).preferredColorScheme(.dark).font(.outfit(15)).foregroundStyle(Color.ink).tint(Launcher.shared.look.light) }
+    }
+}
+
+/// The launcher's text and the buttons that grow with it, when the player wants another size than the phone's.
+struct TextSize: ViewModifier {
+    @AppStorage("textSize") private var chosen = ""
+    static let all: [(String, DynamicTypeSize?)] = [("", nil), ("small", .small), ("large", .xLarge), ("larger", .xxxLarge)]
+    func body(content: Content) -> some View {
+        if let size = Self.all.first(where: { $0.0 == chosen })?.1 { content.dynamicTypeSize(size) } else { content }
     }
 }
 
@@ -132,6 +141,23 @@ struct Tiles: View {
     }
 }
 
+/// Straight to the server or the world played last.
+private struct ComeBack: View {
+    @Environment(Launcher.self) private var app
+    @State private var place: LastPlace?
+    var body: some View {
+        VStack {
+            if let place, app.player != nil, app.ready, !app.starting, app.progress == nil {
+                Item(sign: Sign.play, title: t("Wróć do gry", "Back to the game"), note: place.words) { app.play(place.arguments) }
+            }
+        }
+        .task(id: "\(app.profile.id) \(app.playing)") {
+            let dir = app.profile.dir
+            place = await Task.detached { LastPlace.of(dir) }.value
+        }
+    }
+}
+
 struct Home: View {
     @Environment(Launcher.self) private var app
     let wide: Bool
@@ -156,6 +182,7 @@ struct Home: View {
                         }
                     }
                     .padding(.top, wide ? 20 : 6)
+                    ComeBack()
                     if !wide { Tiles(inRow: 2) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -149,6 +149,36 @@ struct ServerFile {
         return out
     }
 
+    /// The file with one more server at the end of its list; nil when it is there already.
+    static func adding(_ name: String, _ address: String, to old: Data?) throws -> Data? {
+        func text(_ s: String) -> [UInt8] { let b = Array(s.utf8.prefix(60_000)); return [UInt8(b.count >> 8), UInt8(b.count & 255)] + b }
+        var one: [UInt8] = [10, 0, 0, 9]
+        one += text("servers")
+        one += [10, 0, 0, 0, 1, 8]
+        one += text("ip")
+        one += text(address)
+        one += [8]
+        one += text("name")
+        one += text(name)
+        one += [0, 0]
+        let new = Data(one)
+        guard let old, !old.isEmpty else { return new }
+        guard let mine = ServerFile(old), let its = ServerFile(new) else { throw Problem(t("Lista serwerów tego profilu jest uszkodzona. Uruchom grę i dodaj serwer w niej.", "This profile's server list is damaged. Start the game and add the server there.")) }
+        let both = mine.joined(its)
+        return both == old ? nil : both
+    }
+
+    /// Puts a server on the game's list of a profile, unless it is there.
+    static func add(_ name: String, _ address: String, to p: Profile) throws -> Bool {
+        let file = p.dir.appending(path: "servers.dat"), old = try? Data(contentsOf: file)
+        let clean = name.replacingOccurrences(of: #"§.|\p{Cc}"#, with: "", options: .regularExpression)
+        guard let new = try adding(String(clean.prefix(100)), address, to: old) else { return false }
+        if let old { try old.write(to: file.appendingPathExtension("bak"), options: .atomic) }
+        try FileManager.default.createDirectory(at: p.dir, withIntermediateDirectories: true)
+        try new.write(to: file, options: .atomic)
+        return true
+    }
+
     private struct Reader {
         let all: [UInt8]
         var at = 0

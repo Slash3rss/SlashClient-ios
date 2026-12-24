@@ -436,17 +436,6 @@ struct Playing {
 
     init(version: String) { self.version = version }
 
-    /// The address of the server a profile's game was on last, "" when there was none.
-    static func last(_ p: Profile) -> String {
-        guard let log = try? String(contentsOf: Install(profile: p).dir.appending(path: "logs/latest.log"), encoding: .utf8) else { return "" }
-        var now = Playing(version: p.version), found = ""
-        for line in log.split(separator: "\n") where line.contains("]: Connecting to ") {
-            now.line(String(line))
-            if let server = now.server, Social.isAddress(server) { found = server }
-        }
-        return found
-    }
-
     mutating func line(_ line: String) {
         // words of another player are not a place
         if line.contains("[CHAT]") { return }

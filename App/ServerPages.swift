@@ -121,6 +121,7 @@ private struct ServerPage: View {
     @State private var more: More?
     @State private var trouble = false
     @State private var days = "1"
+    @State private var now: ServerStatus?
 
     var body: some View {
         let site = "https://lista.slash3rss.dev/server/" + s.id
@@ -137,6 +138,7 @@ private struct ServerPage: View {
                     Tool(sign: Sign.copy, name: t("Kopiuj adres", "Copy the address")) { UIPasteboard.general.string = s.ip }
                     Players(s: s)
                 }
+                if let now { Note(t("Teraz: \(now.players) / \(now.most) graczy, \(now.ping) ms", "Now: \(now.players) / \(now.most) players, \(now.ping) ms")) }
                 if !s.motd.isEmpty { Note(s.motd) }
                 Pick(label: t("Profil", "Profile"), value: app.profile.name) {} options: {
                     ForEach(Profiles.visible()) { p in
@@ -154,12 +156,19 @@ private struct ServerPage: View {
                 }
                 .disabled(app.starting || app.progress != nil)
             }
+            Item(sign: Sign.add, title: t("Dodaj do gry", "Add to the game"), note: t("Do listy serwerów profilu „\(app.profile.name)”", "To the server list of the profile “\(app.profile.name)”")) {
+                app.talk {
+                    let new = try ServerFile.add(s.name, s.ip, to: app.profile)
+                    app.message = new ? t("Serwer jest na liście w grze.", "The server is on the game's list.") : t("Ten serwer jest już na liście w grze.", "This server is already on the game's list.")
+                }
+            }
             VoteItem(server: s) { go(site) }
             if !s.website.isEmpty { Item(sign: Sign.web, title: t("Strona serwera", "The server's website"), note: s.website) { go(s.website) } }
             if !s.discord.isEmpty { Item(sign: Sign.chat, title: "Discord", note: s.discord) { go(s.discord) } }
             about
             if let more { players(more); reviews(more, site) } else { Note(trouble ? t("Reszty nie udało się wczytać. Sprawdź internet.", "The rest could not be loaded. Check your connection.") : t("Wczytuję…", "Loading…")) }
         }
+        .task { now = try? await ServerStatus.of(s.ip) }
         .task { do { more = try await Core.shared.call("server", s.id) } catch { trouble = true } }
     }
 

@@ -86,6 +86,7 @@ struct SettingsPage: View {
     @AppStorage("memory") private var forGame = 2048.0
     @AppStorage("vibration") private var vibration = true
     @AppStorage("heat") private var heat = true
+    @AppStorage("textSize") private var text = ""
 
     var body: some View {
         @Bindable var app = app
@@ -110,6 +111,8 @@ struct SettingsPage: View {
                 Heading(sign: Sign.palette, title: t("Wygląd", "Look"))
                 Switch(title: t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), on: $app.seasonal)
                 Switch(title: t("Ogranicz animacje", "Fewer animations"), on: $app.calm)
+                Note(t("Wielkość napisów w launcherze", "Size of the launcher's text"))
+                Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("small", t("Mała", "Small")), ("large", t("Duża", "Large")), ("larger", t("Bardzo duża", "Very large"))], chosen: text) { text = $0 }
             }
             Card {
                 Heading(sign: "\u{f0ac}", title: t("Język", "Language"))

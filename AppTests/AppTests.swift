@@ -1,3 +1,4 @@
+import Network
 import SwiftUI
 import XCTest
 @testable import SlashClient
@@ -65,6 +66,58 @@ final class AppTests: XCTestCase {
         let started = Date(), none = await ask("_minecraft._tcp.example.com")
         XCTAssertNil(none)
         XCTAssertLessThan(Date().timeIntervalSince(started), 4)
+    }
+
+    /// A server asked as the game asks, one that hangs up in the middle, and the numbers of that talk.
+    func testServerStatus() async throws {
+        for n in [0, 1, 127, 128, 25565, -1] as [Int32] {
+            var bytes = ServerStatus.number(n)[...]
+            XCTAssertEqual(try ServerStatus.number(&bytes), n)
+            XCTAssertTrue(bytes.isEmpty)
+        }
+        let json = Data(#"{"version":{"name":"§aPaper 26.3"},"players":{"online":7,"max":100}}"#.utf8)
+        let server = try NWListener(using: .tcp)
+        server.newConnectionHandler = { c in
+            c.start(queue: .main)
+            c.receive(minimumIncompleteLength: 1, maximumLength: 1000) { _, _, _, _ in
+                let answer = ServerStatus.packet([0] + ServerStatus.number(Int32(json.count)) + [UInt8](json))
+                // in two pieces, as on a slow link
+                c.send(content: Data(answer.prefix(9)), completion: .contentProcessed { _ in c.send(content: Data(answer.dropFirst(9)), isComplete: true, completion: .contentProcessed { _ in }) })
+            }
+        }
+        server.start(queue: .main)
+        defer { server.cancel() }
+        for _ in 0..<50 where server.state != .ready { try await Task.sleep(for: .milliseconds(100)) }
+        let port = try XCTUnwrap(server.port), status = try await ServerStatus.of("127.0.0.1:\(port.rawValue)")
+        XCTAssertEqual([status.version, "\(status.players)", "\(status.most)"], ["Paper 26.3", "7", "100"])
+        let real = try await ServerStatus.of("skyup.pl")
+        XCTAssertGreaterThan(real.most, 0)
+    }
+
+    func testLastPlaceAndServerList() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), files = FileManager.default
+        defer { try? files.removeItem(at: dir) }
+        for name in ["logs", "saves/Swiat", "saves/SlashClient Benchmark"] { try files.createDirectory(at: dir.appending(path: name), withIntermediateDirectories: true) }
+        XCTAssertNil(LastPlace.of(dir))
+        let level = dir.appending(path: "saves/Swiat/level.dat"), log = dir.appending(path: "logs/latest.log")
+        try Data().write(to: level)
+        try Data().write(to: dir.appending(path: "saves/SlashClient Benchmark/level.dat"))
+        XCTAssertEqual(LastPlace.of(dir), .world("Swiat"))
+        try Data("""
+        [23:59:50] [Render thread/INFO]: Connecting to skyup.pl, 25565
+        [23:59:55] [Render thread/INFO]: [System] [CHAT] [23:59:55] [x]: Connecting to zly.pl, 25565
+        [00:00:10] [Render thread/INFO]: Stopping!
+        """.utf8).write(to: log)
+        try files.setAttributes([.modificationDate: Date.now.addingTimeInterval(-100)], ofItemAtPath: level.path)
+        XCTAssertEqual(LastPlace.of(dir), .server("skyup.pl"))
+        XCTAssertEqual(LastPlace.server(dir)?.1.timeIntervalSinceNow ?? 0, -20, accuracy: 5)
+        try files.setAttributes([.modificationDate: Date.now], ofItemAtPath: level.path)
+        XCTAssertEqual(LastPlace.of(dir), .world("Swiat"))
+
+        let one = try XCTUnwrap(ServerFile.adding("SkyUp", "skyup.pl", to: nil)), two = try XCTUnwrap(ServerFile.adding("Inny", "inny.pl:25570", to: one))
+        XCTAssertEqual(ServerFile(two)?.servers.map(\.address), ["skyup.pl", "inny.pl:25570"])
+        XCTAssertNil(try ServerFile.adding("Znowu", "SkyUp.pl:25565", to: two))
+        XCTAssertThrowsError(try ServerFile.adding("x", "x.pl", to: two.dropLast(9)))
     }
 
     /// The second process runs, has its library and says in words what is missing. Only a phone can say yes.
