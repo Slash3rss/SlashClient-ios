@@ -37,10 +37,12 @@ targets:
       path: build/Info.plist
       properties:
         CFBundleDisplayName: SlashClient
-        CFBundleShortVersionString: "0.5.0"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "0.5.1"
+        CFBundleVersion: "6"
         CFBundleLocalizations: [pl, en]
         UILaunchScreen: {}
+        # without it SDL refuses to let the game hold the mouse, and the touch buttons cannot tell a world from a menu
+        UIApplicationSupportsIndirectInputEvents: true
         # worlds and mods show up in the Files app
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

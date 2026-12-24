@@ -84,6 +84,8 @@ struct GameButton: Hashable {
 
 /// One round button, or a square one in the "More" panel.
 private final class ButtonView: UILabel {
+    static let keyboard = "⌨"
+
     init(_ text: String, size: CGFloat) {
         super.init(frame: CGRect(x: 0, y: 0, width: size, height: size))
         self.text = text
@@ -93,6 +95,10 @@ private final class ButtonView: UILabel {
         adjustsFontSizeToFitWidth = true
         minimumScaleFactor = 0.5
         textColor = UIColor(white: 1, alpha: 0.83)
+        // the letter is much too small in iOS's font
+        if text == Self.keyboard, let image = UIImage(systemName: "keyboard", withConfiguration: UIImage.SymbolConfiguration(pointSize: size * 0.4)) {
+            attributedText = NSAttributedString(attachment: NSTextAttachment(image: image.withTintColor(textColor, renderingMode: .alwaysOriginal)))
+        }
         layer.cornerRadius = size / 2
         layer.masksToBounds = true
         layer.borderWidth = 1.2
@@ -144,7 +150,7 @@ final class TouchControls: UIView {
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     private let buttons = GameButton.shown.map { ($0, ButtonView($0.label, size: $0.size)) }
-    private let menuKeys = ["Esc", "⌨\u{FE0E}", t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑"].map { ButtonView($0, size: 38) }
+    private let menuKeys = ["Esc", ButtonView.keyboard, t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑"].map { ButtonView($0, size: 38) }
     private let panel = UIView()
     private let cells = GameButton.rest.map { ($0, ButtonView($0.label, size: 44)) }
     private let stick = ButtonView("", size: 110), knob = ButtonView("", size: 44)

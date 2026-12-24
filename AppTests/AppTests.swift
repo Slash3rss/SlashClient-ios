@@ -125,6 +125,56 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(game.take(), ["key 225 up"])
     }
 
+    /// The real SDL and its window, without the game: what the buttons ask and send must reach it.
+    func testButtonsReachSDL() throws {
+        let sdl = try XCTUnwrap(dlopen(Bundle.main.bundleURL.appending(path: "natives/libSDL3.dylib").path, RTLD_NOW | RTLD_GLOBAL), String(cString: dlerror()))
+        func function<T>(_ name: String, _ type: T.Type) throws -> T { unsafeBitCast(try XCTUnwrap(dlsym(sdl, name), name), to: type) }
+        let problem = try function("SDL_GetError", (@convention(c) () -> UnsafePointer<CChar>).self)
+        try function("SDL_SetMainReady", (@convention(c) () -> Void).self)()
+        XCTAssertTrue(try function("SDL_Init", (@convention(c) (UInt32) -> Bool).self)(0x20), String(cString: problem()))
+        let window = try XCTUnwrap(try function("SDL_CreateWindow", (@convention(c) (UnsafePointer<CChar>, Int32, Int32, UInt64) -> OpaquePointer?).self)("t", 874, 402, 0), String(cString: problem()))
+        let hold = try function("SDL_SetWindowRelativeMouseMode", (@convention(c) (OpaquePointer, Bool) -> Bool).self)
+        let keys = try function("SDL_GetKeyboardState", (@convention(c) (UnsafeMutablePointer<Int32>?) -> UnsafePointer<Bool>).self)(nil)
+        let mouse = try function("SDL_GetMouseState", (@convention(c) (UnsafeMutablePointer<Float>?, UnsafeMutablePointer<Float>?) -> UInt32).self)
+        let moved = try function("SDL_GetRelativeMouseState", (@convention(c) (UnsafeMutablePointer<Float>?, UnsafeMutablePointer<Float>?) -> UInt32).self)
+        input_open(sdl)
+        XCTAssertFalse(input_world())
+        input_move(100, 50, false)
+        var x: Float = 0, y: Float = 0
+        _ = mouse(&x, &y)
+        XCTAssertEqual([x, y], [100, 50])
+        XCTAssertTrue(hold(window, true), String(cString: problem()))
+        XCTAssertTrue(input_world())
+        _ = moved(&x, &y)
+        input_move(30, -9, true)
+        input_button(1, true)
+        XCTAssertEqual(moved(&x, &y), 1)
+        XCTAssertEqual([x, y], [30, -9])
+        input_button(1, false)
+        XCTAssertEqual(mouse(nil, nil), 0)
+        input_key(Int32(Key.w), true)
+        XCTAssertTrue(keys[Key.w])
+        input_key(Int32(Key.w), false)
+        XCTAssertFalse(keys[Key.w])
+        XCTAssertTrue(hold(window, false))
+        XCTAssertFalse(input_world())
+        // a text field: none, then one that waits, and no keyboard before the buttons ask for it
+        var top: Int32 = 0, height: Int32 = 0
+        XCTAssertFalse(input_field(&top, &height))
+        XCTAssertTrue(try function("SDL_StartTextInput", (@convention(c) (OpaquePointer) -> Bool).self)(window))
+        XCTAssertTrue(input_field(&top, &height))
+        let controller = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController).first { NSStringFromClass(type(of: $0)) == "SDL_uikitviewcontroller" })
+        XCTAssertTrue(controller.prefersStatusBarHidden)
+        let field = try XCTUnwrap(controller.view.subviews.first { $0 is UITextField })
+        XCTAssertFalse(field.isFirstResponder)
+        input_keyboard(true)
+        XCTAssertTrue(field.isFirstResponder)
+        input_keyboard(false)
+        XCTAssertFalse(field.isFirstResponder)
+        try function("SDL_DestroyWindow", (@convention(c) (OpaquePointer) -> Void).self)(window)
+        try function("SDL_Quit", (@convention(c) () -> Void).self)()
+    }
+
     func testMorePanel() throws {
         let game = Notes(), (touch, window) = controls(game)
         touch.down(1, CGPoint(x: 62 + 0.945 * 750, y: 0.27 * 402))

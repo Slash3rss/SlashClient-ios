@@ -23,6 +23,8 @@ enum Game {
             chdir(install.dir.path)
             setenv("HOME", install.dir.path, 1)
             setenv("SDL_ORIENTATIONS", "LandscapeLeft LandscapeRight", 1)
+            // leaving the game takes two swipes, so a finger near the edge does not end the play
+            setenv("SDL_IOS_HIDE_HOME_INDICATOR", "2", 1)
             if let problem = Phone.startJava(asks: asks, java) {
                 print("Java did not start:", problem)
                 exit(1)
