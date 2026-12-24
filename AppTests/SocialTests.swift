@@ -320,11 +320,11 @@ final class SocialTests: XCTestCase {
         try await until("Ola sees the open world") { ola.friends[0].lan }
         let door = try await game("POST", "/lan/join", ["host": a]).1.int("port")
         let visitor = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: UInt16(door))!, using: .tcp)
-        var back = Data()
+        var answer = Data()
         visitor.start(queue: .main)
         visitor.send(content: Data("czesc".utf8), completion: .contentProcessed { _ in })
-        visitor.receive(minimumIncompleteLength: 5, maximumLength: 5) { data, _, _, _ in back = data ?? Data() }
-        try await until("the answer from Ala's world") { back == Data("czesc".utf8) }
+        visitor.receive(minimumIncompleteLength: 5, maximumLength: 5) { data, _, _, _ in answer = data ?? Data() }
+        try await until("the answer from Ala's world") { answer == Data("czesc".utf8) }
         visitor.cancel()
         ala.lan.stop()
         try await until("the closed world") { !ola.friends[0].lan }
