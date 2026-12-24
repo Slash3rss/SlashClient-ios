@@ -36,7 +36,7 @@ struct CloudCard: View {
         let limits = all.object("limits") ?? [:], list = all.list("profiles"), there = Set(list.map { $0.text("id") })
         VStack(alignment: .leading, spacing: 12) {
             Card {
-                Heading(sign: Sign.backup, title: t("Na koncie: \(list.count) z \(limits.int("maxProfiles"))", "On the account: \(list.count) of \(limits.int("maxProfiles"))"))
+                Heading(sign: Sign.cloud, title: t("Na koncie: \(list.count) z \(limits.int("maxProfiles"))", "On the account: \(list.count) of \(limits.int("maxProfiles"))"))
                 Note(t("Pobranie zawsze tworzy nowy profil, a Twoje zostają bez zmian.", "A download always makes a new profile, and yours stay as they are."))
                 ForEach(Array(list.enumerated()), id: \.offset) { _, c in one(c) }
             }

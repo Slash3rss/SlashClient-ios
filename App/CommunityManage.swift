@@ -98,7 +98,7 @@ struct ChannelList: View {
     private func row(_ list: [Json], _ i: Int, _ j: Json) -> some View {
         let ch = Channel(j: j), closed = !["", "member"].contains(j.text("readRole"))
         return HStack(spacing: 4) {
-            Icon(sign: ch.kind == "announcements" ? "\u{f0a1}" : closed ? "\u{f023}" : Sign.chat, color: app.look.light).frame(width: 26)
+            Icon(sign: ch.kind == "announcements" ? "\u{f0a1}" : closed ? "\u{f023}" : Sign.channel, color: app.look.light).frame(width: 26)
             Text(ch.name).font(.outfit(15, bold: true)).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
             if i > 0 { Tool(sign: "\u{f062}", name: t("Wyżej: \(ch.name)", "Move up: \(ch.name)")) { act("POST", "/order", up(list, i)) } }
             Tool(sign: Sign.edit, name: t("Zmień: \(ch.name)", "Change: \(ch.name)")) { open = j }

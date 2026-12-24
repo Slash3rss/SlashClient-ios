@@ -109,7 +109,7 @@ struct GameFiles: View {
 
     var body: some View {
         Item(sign: "\u{f11c}", title: t("Konflikty klawiszy", "Key conflicts"), note: t("Dwie czynności na jednym klawiszu, np. po dodaniu moda", "Two actions on one key, such as after adding a mod")) { app.edited = p; app.screen = .keys }
-        Item(sign: "\u{f15c}", title: t("Pliki ustawień modów", "Files of mod settings"), note: t("Edycja folderu config, z kopią poprzedniej wersji", "Edit the config folder, with a copy of the version before")) { app.edited = p; app.screen = .configs }
+        Item(sign: Sign.configs, title: t("Pliki ustawień modów", "Files of mod settings"), note: t("Edycja folderu config, z kopią poprzedniej wersji", "Edit the config folder, with a copy of the version before")) { app.edited = p; app.screen = .configs }
         if Install(profile: p).withHud { hudCode }
     }
 

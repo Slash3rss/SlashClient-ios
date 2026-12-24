@@ -135,6 +135,13 @@ struct ServerStatus: Equatable {
 enum LastPlace: Equatable {
     case server(String), world(String)
 
+    var sign: String {
+        switch self {
+        case .server: Sign.servers
+        case .world: Sign.worlds
+        }
+    }
+
     /// What the game takes to go right there.
     var arguments: [String] {
         switch self {

@@ -190,7 +190,7 @@ struct ProfileOptions: View {
             running
             common
             if faster {
-                Item(sign: Sign.fps, title: t("Dodaj mody wydajności", "Add mods that make it faster"), note: t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
+                Item(sign: Sign.faster, title: t("Dodaj mody wydajności", "Add mods that make it faster"), note: t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
                     work {
                         if try await Mods.installFaster(p) == 0 { throw Problem(t("Dla tej wersji gry nie ma jeszcze żadnego z nich.", "None of them is out for this version of the game yet.")) }
                         app.message = t("Mody wydajności dodane.", "The mods were added.")
@@ -334,7 +334,7 @@ struct ProfileOptions: View {
 
     private var version: some View {
         Card {
-            Heading(sign: Sign.update, title: t("Zmień wersję gry", "Change the game's version"))
+            Heading(sign: Sign.version, title: t("Zmień wersję gry", "Change the game's version"))
             Note(t("Światy i mody zostają, a mody dostaną pasujące wersje.", "Worlds and mods stay, and the mods get versions that fit."))
             if !to.isEmpty { Versions(chosen: to) { to = $0; move = nil } }
             if to == p.version { Note(t("Ten profil jest teraz w tej wersji.", "This profile is in this version now.")) } else {

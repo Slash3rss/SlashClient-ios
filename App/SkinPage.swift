@@ -107,7 +107,7 @@ private struct SkinOf: View {
 
     private var own: some View {
         Card {
-            Heading(sign: Sign.undo, title: t("Twoje skiny", "Your skins"))
+            Heading(sign: Sign.skin, title: t("Twoje skiny", "Your skins"))
             ForEach(kept) { k in
                 HStack(spacing: 4) {
                     Button { picked = k.skin; pickedName = nil } label: {

@@ -110,7 +110,7 @@ struct BenchmarkPage: View {
     var body: some View {
         Page(title: "Benchmark") {
             Card {
-                Heading(sign: Sign.fps, title: t("Sprawdź, ile FPS wyciąga telefon", "See how many FPS the phone reaches"))
+                Heading(sign: Sign.benchmark, title: t("Sprawdź, ile FPS wyciąga telefon", "See how many FPS the phone reaches"))
                 Note(t("Taki sam jak na komputerze: kamera przelatuje przez las, wioskę, wodę, noc i inne sceny, a każda ma swój wynik. Pierwszy raz trwa dłużej, bo gra tworzy świat. Nie dotykaj ekranu. Na koniec aplikacja się zamknie; otwórz ją, żeby zobaczyć wynik.", "The same as on a computer: the camera flies through a forest, a village, water, the night and other scenes, and each has its own result. The first time takes longer, because the game makes the world. Do not touch the screen. At the end the app closes; open it to see the result."))
                 Note(t("Limit FPS wyłącza się tylko na czas testu, ale więcej, niż pokazuje ekran telefonu, nie będzie.", "The FPS limit is off only for the test, but there will be no more than the phone's screen shows."))
                 Text(t("Profil: \(app.profile.name)", "Profile: \(app.profile.name)")).font(.outfit(15, bold: true))

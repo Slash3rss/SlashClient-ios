@@ -292,6 +292,9 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(IconLibrary.list().count, 1)
         for block in Profile.blocks where !block.isEmpty { XCTAssertNotNil(UIImage(named: "block_" + block.replacingOccurrences(of: "-", with: "_")), block) }
 
+        // both fonts with the signs are in the app
+        for font in ["FontAwesome7Free-Solid", "FontAwesome7Brands-Regular"] { XCTAssertNotNil(UIFont(name: font, size: 12), font) }
+
         let versions: [String] = try await Core.shared.call("versions")
         XCTAssertTrue(versions.contains("26.4-pre-3") && !versions.contains("26.2"))
         XCTAssertEqual(versions.filter { Install.mod($0) != nil }.sorted(), ["26.3", "26.4", "26.4.1"])

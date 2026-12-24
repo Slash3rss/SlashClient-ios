@@ -321,7 +321,7 @@ struct RewardsPage: View {
                         Small("OK") { app.talk { _ = try await Social.shared.call("POST", "/v1/wallet/seen"); unseen = 0 } }
                     }
                 }
-                if friend == nil { Item(sign: Signs.of("bag-shopping"), title: t("Kosmetyki i sklep", "Cosmetics and the shop"), note: t("Tu wydasz zebrane Iskry", "Where the Sparks you collected are spent")) { app.screen = .cosmetics } }
+                if friend == nil { Item(sign: Sign.store, title: t("Kosmetyki i sklep", "Cosmetics and the shop"), note: t("Tu wydasz zebrane Iskry", "Where the Sparks you collected are spent")) { app.screen = .cosmetics } }
                 // challenges and invites: only some servers have them
                 Chips(options: parts(friend), chosen: part) { part = $0 }
                 if part == "now", let challenges { tasks(challenges) } else if part == "invites", let invites { recommend(invites) } else if part == "profile", let who = friend ?? me?.person {

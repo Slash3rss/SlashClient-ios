@@ -595,7 +595,7 @@ private struct GroupCard: View {
             Heading(sign: Sign.group, title: t("W tej grupie", "In this group"))
             ForEach(group.members) { p in
                 Row(person: p, line: p.id == group.owner ? t("Założyciel", "Founder") : "@\(p.handle)") {
-                    if !group.clan, group.owner == me, p.id != me { Tool(sign: Sign.close, name: t("Usuń z grupy: \(p.name)", "Remove from the group: \(p.name)")) { gone = p } }
+                    if !group.clan, group.owner == me, p.id != me { Tool(sign: Sign.kick, name: t("Usuń z grupy: \(p.name)", "Remove from the group: \(p.name)")) { gone = p } }
                 }
             }
             if group.clan { Note(t("To czat klanu. Osoby zmienia się w klanie.", "This is a clan's chat. Its people change in the clan.")) }
@@ -739,7 +739,7 @@ private struct Encryption: View {
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
         } message: { d in Text(t("\(deviceName(d)): nowe wiadomości nie będą już dla niego szyfrowane, a ono samo nie wróci z tym samym kluczem. To, co już na nim przeczytano, zostaje na nim.", "\(deviceName(d)): new messages will not be encrypted for it, and it cannot come back with the same key. What was read on it stays on it.")) }
         Card {
-            Heading(sign: Sign.backup, title: t("Kopia klucza czatu", "Chat key backup"))
+            Heading(sign: Sign.key, title: t("Kopia klucza czatu", "Chat key backup"))
             if let since = k.backupSince {
                 Note(t("Kopia klucza włączona od ", "The key backup is on since ") + since.formatted(date: .long, time: .shortened))
                 if !k.unlocked { Small(t("Odczytaj historię hasłem", "Read the history with the password")) { ask("unlock") } }

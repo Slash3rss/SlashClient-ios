@@ -42,7 +42,7 @@ struct ProfilesPage: View {
                     }
                 }
             }
-            Item(sign: Sign.key, title: t("Profile na koncie i kody", "Profiles on your account and codes"), note: t("Zapisz profil na koncie SlashClient albo podaj go znajomemu kodem", "Keep a profile on your SlashClient account, or give it to a friend by a code")) { app.screen = .codes }
+            Item(sign: Sign.cloud, title: t("Profile na koncie i kody", "Profiles on your account and codes"), note: t("Zapisz profil na koncie SlashClient albo podaj go znajomemu kodem", "Keep a profile on your SlashClient account, or give it to a friend by a code")) { app.screen = .codes }
             Item(sign: Sign.take, title: t("Wczytaj profil z pliku", "Add a profile from a file"), note: t("Plik .mrpack z telefonu albo z launchera na komputerze", "An .mrpack file from a phone or from the launcher on a PC")) { picking = true }
             let removed = all.filter(\.deleted)
             if !removed.isEmpty {
@@ -206,7 +206,7 @@ struct ModsPage: View {
                 if let fresh, fresh.isEmpty { Note(t("Wszystko, co launcher zna, masz w najnowszej wersji.", "Everything the launcher knows is up to date.")) } else if let fresh {
                     Primary(t("Aktualizuj wszystkie (\(fresh.count))", "Update all (\(fresh.count))")) { work { for m in list { try await update(m) } } }
                 } else {
-                    Item(sign: Sign.update, title: t("Sprawdź aktualizacje", "Check for updates"), note: t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) {
+                    Item(sign: Sign.refresh, title: t("Sprawdź aktualizacje", "Check for updates"), note: t("Także plików dodanych ręcznie, jeśli są na Modrinth", "Also of files added by hand, if they are on Modrinth")) {
                         work { fresh = Dictionary(try await Mods.updates(place ?? profile, kind).map { ($0.old.id, $0.new) }) { a, _ in a } }
                     }
                 }
@@ -216,7 +216,7 @@ struct ModsPage: View {
         }
         if kind == .mods, !list.isEmpty { check }
         if kind == .mods, !Mods.missingFaster(profile).isEmpty {
-            Item(sign: Sign.fps, title: t("Dodaj mody wydajności", "Add mods that make it faster"), note: t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
+            Item(sign: Sign.faster, title: t("Dodaj mody wydajności", "Add mods that make it faster"), note: t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
                 work {
                     try Snapshots.make(profile, t("Przed modami wydajności", "Before the faster mods"))
                     if try await Mods.installFaster(profile) == 0 { throw Problem(t("Dla tej wersji gry nie ma jeszcze żadnego z nich.", "None of them is out for this version of the game yet.")) }
@@ -356,7 +356,7 @@ struct ModsPage: View {
             Spacer(minLength: 0)
             if place != nil {
                 HStack(spacing: 0) {
-                    Tool(sign: Sign.list, name: t("Wybierz wersję: \(f.title)", "Choose a version: \(f.title)")) { choosing = f }
+                    Tool(sign: Sign.builds, name: t("Wybierz wersję: \(f.title)", "Choose a version: \(f.title)")) { choosing = f }
                     if here.contains(f.project) { Icon(sign: Sign.done, color: app.look.light).frame(width: 44, height: 44) } else {
                         Tool(sign: Sign.add, name: t("Dodaj: \(f.title)", "Add: \(f.title)"), color: app.look.light) { add(f) }
                     }

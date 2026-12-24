@@ -421,7 +421,7 @@ struct StreamsCard: View {
             if let now, now.yes("enabled") {
                 let mine = now.list("accounts"), linked = mine.map { $0.text("platform") }
                 Card {
-                    Heading(sign: "\u{f03d}", title: t("Transmisje", "Streams"))
+                    Heading(sign: Sign.streams, title: t("Transmisje", "Streams"))
                     Note(t("Gdy nadajesz, znajomi widzą to przy Tobie i mogą otworzyć Twój kanał.", "While you stream, friends see it by your name and can open your channel."))
                     ForEach(Array(mine.enumerated()), id: \.offset) { _, a in
                         let name = Self.name(a.text("platform"))

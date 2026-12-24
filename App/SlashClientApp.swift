@@ -145,7 +145,7 @@ private struct ComeBack: View {
     var body: some View {
         VStack {
             if let place, app.player != nil, app.ready, !app.starting, app.progress == nil {
-                Item(sign: Sign.play, title: t("Wróć do gry", "Back to the game"), note: place.words) { app.play(place.arguments) }.padding(.top, 14)
+                Item(sign: place.sign, title: t("Wróć do gry", "Back to the game"), note: place.words) { app.play(place.arguments) }.padding(.top, 14)
             }
         }
         .task(id: "\(app.profile.id) \(app.playing)") {

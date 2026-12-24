@@ -73,7 +73,7 @@ struct ServersPage: View {
             Page(title: t("Serwery", "Servers")) {
                 HStack(spacing: 4) {
                     Field(name: t("Nazwa albo adres", "Name or address"), text: $query)
-                    Tool(sign: Sign.undo, name: t("Odśwież", "Refresh")) {
+                    Tool(sign: Sign.refresh, name: t("Odśwież", "Refresh")) {
                         Lives.shared.all = [:]
                         round += 1
                         Task { await load() }
@@ -248,7 +248,7 @@ private struct ServerPage: View {
             }
             VoteItem(server: s) { go(site) }
             if !s.website.isEmpty { Item(sign: Sign.web, title: t("Strona serwera", "The server's website"), note: s.website) { go(s.website) } }
-            if !s.discord.isEmpty { Item(sign: Sign.chat, title: "Discord", note: s.discord) { go(s.discord) } }
+            if !s.discord.isEmpty { Item(sign: Sign.discord, title: "Discord", note: s.discord) { go(s.discord) } }
             about
             if let more { players(more); reviews(more, site) } else { Note(trouble ? t("Reszty nie udało się wczytać. Sprawdź internet.", "The rest could not be loaded. Check your connection.") : t("Wczytuję…", "Loading…")) }
         }

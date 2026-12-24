@@ -22,10 +22,14 @@ enum Sign {
     static let controls = "\u{f11b}", settings = "\u{f013}", user = "\u{f007}", back = "\u{f053}", down = "\u{f078}", take = "\u{f56f}"
     static let share = "\u{f1e0}", fps = "\u{f0e4}", memory = "\u{f538}", look = "\u{f245}", shader = "\u{f185}", palette = "\u{f53f}", profiles = "\u{f5fd}"
     static let mods = "\u{f12e}", delete = "\u{f1f8}", add = "\u{f067}", search = "\u{f002}", undo = "\u{f2ea}", edit = "\u{f304}", done = "\u{f00c}"
-    static let update = "\u{f021}", stats = "\u{f080}", console = "\u{f120}", key = "\u{f084}", phone = "\u{f3cf}"
+    static let update = "\u{f0aa}", refresh = "\u{f2f1}", stats = "\u{e473}", console = "\u{f120}", key = "\u{f084}", phone = "\u{f3cf}"
     static let worlds = "\u{f7a2}", gallery = "\u{f302}", backup = "\u{f187}", export = "\u{f56e}", play = "\u{f04b}", datapack = "\u{f1b3}", modpack = "\u{f466}", list = "\u{f03a}"
-    static let servers = "\u{f233}", skin = "\u{f553}", cape = "\u{f6fa}", copy = "\u{f0c5}", web = "\u{f0ac}", chat = "\u{f086}", vote = "\u{f164}", star = "\u{f005}", link = "\u{f0c1}", licences = "\u{f24e}", picture = "\u{f03e}", more = "\u{f142}"
+    static let servers = "\u{f233}", skin = "\u{f553}", cape = "\u{f024}", copy = "\u{f0c5}", web = "\u{f0ac}", chat = "\u{f086}", vote = "\u{f164}", star = "\u{f005}", link = "\u{f0c1}", licences = "\u{f24e}", picture = "\u{f03e}", more = "\u{f142}"
     static let storage = "\u{f0a0}", bug = "\u{f188}"
+    static let store = "\u{f54e}", benchmark = "\u{f625}", faster = "\u{f0e7}", version = "\u{f362}", builds = "\u{f126}", channel = "#", kick = "\u{f503}", configs = "\u{f31c}"
+    static let language = "\u{f1ab}", offline = "\u{f21b}", cloud = "\u{f0c2}", guide = "\u{e2ca}", streams = "\u{f519}", resolution = "\u{e163}", heat = "\u{f2c9}"
+    /// These two are in a font of their own.
+    static let microsoft = "\u{f3ca}", discord = "\u{f392}"
     static let friends = "\u{f500}", group = "\u{f0c0}", invite = "\u{f234}", block = "\u{f05e}", send = "\u{f1d8}", close = "\u{f00d}", signOut = "\u{f2f5}"
 }
 
@@ -33,7 +37,7 @@ struct Icon: View {
     let sign: String
     var color = Color.faint
     var size = 15.0
-    var body: some View { Text(sign).font(.custom("FontAwesome7Free-Solid", size: size)).foregroundStyle(color).accessibilityHidden(true) }
+    var body: some View { Text(sign).font(.custom([Sign.microsoft, Sign.discord].contains(sign) ? "FontAwesome7Brands-Regular" : "FontAwesome7Free-Solid", size: size)).foregroundStyle(color).accessibilityHidden(true) }
 }
 
 /// Colours of the time of year; the days are the same as on a PC and on Android.

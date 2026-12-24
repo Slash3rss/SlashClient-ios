@@ -41,7 +41,7 @@ struct OfflineAccount: View {
     @State private var nick = ""
     var body: some View {
         Card {
-            Heading(sign: Sign.user, title: t("Konto offline", "Offline account"))
+            Heading(sign: Sign.offline, title: t("Konto offline", "Offline account"))
             Note(t("Tylko nick. Działa w trybie jednego gracza i na serwerach offline.", "Only a nick. Works in singleplayer and on offline servers."))
             Field(name: "Nick", text: $nick)
             Primary(t("Dodaj", "Add")) {
@@ -72,7 +72,7 @@ struct SignIn: View {
             }
         } else {
             Card {
-                Heading(sign: Sign.user, title: t("Konto Microsoft", "Microsoft account"))
+                Heading(sign: Sign.microsoft, title: t("Konto Microsoft", "Microsoft account"))
                 Note(app.account == nil ? t("Oficjalne logowanie. Potrzebne jest konto, na którym masz Minecrafta.", "The official sign-in. You need the account that owns Minecraft.") : t("Możesz mieć kilka kont i przełączać się między nimi.", "You can have a few accounts and switch between them."))
                 Primary(t("Zaloguj przez Microsoft", "Sign in with Microsoft")) { app.signIn() }
             }
@@ -101,7 +101,7 @@ struct SettingsPage: View {
         Page(title: t("Ustawienia", "Settings")) {
             Item(sign: Sign.controls, title: t("Sterowanie", "Controls"), note: t("Położenie, wygląd i działanie przycisków w grze", "Where the buttons in the game are, how they look and what they do")) { ButtonEditor.open() }
             Item(sign: Sign.phone, title: t("Telefon i JIT", "Phone and JIT"), note: t("Plik parowania i sprawdzenie JIT", "The pairing file and a test of JIT")) { app.screen = .phone }
-            Item(sign: Sign.fps, title: "Benchmark", note: t("Sprawdź, ile FPS wyciąga ten telefon", "See how many FPS this phone gives")) { app.screen = .benchmark }
+            Item(sign: Sign.benchmark, title: "Benchmark", note: t("Sprawdź, ile FPS wyciąga ten telefon", "See how many FPS this phone gives")) { app.screen = .benchmark }
             Note(t("Zmiany działają od następnego uruchomienia gry.", "Changes work from the next start of the game."))
             Card {
                 Heading(sign: Sign.fps, title: t("Limit FPS", "FPS limit"))
@@ -115,13 +115,13 @@ struct SettingsPage: View {
             }
             if Settings.resolutions.count > 1 {
                 Card {
-                    Heading(sign: "\u{f390}", title: t("Rozdzielczość gry", "Game resolution"))
+                    Heading(sign: Sign.resolution, title: t("Rozdzielczość gry", "Game resolution"))
                     Note(t("Mniejsza daje więcej FPS na słabszym telefonie.", "A lower one gives more FPS on a slower phone."))
                     Chips(options: Settings.resolutions.map { ($0, "\(Int(($0 * 100).rounded()))%") }, chosen: resolution) { resolution = $0 }
                 }
             }
             Card {
-                Heading(sign: Sign.fps, title: t("Nagrzanie telefonu", "Phone heat"))
+                Heading(sign: Sign.heat, title: t("Nagrzanie telefonu", "Phone heat"))
                 Switch(title: t("Pokazuj w rogu gry", "Show in the game's corner"), on: $heat)
             }
             Card {
@@ -142,12 +142,12 @@ struct SettingsPage: View {
                 TextSizeChoice()
             }
             Card {
-                Heading(sign: "\u{f0ac}", title: t("Język", "Language"))
+                Heading(sign: Sign.language, title: t("Język", "Language"))
                 Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("pl", "Polski"), ("en", "English")], chosen: app.language) { app.language = $0 }
             }
             Item(sign: Sign.storage, title: t("Pamięć telefonu", "Phone storage"), note: t("Ile miejsca zajmuje gra i co można usunąć", "How much space the game takes and what can go")) { app.screen = .storage }
             if Social.shared.bugs == "site" { Item(sign: Sign.bug, title: t("Zgłoś błąd", "Report a bug"), note: t("Opisz, co nie działa, i zobacz odpowiedzi", "Say what does not work and see the answers")) { app.screen = .bugs } } else { BugReport() }
-            Item(sign: Sign.undo, title: t("Kreator pierwszego uruchomienia", "First start guide"), note: t("Przejdź go jeszcze raz", "Go through it again")) { app.screen = .wizard }
+            Item(sign: Sign.guide, title: t("Kreator pierwszego uruchomienia", "First start guide"), note: t("Przejdź go jeszcze raz", "Go through it again")) { app.screen = .wizard }
             Item(sign: Sign.licences, title: t("Licencje", "Licences"), note: t("Programy innych autorów w tej aplikacji", "Other authors' programs in this app")) { app.screen = .licences }
         }
         .onAppear { fps = Settings.fps(Install(profile: app.profile).options) }
@@ -316,7 +316,7 @@ struct ConsolePage: View {
         Page(title: t("Konsola", "Console")) {
             HStack(spacing: 4) {
                 Field(name: t("Szukaj w logu", "Search the log"), text: $query)
-                Tool(sign: Sign.undo, name: t("Wczytaj ponownie", "Load again")) { read() }
+                Tool(sign: Sign.refresh, name: t("Wczytaj ponownie", "Load again")) { read() }
                 if !lines.isEmpty { ShareLink(item: Bugs.log(), preview: SharePreview("java.log")) { Icon(sign: Sign.share, color: .muted).frame(width: 44, height: 44) }.accessibilityLabel(t("Udostępnij log", "Share the log")) }
             }
             if shown.isEmpty { Note(lines.isEmpty ? t("Log pojawi się po uruchomieniu gry.", "The log appears after the game was started.") : t("Nic nie pasuje.", "Nothing matches.")) } else {

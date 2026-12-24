@@ -62,7 +62,7 @@ struct Wizard: View {
         case 0:
             Note(t("Przygotujmy wszystko do gry. Każdy krok możesz pominąć i zmienić później w Ustawieniach.", "Let's get everything ready. You can skip any step and change it later in the settings."))
             Card {
-                Heading(sign: Sign.web, title: t("Język", "Language"))
+                Heading(sign: Sign.language, title: t("Język", "Language"))
                 Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("pl", "Polski"), ("en", "English")], chosen: app.language) { app.language = $0 }
             }
         case 1:
@@ -104,7 +104,7 @@ struct Wizard: View {
         default:
             Note(t("Dotknij „Do gry”, a potem GRAJ. Przy pierwszym uruchomieniu pobierze się Minecraft.", "Tap “To the game”, then PLAY. Minecraft downloads on the first start."))
             Item(sign: Sign.friends, title: t("Znajomi", "Friends"), note: t("Czaty, grupy i wspólna gra", "Chats, groups and playing together")) { close(.friends) }
-            Item(sign: Sign.key, title: t("Mam już profil", "I already have a profile"), note: t("Pobierz go z konta SlashClient albo kodem od znajomego", "Get it from your SlashClient account or with a friend's code")) { close(.codes) }
+            Item(sign: Sign.take, title: t("Mam już profil", "I already have a profile"), note: t("Pobierz go z konta SlashClient albo kodem od znajomego", "Get it from your SlashClient account or with a friend's code")) { close(.codes) }
         }
     }
 }
