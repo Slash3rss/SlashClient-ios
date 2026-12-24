@@ -72,6 +72,9 @@ struct Main: View {
         case .servers: ServersPage()
         case .friends: FriendsPage()
         case .storage: StoragePage()
+        case .cosmetics: CosmeticsPage()
+        case .rewards: RewardsPage()
+        case .clan: ClanPage()
         case .chat: ChatPage().id(app.chat?.id)
         case .social: SocialPage()
         case .skin: SkinPage()
@@ -98,6 +101,8 @@ struct Tiles: View {
             tile(.worlds, Sign.worlds, t("Światy", "Worlds"))
             tile(.gallery, Sign.gallery, t("Galeria", "Gallery"))
             tile(.skin, Sign.skin, "Skin")
+            tile(.cosmetics, Sign.cape, t("Kosmetyki", "Cosmetics"))
+            tile(.rewards, Signs.of("trophy"), t("Osiągnięcia", "Achievements"))
             tile(.accounts, Sign.user, t("Konta", "Accounts"))
             Tile(sign: Sign.controls, title: t("Sterowanie", "Controls"), on: false) { ButtonEditor.open() }
             tile(.settings, Sign.settings, t("Ustawienia", "Settings"))

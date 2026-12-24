@@ -41,6 +41,16 @@ final class SocialTests: XCTestCase {
         XCTAssertNil(gif("https://media2.giphy.com/x.gif", sealed: false))
     }
 
+    func testCosmetics() {
+        let me: Json = ["cape": "a", "loadout": ["hat": "b", "pet": ""], "minecraft": [["uuid": "1", "loadout": ["hat": "c"]], ["uuid": "2", "loadout": NSNull()]] as [Json]]
+        XCTAssertEqual(Cosmetics.worn(me, ""), ["cape": "a", "hat": "b"])
+        XCTAssertEqual(Cosmetics.worn(me, "1"), ["hat": "c"])
+        XCTAssertEqual(Cosmetics.worn(me, "2"), ["cape": "a", "hat": "b"])
+        XCTAssertEqual(Cosmetics.request(["cape": "", "hat": "x"], "1") as NSDictionary, ["character": "1", "cape": "", "loadout": ["hat": "x"]] as NSDictionary)
+        XCTAssertNil(Cosmetics.picture(Cosmetic(["slot": "cape", "id": "../x"])))
+        XCTAssertEqual([1, 3, 12, 22].map(sparks), polish ? ["1 Iskra", "3 Iskry", "12 Iskier", "22 Iskry"] : ["1 Spark", "3 Sparks", "12 Sparks", "22 Sparks"])
+    }
+
     func testWhereThePlayerIs() {
         var p = Playing(version: "26.3")
         XCTAssertEqual(p.now(true).text("kind"), "menu")

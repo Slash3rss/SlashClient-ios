@@ -140,7 +140,7 @@ jobs:
         run: find ~/Library/Developer/CoreSimulator/Devices/"$SIM"/data/Containers/Data/Application -name java.log -exec cat {} +
       # the simulator sometimes stops answering, so each command has a time limit and a missing picture stops nothing
       - name: Screenshots
-        if: matrix.part == 'testy'
+        if: ${{ !cancelled() && matrix.part == 'testy' }}
         timeout-minutes: 15
         run: |
           limited() { perl -e 'alarm shift; exec @ARGV' "$@" || echo "::warning::Too slow or failed: ${*:2}"; }
@@ -156,7 +156,7 @@ jobs:
           touch "$game/saves/Testowy/level.dat" "$game/backups/2026-12-24_12-00-00_Testowy.zip"
           cp App/Assets.xcassets/logo.imageset/logo.png "$game/screenshots/2026-12-24_12.00.00.png"
           picture ekran -AppleLanguages '(pl)'
-          for page in home profiles stats mods worlds gallery servers friends social skin accounts settings phone console licences storage; do
+          for page in home profiles stats mods worlds gallery servers friends clan social cosmetics rewards skin accounts settings phone console licences storage; do
             picture "strona-$page" -AppleLanguages '(pl)' -nick Notch -screen $page -server http://localhost:8811
           done
           picture strona-chat -AppleLanguages '(pl)' -nick Notch -chat Ola -server http://localhost:8811
@@ -165,7 +165,7 @@ jobs:
           rm -r "$game/saves/Testowy"
       # the tests have downloaded the game
       - name: The game in the simulator
-        if: matrix.part == 'testy'
+        if: ${{ !cancelled() && matrix.part == 'testy' }}
         timeout-minutes: 10
         run: |
           app=$(xcrun simctl get_app_container "$SIM" pl.slashclient.launcher data)/Documents

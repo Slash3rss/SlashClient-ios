@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage }
+    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan }
 
     var screen = Screen.home
     private(set) var accounts = Keychain.load()
@@ -81,7 +81,7 @@ final class Launcher {
         paired = Pairing.saved != nil
     }
 
-    func back() { screen = screen == .chat || screen == .social ? .friends : .home }
+    func back() { screen = [.chat, .social, .clan].contains(screen) ? .friends : .home }
 
     // ---- the account
 

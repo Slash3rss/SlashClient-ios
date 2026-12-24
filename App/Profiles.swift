@@ -73,7 +73,10 @@ enum Profiles {
 
     /// Makes a profile out of what is in `stage`.
     static func adopt(_ name: String, _ version: String) throws -> Profile {
-        let made = try save(Profile(dir: stage, version: version, name: named(name, version))), dir = next()
+        // a second copy, or a file taken in twice, gets a number, so they can be told apart
+        let wanted = named(name, version), taken = Set(all().map(\.name))
+        let free = taken.contains(wanted) ? (2...).lazy.map { "\(wanted) \($0)" }.first { !taken.contains($0) }! : wanted
+        let made = try save(Profile(dir: stage, version: version, name: free)), dir = next()
         try FileManager.default.moveItem(at: stage, to: dir)
         return Profile(dir: dir, version: version, name: made.name)
     }

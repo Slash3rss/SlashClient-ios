@@ -278,7 +278,7 @@ final class AppTests: XCTestCase {
         let file = try await Modpacks.save(p, worlds: true)
         XCTAssertEqual(file.lastPathComponent, "Żółw_1.mrpack")
         let made = try await Modpacks.install(file) { _ in }
-        XCTAssertEqual(made.name, "Żółw/1")
+        XCTAssertEqual(made.name, "Żółw/1 2")
         XCTAssertEqual(try String(contentsOf: made.dir.appending(path: "saves/Świat/level.dat"), encoding: .utf8), "świat")
         XCTAssertEqual(try String(contentsOf: made.dir.appending(path: "mods/moj.jar"), encoding: .utf8), "mod")
         XCTAssertEqual(try String(contentsOf: made.dir.appending(path: "options.txt"), encoding: .utf8), "fov:1\n")
@@ -600,7 +600,8 @@ final class AppTests: XCTestCase {
         // the first cell: advancements
         touch.down(1, CGPoint(x: 70 + 62, y: 201 - 88 + 22))
         touch.up(1, click: true)
-        wait(0.2)
+        // longer than the key is held, also on a busy computer
+        wait(1.5)
         XCTAssertEqual(game.take(), ["key 15 down", "key 15 up"])
     }
 

@@ -176,6 +176,8 @@ final class Social {
     private(set) var blocked: [Person]?
     private(set) var groups: [ChatGroup] = []
     private(set) var typing: Set<String> = []
+    /// Grow when something changes there, and the pages ask anew.
+    private(set) var clanNews = 0, partyNews = 0
     private(set) var chat: Chat?
     private(set) var pictures = true
     private(set) var newGroups = true
@@ -460,6 +462,8 @@ final class Social {
             groupKeys = [:]
             try await loadGroups()
         case "features": try await loadFeatures()
+        case "clan": clanNews += 1
+        case "party": partyNews += 1
         default: break
         }
     }
@@ -853,6 +857,20 @@ private func socialText(_ code: String, _ wait: Int) -> String {
     case "too_many": t("Za dużo osób naraz.", "Too many people at once.")
     case "too_many_groups": t("Jesteś już w zbyt wielu grupach.", "You are in too many groups already.")
     case "not_owner": t("Tylko założyciel grupy może usuwać innych.", "Only the group's founder can remove others.")
+    case "not_enough_sparks": t("Za mało Iskier.", "Not enough Sparks.")
+    case "owned": t("Masz już ten przedmiot.", "You already have this item.")
+    case "offensive_tag", "offensive_name", "offensive_description": t("Ten tekst jest niedozwolony. Wybierz inny.", "This text is not allowed. Pick another one.")
+    case "tag_taken": t("Ten tag jest już zajęty.", "This tag is taken.")
+    case "already_in_clan": t("Ten gracz albo Ty jesteś już w klanie. Najpierw trzeba go opuścić.", "You or this player are in a clan already. It has to be left first.")
+    case "already_member": t("Ten gracz już tu jest.", "This player is here already.")
+    case "no_clan": t("Nie jesteś w klanie.", "You are not in a clan.")
+    case "not_allowed": t("Nie masz do tego uprawnień.", "You are not allowed to do this.")
+    case "owner_must_transfer": t("Założyciel nie może odejść: przekaż to komuś albo usuń całość.", "The founder cannot leave: hand it over to someone or delete it.")
+    case "not_an_image": t("To nie jest obraz.", "This is not a picture.")
+    case "not_leader": t("Tylko lider może rozwiązać drużynę.", "Only the leader can disband the party.")
+    case "too_many_owned": t("Masz już najwięcej społeczności, ile można założyć.", "You have as many communities of your own as one can have.")
+    case "bad_clan_name": t("Nazwa klanu: 3–32 znaki.", "Clan name: 3–32 characters.")
+    case "clan_full": t("Klan jest pełny.", "The clan is full.")
     case "clan_chat": t("Członków czatu klanu zmienia się w klanie.", "Members of a clan's chat change in the clan.")
     case "too_large": t("Obraz jest za duży.", "The picture is too big.")
     case "image_quota": t("Wysłano dziś za dużo obrazów. Spróbuj jutro.", "Too many pictures sent today. Try tomorrow.")

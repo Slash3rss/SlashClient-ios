@@ -57,7 +57,7 @@ private struct Row<Tools: View>: View {
 }
 
 /// Names to tick.
-private struct Picks: View {
+struct Picks: View {
     let people: [Person]
     @Binding var picked: Set<String>
     var body: some View {
@@ -138,7 +138,7 @@ private struct NewDevice: ViewModifier {
 }
 private func deviceName(_ d: Device) -> String { d.name.isEmpty ? t("Urządzenie bez nazwy", "Unnamed device") : d.name }
 
-private struct SignInCard: View {
+struct SignInCard: View {
     @Environment(Launcher.self) private var app
     @State private var busy = false
     var body: some View {
@@ -231,6 +231,10 @@ struct FriendsPage: View {
             }
         }
         groups(social, nick)
+        if nick.isEmpty {
+            Item(sign: Signs.of("shield-halved"), title: t("Klan", "Clan"), note: t("Tag przy nicku i wspólny czat", "A tag by the nick and a shared chat")) { app.screen = .clan }
+            if !social.friends.isEmpty { PartyCard() }
+        }
         if !social.outgoing.isEmpty {
             Card {
                 Heading(sign: Sign.invite, title: t("Wysłane zaproszenia", "Invitations sent"))
