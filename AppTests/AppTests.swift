@@ -141,6 +141,62 @@ final class AppTests: XCTestCase {
     }
 
     /// Without them the launcher would show Apple's letters and empty squares, and say nothing.
+    func testWorlds() throws {
+        let files = FileManager.default, p = Profile(dir: .temporaryDirectory.appending(path: UUID().uuidString), version: "26.3", name: "Test")
+        defer { try? files.removeItem(at: p.dir) }
+        let world = p.dir.appending(path: "saves/Świat Zażółć"), region = world.appending(path: "region/r.0.0.mca")
+        // bigger than the steps it is unpacked in, and hard to squeeze
+        let big = Data((0..<1_500_000).map { UInt8(truncatingIfNeeded: ($0 &* 2_654_435_761) >> 13) })
+        try files.createDirectory(at: region.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("stary".utf8).write(to: world.appending(path: "level.dat"))
+        try big.write(to: region)
+        try Data([1]).write(to: world.appending(path: "session.lock"))
+        try Worlds.backup(p, world)
+        let copy = try XCTUnwrap(Worlds.backups(p).first)
+        XCTAssertEqual(copy.world, "Świat Zażółć")
+        // the player goes on, and then wants the old one back
+        try Data("nowy".utf8).write(to: world.appending(path: "level.dat"))
+        XCTAssertEqual(try Worlds.restore(p, copy, instead: false), "Świat Zażółć (2)")
+        XCTAssertEqual(try String(contentsOf: world.appending(path: "level.dat"), encoding: .utf8), "nowy")
+        XCTAssertEqual(try Worlds.restore(p, copy, instead: true), "Świat Zażółć")
+        XCTAssertEqual(try String(contentsOf: world.appending(path: "level.dat"), encoding: .utf8), "stary")
+        XCTAssertEqual(try Data(contentsOf: region), big)
+        XCTAssertFalse(files.fileExists(atPath: world.appending(path: "session.lock").path))
+        XCTAssertEqual(try Set(Worlds.list(p).map { try String(contentsOf: $0.appending(path: "level.dat"), encoding: .utf8) + $0.lastPathComponent.suffix(3) }).count, 3)
+        // a file that is damaged or no world leaves nothing behind
+        var bad = try Data(contentsOf: copy.file)
+        bad[bad.count / 2] ^= 0xFF
+        let broken = p.dir.appending(path: "zly.zip")
+        try bad.write(to: broken)
+        XCTAssertThrowsError(try Worlds.add(p, broken))
+        XCTAssertThrowsError(try Worlds.add(p, Bundle.main.url(forResource: "slashclient-hud-26.3", withExtension: "jar")!))
+        XCTAssertEqual(Worlds.list(p).count, 3)
+        XCTAssertFalse(files.fileExists(atPath: p.dir.appending(path: "world.part").path))
+        XCTAssertEqual(try Worlds.add(p, Worlds.export(world)), "Świat Zażółć (3)")
+    }
+
+    func testGallery() throws {
+        let p = Profile(dir: .temporaryDirectory.appending(path: UUID().uuidString), version: "26.3", name: "Test")
+        defer { try? FileManager.default.removeItem(at: p.dir) }
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 180)).image { UIColor.red.setFill(); $0.fill(CGRect(x: 0, y: 0, width: 320, height: 180)) }
+        let jpeg = picture.jpegData(compressionQuality: 0.8)!
+        func number(_ n: Int) -> Data { withUnsafeBytes(of: UInt32(n).littleEndian) { Data($0) } }
+        func part(_ tag: String, _ data: Data) -> Data { Data(tag.utf8) + number(data.count) + data + Data(count: data.count & 1) }
+        let head = part("LIST", Data("hdrl".utf8) + part("avih", number(50_000) + Data(count: 52)))
+        let frames = part("LIST", Data("movi".utf8) + part("00dc", jpeg) + part("00dc", jpeg))
+        for folder in ["clips", "screenshots"] { try FileManager.default.createDirectory(at: p.dir.appending(path: folder), withIntermediateDirectories: true) }
+        // cut in the middle of a third frame, as when the game closes while saving
+        try (part("RIFF", Data("AVI ".utf8) + head + frames) + Data("00dc".utf8)).write(to: p.dir.appending(path: "clips/a.avi"))
+        try picture.pngData()!.write(to: p.dir.appending(path: "screenshots/b.png"))
+        try Data([1]).write(to: p.dir.appending(path: "screenshots/c.txt"))
+        let list = Gallery.list(p)
+        XCTAssertEqual(Set(list.map(\.clip)), [true, false])
+        for s in list { XCTAssertEqual(Gallery.picture(s, 100)?.size.width, 100) }
+        let clip = try XCTUnwrap(Clip(p.dir.appending(path: "clips/a.avi")))
+        XCTAssertEqual(clip.frames.count, 2)
+        XCTAssertEqual(clip.time, 0.05, accuracy: 0.001)
+    }
+
     func testFonts() {
         for name in ["Outfit-Medium", "Outfit-Bold", "FontAwesome7Free-Solid"] { XCTAssertEqual(UIFont(name: name, size: 12)?.fontName, name) }
         for name in ["grass", "logo", "logo_christmas", "logo_halloween", "logo_independence", "logo_newyear"] { XCTAssertNotNil(UIImage(named: name), name) }

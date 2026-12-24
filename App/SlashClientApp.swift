@@ -64,6 +64,8 @@ struct Main: View {
         case .profiles: ProfilesPage()
         case .stats: StatsPage()
         case .mods: ModsPage()
+        case .worlds: WorldsPage()
+        case .gallery: GalleryPage()
         case .accounts: AccountsPage()
         case .settings: SettingsPage()
         case .phone: PhonePage()
@@ -80,6 +82,8 @@ struct Tiles: View {
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: inRow), spacing: 8) {
             tile(.profiles, Sign.profiles, t("Profile", "Profiles"), also: .stats)
             tile(.mods, Sign.mods, t("Mody", "Mods"))
+            tile(.worlds, Sign.worlds, t("Światy", "Worlds"))
+            tile(.gallery, Sign.gallery, t("Galeria", "Gallery"))
             tile(.accounts, Sign.user, t("Konta", "Accounts"))
             Tile(sign: Sign.controls, title: t("Sterowanie", "Controls"), on: false) { ButtonEditor.open() }
             tile(.settings, Sign.settings, t("Ustawienia", "Settings"))

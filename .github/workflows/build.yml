@@ -130,12 +130,18 @@ jobs:
             limited 60 xcrun simctl io "$SIM" screenshot "build/$1.png"
           }
           limited 120 xcrun simctl install "$SIM" build/dd/Build/Products/Debug-iphonesimulator/SlashClient.app
+          # something to see on the pages of worlds and pictures
+          game="$(xcrun simctl get_app_container "$SIM" pl.slashclient.launcher data)/Documents/Minecraft 26.3"
+          mkdir -p "$game/saves/Testowy" "$game/screenshots" "$game/backups"
+          touch "$game/saves/Testowy/level.dat" "$game/backups/2026-12-24_12-00-00_Testowy.zip"
+          cp App/Assets.xcassets/logo.imageset/logo.png "$game/screenshots/2026-12-24_12.00.00.png"
           picture ekran -AppleLanguages '(pl)'
-          for page in home profiles stats mods accounts settings phone console; do
+          for page in home profiles stats mods worlds gallery accounts settings phone console; do
             picture "strona-$page" -AppleLanguages '(pl)' -nick Notch -screen $page
           done
           # the look of an ordinary day
           picture strona-zwykla -AppleLanguages '(en)' -nick Notch -seasonal NO
+          rm -r "$game/saves/Testowy"
       # the tests have downloaded the game
       - name: The game in the simulator
         if: matrix.part == 'testy'

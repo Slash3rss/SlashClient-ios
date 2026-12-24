@@ -23,6 +23,7 @@ enum Sign {
     static let share = "\u{f1e0}", fps = "\u{f0e4}", memory = "\u{f538}", look = "\u{f245}", shader = "\u{f185}", palette = "\u{f53f}", profiles = "\u{f5fd}"
     static let mods = "\u{f12e}", delete = "\u{f1f8}", add = "\u{f067}", search = "\u{f002}", undo = "\u{f2ea}", edit = "\u{f304}", done = "\u{f00c}"
     static let update = "\u{f021}", stats = "\u{f080}", console = "\u{f120}", key = "\u{f084}", phone = "\u{f3cf}"
+    static let worlds = "\u{f7a2}", gallery = "\u{f302}", backup = "\u{f187}", export = "\u{f56e}", play = "\u{f04b}"
 }
 
 struct Icon: View {
@@ -395,8 +396,8 @@ struct Head: View {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         return UIGraphicsImageRenderer(size: all.size, format: format).image { _ in
-            // the face, and the hat over it
-            for x in [8, 40] { if let part = skin.cropping(to: CGRect(x: x * one, y: 8 * one, width: 8 * one, height: 8 * one)) { UIImage(cgImage: part).draw(in: all) } }
+            // the face, and the hat over it; an old skin without a hat has black in its place, which the game does not show either
+            for x in skin.height * 2 == skin.width ? [8] : [8, 40] { if let part = skin.cropping(to: CGRect(x: x * one, y: 8 * one, width: 8 * one, height: 8 * one)) { UIImage(cgImage: part).draw(in: all) } }
         }
     }
 }
