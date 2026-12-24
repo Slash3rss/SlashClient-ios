@@ -89,6 +89,9 @@ private struct FriendMenu: View {
         let social = Social.shared, p = friend.person
         Menu {
             if let server = friend.server { Button(t("Dołącz: \(server)", "Join: \(server)")) { app.join(server) } }
+            if friend.lan {
+                Button(t("Dołącz do świata", "Join the world")) { app.talk { app.join("127.0.0.1:\(try await social.lan.join(p.id))") } }
+            }
             Button(t("Zaproś do gry", "Invite to play")) { inviting = true }
             Button(t("Kopiuj nick", "Copy the nick")) { UIPasteboard.general.string = p.handle }
             if friend.unread > 0 { Button(t("Oznacz jako przeczytane", "Mark as read")) { app.talk { try await social.markRead(p.id, false) } } }

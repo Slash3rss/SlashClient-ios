@@ -1,3 +1,4 @@
+import Network
 import XCTest
 @testable import SlashClient
 
@@ -304,6 +305,31 @@ final class SocialTests: XCTestCase {
         }
         let file = try await game("POST", "/chat/image", ["friend": a, "path": URL.documentsDirectory.appending(path: "social.json").path])
         XCTAssertEqual(file.1.text("error"), "not_a_screenshot")
+        // Ala's world, which answers everything with the same: Ola's game reaches it through the server
+        let echo = try NWListener(using: .tcp)
+        echo.newConnectionHandler = { c in
+            func again() { c.receive(minimumIncompleteLength: 1, maximumLength: 1000) { data, _, _, _ in if let data { c.send(content: data, completion: .contentProcessed { _ in again() }) } } }
+            c.start(queue: .main)
+            again()
+        }
+        echo.start(queue: .main)
+        defer { echo.cancel() }
+        try await until("Ala's world") { echo.port != nil && echo.state == .ready }
+        ala.playing(["kind": "singleplayer", "version": "26.3", "since": 1])
+        ala.lan.host(echo.port!.rawValue, ["name": "Swiat", "players": 1, "max": 8, "version": "26.3"])
+        try await until("Ola sees the open world") { ola.friends[0].lan }
+        let door = try await game("POST", "/lan/join", ["host": a]).1.int("port")
+        let visitor = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: UInt16(door))!, using: .tcp)
+        var back = Data()
+        visitor.start(queue: .main)
+        visitor.send(content: Data("czesc".utf8), completion: .contentProcessed { _ in })
+        visitor.receive(minimumIncompleteLength: 5, maximumLength: 5) { data, _, _, _ in back = data ?? Data() }
+        try await until("the answer from Ala's world") { back == Data("czesc".utf8) }
+        visitor.cancel()
+        ala.lan.stop()
+        try await until("the closed world") { !ola.friends[0].lan }
+        ala.playing(nil)
+
         ola.playing(["kind": "server", "server": "skyup.pl", "version": "26.3", "since": 1])
         try await until("where Ola plays") { ala.friends[0].server == "skyup.pl" }
 

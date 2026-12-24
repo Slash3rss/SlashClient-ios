@@ -245,6 +245,15 @@ struct ModsPage: View {
             }
             .disabled(busy)
         }
+        if kind == .mods, !Mods.missingFaster(profile).isEmpty {
+            Item(sign: Sign.fps, title: t("Dodaj mody wydajności", "Add mods that make it faster"), note: t("Sodium, FerriteCore i podobne, jeśli są dla tej wersji", "Sodium, FerriteCore and the like, if they are out for this version")) {
+                work {
+                    try Snapshots.make(profile, t("Przed modami wydajności", "Before the faster mods"))
+                    if try await Mods.installFaster(profile) == 0 { throw Problem(t("Dla tej wersji gry nie ma jeszcze żadnego z nich.", "None of them is out for this version of the game yet.")) }
+                }
+            }
+            .disabled(busy)
+        }
         fromFile(t("Dodaj z pliku", "Add from a file"))
     }
 

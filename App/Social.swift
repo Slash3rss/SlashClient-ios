@@ -55,6 +55,8 @@ struct Friend: Identifiable, @unchecked Sendable {
     var playing: Bool { !offline && !["", "launcher"].contains(activity.text("kind")) }
     /// The address of the server they play on, when they show it.
     var server: String? { playing && activity.text("kind") == "server" && Social.isAddress(activity.text("server")) ? activity.text("server") : nil }
+    /// Their world is open to friends.
+    var lan: Bool { !offline && presence.yes("lan") }
     var version: String { activity.text("version").components(separatedBy: " · ")[0] }
 
     var dot: Color {
@@ -211,6 +213,10 @@ final class Social {
 
     /// An address goes to the game as it is, so it must be one.
     nonisolated static func isAddress(_ s: String) -> Bool { s.range(of: #"^[\p{L}\p{N}][\p{L}\p{N}._-]{0,252}(:\d{1,5})?\z"#, options: .regularExpression) != nil }
+
+    var token: String? { kept.token }
+    /// Worlds opened to LAN, one's own and friends'.
+    @ObservationIgnored private(set) lazy var lan = Lan(self)
 
     /// This phone's key, made on first use. The private half never leaves the phone.
     var key: DeviceKey {
@@ -418,7 +424,7 @@ final class Social {
 
     private static func line(_ j: Json) -> String { String(decoding: j.data, as: UTF8.self) }
 
-    private func send(_ j: Json) {
+    func send(_ j: Json) {
         guard connected, let s = socket else { return }
         Task { do { try await s.send(.string(Self.line(j))) } catch { s.cancel() } }
     }
@@ -472,6 +478,7 @@ final class Social {
         case "ready":
             me = Me(e.object("me") ?? [:])
             tellState()
+            lan.say()
             // each on its own, so one that fails does not take the rest with it
             let jobs: [() async throws -> Void] = [loadFriends, loadGroups, loadFeatures, publishKey, keys.refresh, communities.load, { if let c = self.chat { try await self.load(c.id, c.group) } }]
             for job in jobs { do { try await job() } catch { print("SlashClient social: \(error)") } }
@@ -497,6 +504,7 @@ final class Social {
             users[e.text("user")] = nil
             groupKeys = [:]
             if e.text("user") == me?.id { try await keys.refresh() }
+        case "lan-connect": lan.accept(e.text("id"))
         case "chat-keys", "chat-wraps": try await keys.refresh()
         case "groups":
             groupKeys = [:]

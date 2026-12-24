@@ -198,6 +198,22 @@ enum Mods {
         try remember(p, known)
     }
 
+    /// The mods that make the game faster, as on a PC: Sodium, Lithium, FerriteCore, Entity Culling, ImmediatelyFast; and Mod Menu.
+    private static let faster = ["AANobbMI", "gvQqBUqZ", "uXXizFIs", "NNAgCjsB", "5ZwdcRci", "mOgUt4GM"]
+    static func missingFaster(_ p: Profile) -> [String] { let here = projects(p); return faster.filter { !here.contains($0) } }
+
+    /// One without a version for this game is left out. Says how many came.
+    static func installFaster(_ p: Profile) async throws -> Int {
+        var came = 0
+        for project in missingFaster(p) {
+            let builds: [Build] = try await Core.shared.call("versionsOf", project, Kind.mods.rawValue, p.version)
+            guard !builds.isEmpty else { continue }
+            try await install(p, .mods, project)
+            came += 1
+        }
+        return came
+    }
+
     /// What in the profile has a newer version on Modrinth, also files added by hand: Modrinth knows them by their hash.
     static func updates(_ p: Profile, _ kind: Kind) async throws -> [(old: Mod, new: Extra)] {
         let files = try Dictionary(list(p, kind).map { (try Install.sha1($0.file), $0) }) { a, _ in a }

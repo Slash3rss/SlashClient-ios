@@ -4,7 +4,7 @@ import UIKit
 /// The small HTTP server through which SlashClient HUD in the game reaches friends and chat (src/main/bridge.ts on a PC, with
 /// the same addresses and answers). The mod never sees the account's token: it has this server's address and a key, and only
 /// what is named here can be asked for. Other apps on the phone see the port too, and get nothing without the key.
-// shortcut: no friends in one's own world (lan), no wiki and no change of account in the game yet; the mod says it did not work
+// shortcut: no wiki and no change of account in the game yet; the mod says it did not work
 @MainActor
 final class Bridge {
     private(set) static var now: Bridge?
@@ -58,6 +58,7 @@ final class Bridge {
         listener?.cancel()
         listener = nil
         social.onLive = { _ in }
+        social.lan.stop()
         social.playing(nil)
     }
 
@@ -191,6 +192,15 @@ final class Bridge {
                 guard !body.has("server") || Social.isAddress(server) else { return Self.bad }
                 playing.detail(server, body.text("detail"))
                 return Self.ok()
+            case ("POST", "/lan/host"):
+                let port = body.int("port"), open = body.has("port")
+                guard body.keys.contains("port"), !open || (1...65535).contains(port) else { return Self.bad }
+                let world: Json? = body.has("name") ? ["name": String(body.text("name").prefix(64)), "players": max(0, body.int("players")), "max": max(0, body.int("max")), "version": String(body.text("version").prefix(32))] : nil
+                social.lan.host(open ? UInt16(port) : nil, world)
+                return Self.ok()
+            case ("POST", "/lan/join"):
+                guard Self.match(#"[\w-]{1,64}"#, body.text("host")) != nil else { return Self.bad }
+                return Self.ok(["port": try await social.lan.join(body.text("host"))])
             // the game is the only thing on the screen, and the mod shows this there itself
             case ("POST", "/notify"): return Self.ok()
             // nothing here can say what other apps play: the module stays hidden
@@ -269,7 +279,7 @@ final class Bridge {
 
     /// News the game cares about; signing in and keys stay in the launcher.
     static let forwarded = [
-        "message", "presence", "friends", "typing", "read", "state", "join", "emote", "achievement", "party", "cosmetics",
+        "message", "presence", "friends", "typing", "read", "state", "join", "emote", "achievement", "party", "cosmetics", "lan-own", "lan-ask", "lan-failed",
         "spray", "groups", "group-message", "clan", "message-edit", "message-delete", "group-message-edit", "group-message-delete",
         "wallet", "achievements-summary", "challenge", "challenges-bonus", "communities", "community-message", "community-message-edit",
         "community-message-delete", "community", "community-reaction", "community-pin", "community-poll", "friend-position", "stream",
