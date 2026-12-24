@@ -58,6 +58,33 @@ test('options: the first start gets ours, later the player\'s stay and only the 
   assert.equal(later, 'version:4900\nmaxFps:120\nkey_key.attack:key.mouse.left\nrenderDistance:8\nonboardAccessibility:false\ntutorialStep:none\nlang:pl_pl\npreferredGraphicsBackend:"vulkan"\nstartedCleanly:true\n');
 });
 
+test('weak: a mode for slower phones, and the player\'s own settings back after it', async () => {
+  const run = load(() => ({})), mine = 'renderDistance:14\nkey_key.attack:key.mouse.left\n';
+  const off = await run('weak', mine, '', '');
+  assert.equal(off.text, mine);
+  const light = await run('weak', mine, '', 'light');
+  assert.match(light.text, /^renderDistance:8$/m);
+  assert.match(light.text, /^key_key.attack:key.mouse.left$/m);
+  // changed in the game afterwards: stays while the mode does
+  const changed = light.text.replace('renderDistance:8', 'renderDistance:10');
+  assert.deepEqual(await run('weak', changed, light.state, 'light'), { text: changed, state: light.state });
+  const lighter = await run('weak', changed, light.state, 'lighter');
+  assert.match(lighter.text, /^renderDistance:6$/m);
+  assert.equal((await run('weak', lighter.text, lighter.state, '')).text, mine);
+});
+
+test('move: which mods get a file for another version', async () => {
+  const v = (id, games, name = `${id}.jar`) => ({ id, project_id: id, version_type: 'release', game_versions: games, files: [{ filename: name, url: `https://x/${name}`, primary: true, hashes: { sha1: SHA } }] });
+  const run = load(({ url, body }) => {
+    const b = JSON.parse(body);
+    if (url.endsWith('/version_files')) return { body: { a: v('A', ['26.3']), b: v('B', ['26.3', '26.4.1']), c: v('C', ['26.3']), d: v('D', ['26.3']) } };
+    return { body: b.version_types.length === 1 ? { a: v('A2', ['26.4.1']) } : { c: v('C2', ['26.4.1']) } };
+  });
+  const m = await run('move', JSON.stringify(['a', 'b', 'c', 'd', 'e']), '26.4.1');
+  assert.deepEqual(m.ready.map((r) => [r.replaces, r.project]), [['a', 'A2'], ['c', 'C2']]);
+  assert.deepEqual([m.fine, m.missing, m.unknown], [['b'], ['d'], ['e']]);
+});
+
 test('hud: modules leave the camera, what the player moved stays, a broken file is left to the mod', async () => {
   const run = load(internet());
   const first = JSON.parse(await run('hud', '', '38')).modules;

@@ -4,11 +4,15 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard }
+    enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard }
 
     var screen = Screen.home
     private(set) var accounts = Keychain.load()
     var account: Account? { accounts.chosen }
+    /// Who plays the chosen profile: it can have an account of its own.
+    var player: Account? { accounts.all.first { $0.uuid == profile.account } ?? account }
+    /// The profile on the page `profile`.
+    var edited: Profile?
     /// Grows when a skin changes, so the heads on the screen are drawn again.
     var skinChanges = 0
     /// The conversation on the page `chat`.
@@ -88,7 +92,7 @@ final class Launcher {
         paired = Pairing.saved != nil
     }
 
-    func back() { screen = screen == .community ? .communities : [.chat, .social, .clan, .communities].contains(screen) ? .friends : .home }
+    func back() { screen = screen == .profile ? .profiles : screen == .community ? .communities : [.chat, .social, .clan, .communities].contains(screen) ? .friends : .home }
 
     // ---- the account
 
@@ -121,6 +125,14 @@ final class Launcher {
     }
 
     func choose(_ a: Account) { do { try change { $0.uuid = a.uuid } } catch { message = error.localizedDescription } }
+
+    /// Picked next to PLAY: for a profile with an account of its own it is that one that changes.
+    func play(as a: Account) {
+        guard !profile.account.isEmpty else { return choose(a) }
+        var new = profile
+        new.account = a.uuid
+        do { profile = try Profiles.save(new) } catch { message = error.localizedDescription }
+    }
 
     func signOut(_ a: Account) { do { try change { $0.all.removeAll { $0.uuid == a.uuid } } } catch { message = error.localizedDescription } }
 
@@ -215,7 +227,7 @@ final class Launcher {
         starting = true
         again = { await self.start() }
         await attempt {
-            var who = account
+            var who = player
             if let saved = who { who = try await fresh(saved) }
             try await Game.play(Install(profile: profile), who, quick)
         }

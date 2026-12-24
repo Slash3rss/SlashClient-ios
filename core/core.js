@@ -176,6 +176,30 @@ var core = (() => {
     ].join('\n') + '\n';
   }
 
+  // the launcher for a PC has the same presets
+  const LIGHT = { renderDistance: '8', simulationDistance: '6', graphicsMode: '0', renderClouds: '"fast"', particles: '1', entityShadows: 'false', biomeBlendRadius: '1', mipmapLevels: '2' };
+  const LIGHTER = {
+    renderDistance: '6', simulationDistance: '5', graphicsMode: '0', renderClouds: '"false"', particles: '2', entityShadows: 'false', ao: 'false',
+    biomeBlendRadius: '0', mipmapLevels: '0', entityDistanceScaling: '0.75', maxFps: '60',
+  };
+
+  /**
+   * options.txt with the settings of a mode for slower phones ('light', 'lighter' or '' for none). `state` remembers the mode and
+   * the player's own settings under it, which come back when it goes. The same mode again changes nothing.
+   */
+  function weak(text, state, mode) {
+    let was = {};
+    try { was = JSON.parse(state || '{}'); } catch { /* cut short: as if there was none */ }
+    if ((was.preset ?? '') === mode) return { text, state };
+    const now = new Map(text.split(/\r?\n/).filter(Boolean).map((l) => [l.split(':')[0], l.slice(l.indexOf(':') + 1)]));
+    for (const [k, v] of Object.entries(was.before ?? {})) if (v === null) now.delete(k); else now.set(k, v);
+    // the game's own set of graphics settings would write over ours at every start
+    const values = mode ? { ...(mode === 'lighter' ? LIGHTER : LIGHT), graphicsPreset: '"custom"' } : {};
+    const before = Object.fromEntries(Object.keys(values).map((k) => [k, now.get(k) ?? null]));
+    for (const [k, v] of Object.entries(values)) now.set(k, v);
+    return { text: [...now].map(([k, v]) => `${k}:${v}\n`).join(''), state: JSON.stringify({ preset: mode, before }) };
+  }
+
   /**
    * The mod's settings with its modules placed for a phone: `side` is how much of the screen's side the camera takes, in the game's
    * own pixels. Modules the player has already moved or switched stay as they are.
@@ -324,6 +348,20 @@ var core = (() => {
     return out;
   }
 
+  /** What the mods with these hashes (JSON) need in the version `to`: a file each, nothing, or what cannot be had. */
+  async function move(hashes, to) {
+    const all = JSON.parse(hashes), now = await modrinth('/version_files', { hashes: all, algorithm: 'sha1' });
+    const known = all.filter((h) => now[h]), fine = known.filter((h) => now[h].game_versions.includes(to)), ready = [];
+    // a beta only for what has no finished version yet
+    for (const types of [['release'], ['release', 'beta', 'alpha']]) {
+      const left = known.filter((h) => !fine.includes(h) && !ready.some((r) => r.replaces === h));
+      if (!left.length) break;
+      const fresh = await modrinth('/version_files/update', { hashes: left, algorithm: 'sha1', loaders: [KINDS.mods[1]], game_versions: [to], version_types: types });
+      for (const h of left) if (fresh[h]) ready.push({ ...extra(fresh[h], 'mods'), replaces: h });
+    }
+    return { ready, fine, missing: known.filter((h) => !fine.includes(h) && !ready.some((r) => r.replaces === h)), unknown: all.filter((h) => !now[h]) };
+  }
+
   /** What a modpack (its modrinth.index.json) wants: the version of the game and the files to download. */
   function pack(text) {
     const notOne = () => new Problem(t('To nie jest paczka modów z Modrinth (.mrpack).', 'This is not a modpack from Modrinth (.mrpack).'));
@@ -406,7 +444,7 @@ var core = (() => {
     };
   }
 
-  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
+  const api = { servers, server: serverMore, search, versionsOf, pick, pack, savedPack, updates, move, weak, ended, versions: () => Object.keys(VERSIONS), startCode, poll, refresh, plan, objects, options, hud };
 
   return {
     setPolish(yes) { polish = yes; },

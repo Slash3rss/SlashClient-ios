@@ -93,6 +93,12 @@ enum Mods {
         }
     }
 
+    /// The mods that this one does not start without, by their own names.
+    static func needs(_ m: Mod) -> Set<String> {
+        guard let json = Zip(m.file)?.read("fabric.mod.json") else { return [] }
+        return Set((Json.of(json).object("depends") ?? [:]).keys)
+    }
+
     static func turn(_ m: Mod, _ on: Bool) throws {
         guard on != m.on else { return }
         try FileManager.default.moveItem(at: m.file, to: m.file.deletingLastPathComponent().appending(path: m.id + (on ? "" : off)))

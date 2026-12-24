@@ -7,6 +7,7 @@ enum Game {
     @MainActor static func play(_ install: Install, _ account: Account?, _ quick: [String] = []) async throws {
         guard let launch = install.launch else { throw Problem(t("Najpierw pobierz grę.", "Download the game first.")) }
         try install.putHud()
+        try await Weak.apply(install)
         try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? ""))
         let screen = UIScreen.main.bounds.size
         try await prepareHud(install, screen)
@@ -91,7 +92,7 @@ enum Game {
             // our mod: there is no mouse wheel here
             "-Dslashclient.touch=true",
             "-Djava.class.path=" + classes.joined(separator: ":"),
-            "-Xmx\(Settings.memory)m",
+            "-Xmx\(Weak.memory(install.profile, Settings.memory))m",
             "-XX:StackShadowPages=32",
             "--enable-native-access=ALL-UNNAMED",
             "--add-exports=java.base/jdk.internal.misc=ALL-UNNAMED",

@@ -88,6 +88,46 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(Pairing.saved, good)
     }
 
+    /// Copies of mods, going back to them, and the mode for slower phones.
+    func testProfileOptions() async throws {
+        let files = FileManager.default, dir = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        var p = try Profiles.save(Profile(dir: dir, version: "26.3", name: "Minecraft 26.3", account: "1", weak: "light"))
+        defer { try? files.removeItem(at: dir) }
+        func put(_ path: String, _ text: String) throws {
+            let to = dir.appending(path: path)
+            try files.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try text.write(to: to, atomically: true, encoding: .utf8)
+        }
+        func read(_ path: String) -> String? { try? String(contentsOf: dir.appending(path: path), encoding: .utf8) }
+        try put("mods/a.jar", "stary")
+        try put("mods/slashclient-hud.jar", "nasz")
+        try put("config/a.json", "{}")
+        try put("saves/Swiat/level.dat", "swiat")
+        let first = try Snapshots.make(p, "Pierwsza")
+        p = try Profiles.toVersion(p, "26.4.1")
+        XCTAssertEqual([p.name, p.version, p.account, p.weak], ["Minecraft 26.4.1", "26.4.1", "1", "light"])
+        XCTAssertNil(read("mods/slashclient-hud.jar"))
+        try put("mods/a.jar", "nowy")
+        try put("mods/b.jar", "dodany")
+        p = try Snapshots.restore(p, first)
+        XCTAssertEqual([p.version, p.name], ["26.3", "Minecraft 26.3"])
+        XCTAssertEqual([read("mods/a.jar"), read("mods/b.jar"), read("config/a.json"), read("saves/Swiat/level.dat")], ["stary", nil, "{}", "swiat"])
+        // what was there before going back is a copy too, and only the last ones stay
+        p = try Snapshots.restore(p, try XCTUnwrap(Snapshots.list(p).first { $0.id != first.id }))
+        XCTAssertEqual([p.version, read("mods/a.jar"), read("mods/b.jar")], ["26.4.1", "nowy", "dodany"])
+        for i in 0..<6 { try Snapshots.make(p, "\(i)") }
+        XCTAssertEqual(Snapshots.list(p).map(\.label), ["5", "4", "3", "2", "1"])
+
+        let install = Install(profile: p)
+        try put("options.txt", "renderDistance:14\n")
+        try await Weak.apply(install)
+        XCTAssertEqual(read("options.txt")?.contains("renderDistance:8\n"), true)
+        p.weak = ""
+        try await Weak.apply(Install(profile: p))
+        XCTAssertEqual(read("options.txt"), "renderDistance:14\n")
+        XCTAssertEqual([Weak.memory(p, 4096), Weak.memory(Profile(dir: dir, version: "26.3", name: "", weak: "lighter"), 4096)], [4096, 2048])
+    }
+
     func testProfiles() throws {
         let kept = Profiles.root, chosen = UserDefaults.standard.string(forKey: "profile")
         Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)

@@ -65,6 +65,7 @@ struct Main: View {
         switch app.screen {
         case .home: Home(wide: wide)
         case .profiles: ProfilesPage()
+        case .profile: ProfileOptions()
         case .stats: StatsPage()
         case .mods: ModsPage()
         case .worlds: WorldsPage()
@@ -170,8 +171,8 @@ struct Home: View {
                     }
                     Button(t("Nowy profil…", "New profile…")) { app.screen = .profiles }
                 }
-                Pick(label: t("Konto", "Account"), value: app.account?.name ?? t("Brak konta", "No account")) { Head(account: app.account, size: 24) } options: {
-                    ForEach(app.accounts.all, id: \.uuid) { a in Button(a.name) { app.choose(a) } }
+                Pick(label: t("Konto", "Account"), value: app.player?.name ?? t("Brak konta", "No account")) { Head(account: app.player, size: 24) } options: {
+                    ForEach(app.accounts.all, id: \.uuid) { a in Button(a.name) { app.play(as: a) } }
                     Button(t("Dodaj konto…", "Add an account…")) { app.screen = .accounts }
                 }
             }

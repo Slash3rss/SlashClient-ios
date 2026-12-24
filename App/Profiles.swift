@@ -6,6 +6,10 @@ struct Profile: Identifiable, Equatable {
     var version: String, name: String
     /// Only marked: the worlds stay on the phone until the player erases them.
     var deleted = false
+    /// The uuid of the account that plays it; empty: the one chosen in the launcher.
+    var account = ""
+    /// The mode for slower phones (Weak).
+    var weak = ""
 
     /// Its folder never changes, the name can.
     var key: String { dir.path.replacingOccurrences(of: Profiles.root.path + "/", with: "") }
@@ -19,7 +23,7 @@ enum Profiles {
     nonisolated(unsafe) static var root = URL.documentsDirectory
     private static var folder: URL { root.appending(path: "Profile") }
     // the same fields as in the launcher for Android
-    private struct Saved: Codable { var name, version: String; var deleted: Bool? }
+    private struct Saved: Codable { var name, version: String; var deleted: Bool?; var account, weak: String? }
 
     /// Every profile on the phone, removed ones too.
     static func all() -> [Profile] {
@@ -35,7 +39,7 @@ enum Profiles {
     private static func read(_ dir: URL, _ version: String?) -> Profile? {
         let saved = (try? Data(contentsOf: dir.appending(path: "profile.json"))).flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         guard let version = saved?.version ?? version else { return nil }
-        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false)
+        return Profile(dir: dir, version: version, name: saved?.name ?? "Minecraft \(version)", deleted: saved?.deleted ?? false, account: saved?.account ?? "", weak: saved?.weak ?? "")
     }
 
     /// The one to play. A new player gets one with the version whose game is known to work.
@@ -55,7 +59,7 @@ enum Profiles {
     @discardableResult
     static func save(_ p: Profile) throws -> Profile {
         try FileManager.default.createDirectory(at: p.dir, withIntermediateDirectories: true)
-        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
+        try JSONEncoder().encode(Saved(name: p.name, version: p.version, deleted: p.deleted, account: p.account, weak: p.weak)).write(to: p.dir.appending(path: "profile.json"), options: .atomic)
         return p
     }
 
@@ -91,12 +95,25 @@ enum Profiles {
 
     /// A new profile with the same mods and settings, and the worlds when asked. iOS shares the files' space until one of them changes.
     static func duplicate(_ p: Profile, worlds: Bool) throws -> Profile {
-        let files = FileManager.default, left = ["profile.json", CloudLink.file, "backups", "logs", "crash-reports", "screenshots", "clips"] + (worlds ? [] : ["saves"])
+        let files = FileManager.default, left = ["profile.json", CloudLink.file, Snapshots.folder, "backups", "logs", "crash-reports", "screenshots", "clips"] + (worlds ? [] : ["saves"])
         try? files.removeItem(at: stage)
         defer { try? files.removeItem(at: stage) }
         try files.createDirectory(at: stage, withIntermediateDirectories: true)
         for name in try files.contentsOfDirectory(atPath: p.dir.path) where !left.contains(name) { try files.copyItem(at: p.dir.appending(path: name), to: stage.appending(path: name)) }
-        return try adopt(p.name + t(" (kopia)", " (copy)"), p.version)
+        var made = try adopt(p.name + t(" (kopia)", " (copy)"), p.version)
+        made.account = p.account
+        made.weak = p.weak
+        return try save(made)
+    }
+
+    /// The same profile in another version of the game. Our mod and the Fabric API of the old one go, so the launcher brings those that fit.
+    static func toVersion(_ p: Profile, _ version: String) throws -> Profile {
+        let mods = p.dir.appending(path: "mods"), files = FileManager.default
+        for name in (try? files.contentsOfDirectory(atPath: mods.path)) ?? [] where name.hasPrefix("fabric-api-") || name.hasPrefix("slashclient-hud") { try files.removeItem(at: mods.appending(path: name)) }
+        var new = p
+        new.version = version
+        if p.name == "Minecraft \(p.version)" { new.name = "Minecraft \(version)" }
+        return try save(new)
     }
 
     static func rename(_ p: Profile, _ name: String) throws {

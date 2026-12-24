@@ -70,6 +70,7 @@ struct ProfilesPage: View {
                         }
                         .buttonStyle(Pressed())
                         Menu {
+                            Button(t("Konto, wersja gry i kopie modów", "Account, game version and copies of mods")) { app.edited = p; app.screen = .profile }
                             Button(t("Zmień nazwę", "Rename")) { name = p.name; renamed = p }
                             Button(t("Zmień obrazek", "Change the picture")) { pictured = p; picking = true }
                             if FileManager.default.fileExists(atPath: p.icon.path) { Button(t("Usuń obrazek", "Remove the picture")) { attempt { try Profiles.setIcon(p, nil) } } }
