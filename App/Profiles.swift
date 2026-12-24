@@ -91,7 +91,7 @@ enum Profiles {
 
     /// A new profile with the same mods and settings, and the worlds when asked. iOS shares the files' space until one of them changes.
     static func duplicate(_ p: Profile, worlds: Bool) throws -> Profile {
-        let files = FileManager.default, left = ["profile.json", "backups", "logs", "crash-reports", "screenshots", "clips"] + (worlds ? [] : ["saves"])
+        let files = FileManager.default, left = ["profile.json", CloudLink.file, "backups", "logs", "crash-reports", "screenshots", "clips"] + (worlds ? [] : ["saves"])
         try? files.removeItem(at: stage)
         defer { try? files.removeItem(at: stage) }
         try files.createDirectory(at: stage, withIntermediateDirectories: true)

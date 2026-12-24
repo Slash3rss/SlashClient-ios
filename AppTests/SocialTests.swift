@@ -182,6 +182,25 @@ final class SocialTests: XCTestCase {
         let copy = try await ola.shared(code)
         XCTAssertEqual(try Data(contentsOf: copy), pack)
 
+        // a profile kept on the account, and changed on another device meanwhile
+        let profile = Profile(dir: .temporaryDirectory.appending(path: UUID().uuidString), version: "26.3", name: "Mój")
+        try FileManager.default.createDirectory(at: profile.dir, withIntermediateDirectories: true)
+        try await CloudLink.keep(profile, [], 0, on: ala)
+        let link = try XCTUnwrap(CloudLink.of(profile))
+        XCTAssertEqual(link.revision, 1)
+        try await CloudLink.keep(profile, [link.id], 0, on: ala)
+        XCTAssertEqual(CloudLink.of(profile), CloudLink(id: link.id, revision: 2))
+        try link.save(profile)
+        do {
+            try await CloudLink.keep(profile, [link.id], 0, on: ala)
+            XCTFail("an older copy over a newer one")
+        } catch { XCTAssertEqual((error as? SocialError)?.code, "cloud_conflict") }
+        try await CloudLink.keep(profile, [link.id], 0, on: ala, force: true)
+        let account = try await ala.call("GET", "/v1/cloud-profiles").list("profiles")
+        XCTAssertEqual(account.map { $0.text("name") }, ["Mój"])
+        let back = try await ala.fromAccount(link.id)
+        XCTAssertNotNil(Zip(back)?.read("modrinth.index.json"))
+
         // the clan and its news
         _ = try await ala.call("POST", "/v1/clans", ["tag": "TST", "name": "Klan testowy"])
         _ = try await ala.call("POST", "/v1/clans/invites", ["handle": "Ola"])

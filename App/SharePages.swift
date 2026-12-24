@@ -45,6 +45,10 @@ enum Shares {
         return found
     }
 
+    static func fits(_ data: Data, _ max: Int64) throws {
+        guard max == 0 || data.count <= max else { throw Problem(t("Ten profil po spakowaniu ma \(data.count >> 20) MB, a serwer przyjmuje najwyżej \(max >> 20) MB.", "This profile takes \(data.count >> 20) MB when packed, and the server takes \(max >> 20) MB at most.")) }
+    }
+
     /// Packs the profile and gives it a code; also says which files stayed here.
     static func share(_ p: Profile, _ max: Int64) async throws -> (code: String, kept: [String]) {
         let (file, kept): (URL, [String]) = try await Task.detached {
@@ -53,7 +57,7 @@ enum Shares {
         }.value
         defer { try? FileManager.default.removeItem(at: file) }
         let data = try Data(contentsOf: file, options: .mappedIfSafe)
-        guard max == 0 || data.count <= max else { throw Problem(t("Ten profil po spakowaniu ma \(data.count >> 20) MB, a serwer przyjmuje najwyżej \(max >> 20) MB.", "This profile takes \(data.count >> 20) MB when packed, and the server takes \(max >> 20) MB at most.")) }
+        try fits(data, max)
         return (try await Social.shared.share(data, p.name, p.version), kept)
     }
 }
@@ -63,21 +67,29 @@ struct SharePage: View {
     @Environment(Launcher.self) private var app
     @State private var typed = ""
     @State private var round = 0
+    @State private var codes = false
 
     var body: some View {
-        Page(title: t("Kody profili", "Profile codes"), back: { app.screen = .profiles }) {
-            Card {
-                Heading(sign: Sign.take, title: t("Masz kod profilu?", "Got a profile's code?"))
-                Note(t("Wpisz kod od znajomego, z telefonu albo z launchera na komputerze. Powstanie nowy profil.", "Type a friend's code, from a phone or from the launcher on a PC. It makes a new profile."))
-                Field(name: t("Kod, np. ABCD-EFGH", "Code, like ABCD-EFGH"), text: $typed).textInputAutocapitalization(.characters)
-                if let done = app.progress { Note(t("Pobieram… \(Int(done * 100))%", "Downloading… \(Int(done * 100))%"), app.look.light) }
-                Primary(t("Pobierz profil", "Get the profile")) {
-                    guard let code = Shares.code(typed) else { return app.message = t("To nie wygląda na kod profilu. Ma 8 liter i cyfr.", "This does not look like a profile's code. It has 8 letters and digits.") }
-                    Task { await app.unpack { try await Social.shared.shared(code) } }
-                }
-                .disabled(typed.isEmpty || app.progress != nil)
+        Page(title: t("Konto i kody", "Account and codes"), back: { app.screen = .profiles }) {
+            if let done = app.progress { Note(t("Pobieram… \(Int(done * 100))%", "Downloading… \(Int(done * 100))%"), app.look.light) }
+            Chips(options: [(false, t("Na koncie", "On the account")), (true, t("Kody", "Codes"))], chosen: codes) { codes = $0 }
+            if codes { typing }
+            if !Social.shared.signedIn { SignInCard() } else if codes {
+                Asked(path: "/v1/profile-shares", key: round) { Codes(all: $0) { round += 1 } }
+            } else { Asked(path: "/v1/cloud-profiles", key: round) { Kept(all: $0) { round += 1 } } }
+        }
+    }
+
+    private var typing: some View {
+        Card {
+            Heading(sign: Sign.take, title: t("Masz kod profilu?", "Got a profile's code?"))
+            Note(t("Wpisz kod od znajomego, z telefonu albo z launchera na komputerze. Powstanie nowy profil.", "Type a friend's code, from a phone or from the launcher on a PC. It makes a new profile."))
+            Field(name: t("Kod, np. ABCD-EFGH", "Code, like ABCD-EFGH"), text: $typed).textInputAutocapitalization(.characters)
+            Primary(t("Pobierz profil", "Get the profile")) {
+                guard let code = Shares.code(typed) else { return app.message = t("To nie wygląda na kod profilu. Ma 8 liter i cyfr.", "This does not look like a profile's code. It has 8 letters and digits.") }
+                Task { await app.unpack { try await Social.shared.shared(code) } }
             }
-            if Social.shared.signedIn { Asked(path: "/v1/profile-shares", key: round) { Codes(all: $0) { round += 1 } } } else { SignInCard() }
+            .disabled(typed.isEmpty || app.progress != nil)
         }
     }
 }

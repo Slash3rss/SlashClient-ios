@@ -47,7 +47,7 @@ enum Modpacks {
                 let path = String(name.dropFirst(part.count))
                 guard !path.split(separator: "/", omittingEmptySubsequences: false).contains(where: { ["..", ".", ""].contains($0) }) else { throw Zip.damaged }
                 // what the launcher itself keeps there; a pack has no say in it
-                if !["profile.json", "modrinth.json"].contains(path) { try zip.extract(name, to: stage.appending(path: path)) }
+                if !["profile.json", "modrinth.json", CloudLink.file].contains(path) { try zip.extract(name, to: stage.appending(path: path)) }
             }
         }
         try Mods.settle(Profile(dir: stage, version: pack.version, name: ""), Dictionary(pack.files.filter { !$0.project.isEmpty }.map { ($0.project, $0.path) }) { a, _ in a })

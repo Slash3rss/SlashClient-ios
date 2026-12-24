@@ -266,21 +266,34 @@ final class Social {
     func upload(_ path: String, _ data: Data, _ type: String) async throws -> Json { Json.of(try await http("POST", path, data, type: type)) }
     func download(_ path: String) async throws -> Data { try await http("GET", path, nil) }
 
+    /// What the server writes down about a packed profile.
+    private func about(_ name: String, _ version: String, _ more: [URLQueryItem] = []) -> String {
+        var about = URLComponents()
+        about.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "game", value: version), URLQueryItem(name: "loader", value: "fabric")] + more
+        // a plus would be read as a space
+        return "?" + (about.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
+    }
+    private static let packType = "application/x-modrinth-modpack+zip"
+
     /// Gives a packed profile a code.
     func share(_ pack: Data, _ name: String, _ version: String) async throws -> String {
-        var about = URLComponents()
-        about.queryItems = [URLQueryItem(name: "name", value: name), URLQueryItem(name: "game", value: version), URLQueryItem(name: "loader", value: "fabric")]
-        // a plus would be read as a space
-        let query = (about.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B")
-        return Json.of(try await http("POST", "/v1/profile-shares?" + query, pack, type: "application/x-modrinth-modpack+zip")).object("share")?.text("code") ?? ""
+        try await upload("/v1/profile-shares" + about(name, version), pack, Self.packType).object("share")?.text("code") ?? ""
+    }
+
+    /// Puts a packed profile on the account; gives the version it has there now.
+    func keep(_ pack: Data, _ p: Profile, _ link: CloudLink, _ force: Bool) async throws -> Int {
+        let more = [URLQueryItem(name: "device", value: UIDevice.current.model), URLQueryItem(name: "base", value: String(link.revision))] + (force ? [URLQueryItem(name: "force", value: "1")] : [])
+        return Json.of(try await http("PUT", "/v1/cloud-profiles/" + link.id + about(p.name, p.version, more), pack, type: Self.packType)).object("profile")?.int("revision") ?? 0
     }
 
     /// The profile under a code, as a file; without an account too.
-    func shared(_ code: String) async throws -> URL {
+    func shared(_ code: String) async throws -> URL { try await pack("/v1/profile-shares/\(code)/file", false, t("Nie ma takiego kodu albo już wygasł.", "There is no such code, or it has expired.")) }
+    /// The same from the account.
+    func fromAccount(_ id: String) async throws -> URL { try await pack("/v1/cloud-profiles/\(id)/file", true, t("Tego profilu nie ma już na koncie.", "This profile is no longer on the account.")) }
+
+    private func pack(_ path: String, _ auth: Bool, _ gone: String) async throws -> URL {
         let to = URL.temporaryDirectory.appending(path: UUID().uuidString + ".mrpack")
-        do { try await http("GET", "/v1/profile-shares/\(code)/file", nil, auth: false).write(to: to) } catch let e as SocialError where e.status == 404 {
-            throw Problem(t("Nie ma takiego kodu albo już wygasł.", "There is no such code, or it has expired."))
-        }
+        do { try await http("GET", path, nil, auth: auth).write(to: to) } catch let e as SocialError where e.status == 404 { throw Problem(gone) }
         return to
     }
 
@@ -910,6 +923,9 @@ private func socialText(_ code: String, _ wait: Int) -> String {
     case "bad_clan_name": t("Nazwa klanu: 3–32 znaki.", "Clan name: 3–32 characters.")
     case "clan_full": t("Klan jest pełny.", "The clan is full.")
     case "clan_chat": t("Członków czatu klanu zmienia się w klanie.", "Members of a clan's chat change in the clan.")
+    case "cloud_limit": t("Na koncie jest już najwięcej profili, ile można. Usuń któryś i spróbuj ponownie.", "Your account already holds as many profiles as it can. Delete one and try again.")
+    case "cloud_quota": t("Profile na koncie zajmują już całe miejsce. Usuń któryś i spróbuj ponownie.", "The profiles on your account take up all the space. Delete one and try again.")
+    case "cloud_conflict": t("Ten profil zmienił się na innym urządzeniu.", "This profile was changed on another device.")
     case "share_limit": t("Masz już za dużo udostępnionych profili. Usuń któryś kod i spróbuj ponownie.", "You have too many shared profiles already. Delete one of the codes and try again.")
     case "share_quota": t("Udostępnione profile zajmują już całe miejsce. Usuń któryś kod i spróbuj ponownie.", "Your shared profiles take up all the space. Delete one of the codes and try again.")
     case "bad_community_name": t("Nazwa społeczności: 3–40 znaków.", "Community name: 3–40 characters.")
