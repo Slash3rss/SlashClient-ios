@@ -30,6 +30,9 @@ keyboard=$work/sdl/src/video/uikit/SDL_uikitviewcontroller.m
 if ! grep -q slash_wanted "$keyboard"; then
   perl -0pi -e 's/(bool UIKit_StartTextInput\([^)]*\)\n\{\n)/extern bool slash_wanted;\n$1    if (!slash_wanted) { return true; }\n/; s/if \(SDL_TextInputActive\(window\)\) \{(\s+\[textField becomeFirstResponder\])/if (textFieldFocused) {$1/; s/(prefersStatusBarHidden\n\{\n)/$1    return YES; \/\/ the clock would lie on the game\n/' "$keyboard"
   [ "$(grep -c -e 'if (!slash_wanted)' -e 'if (textFieldFocused) {$' -e 'return YES; // the clock' "$keyboard")" = 5 ]
+  events=$work/sdl/src/video/uikit/SDL_uikitevents.m
+  perl -0pi -e 's/(void UIKit_PumpEvents\(.*?)(    \/\/ Make sure UIScrollView)/extern void slash_wait(void);\n$1    slash_wait();\n\n$2/s' "$events"
+  [ "$(grep -c slash_wait "$events")" = 2 ]
   cat native/input.c >> "$work/sdl/src/events/SDL_mouse.c"
 fi
 make sdl SDL3-shared libSDL3.dylib libSDL3.dylib -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TEST_LIBRARY=OFF & sdl=$!

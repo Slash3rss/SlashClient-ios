@@ -2,10 +2,27 @@
 // ---- SlashClient, added by native/build.sh: what the launcher's touch buttons send to the game (App/TouchControls.swift). It goes
 // through SDL's own functions, not SDL_PushEvent, because the game also asks SDL which keys are held.
 #include "SDL_keyboard_c.h"
+#include <CoreFoundation/CoreFoundation.h>
 
 extern bool UIKit_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID props);
 extern bool UIKit_StopTextInput(SDL_VideoDevice *_this, SDL_Window *window);
 bool slash_wanted; // read by UIKit_StartTextInput
+
+static bool slash_gone;
+
+/// The player has left the app. iOS lets no app draw in the background and Vulkan would be lost for good, so the game waits
+/// inside its next look for events (UIKit_PumpEvents) until the player is back.
+SDL_DECLSPEC void slash_away(bool away)
+{
+    slash_gone = away;
+}
+
+void slash_wait(void)
+{
+    while (slash_gone) {
+        CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, true);
+    }
+}
 
 static SDL_Window *slash_window(void)
 {

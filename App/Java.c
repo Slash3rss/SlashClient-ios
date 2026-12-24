@@ -12,8 +12,11 @@ static JNIEnv *env;
 
 int java_start(const char *home, const char *folder, bool asks, char **own, int count, char *answer, size_t size) {
     char path[1024], errors[1100];
-    // Java writes its troubles to the console, which nobody sees on a phone
+    // Java writes its troubles to the console, which nobody sees on a phone; the last game's stay for whoever looks why it closed
+    char before[1024];
+    snprintf(before, sizeof before, "%s/java-poprzedni.log", folder);
     snprintf(path, sizeof path, "%s/java.log", folder);
+    rename(path, before);
     freopen(path, "w", stdout);
     freopen(path, "a", stderr);
     setvbuf(stdout, NULL, _IONBF, 0);

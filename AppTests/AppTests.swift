@@ -67,7 +67,8 @@ final class AppTests: XCTestCase {
     }
 
     /// An iPhone 17 on its side, with the camera's room on both sides.
-    private func controls(_ game: Notes) -> (TouchControls, UIWindow) {
+    private func controls(_ game: Notes, cursor: Bool = false) -> (TouchControls, UIWindow) {
+        UserDefaults.standard.set(cursor, forKey: "touchpad")
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 874, height: 402)), host = UIViewController()
         window.rootViewController = host
         window.isHidden = false
@@ -125,6 +126,50 @@ final class AppTests: XCTestCase {
         XCTAssertEqual(game.take(), ["key 225 up"])
     }
 
+    func testCursorInMenus() throws {
+        let game = Notes()
+        game.world = false
+        let (touch, window) = controls(game, cursor: true)
+        defer { UserDefaults.standard.removeObject(forKey: "touchpad") }
+        // a tap clicks where the arrow is, not where the finger is
+        touch.down(1, CGPoint(x: 700, y: 300))
+        touch.up(1, click: true)
+        XCTAssertEqual(game.take(), ["at 437 201", "mouse 1 down", "mouse 1 up"])
+        // a swipe moves the arrow and does not click
+        touch.down(1, CGPoint(x: 700, y: 300))
+        touch.move(1, CGPoint(x: 680, y: 300))
+        touch.up(1, click: true)
+        let moved = game.take()
+        XCTAssertEqual(moved.count, 1)
+        XCTAssertNotEqual(moved, ["at 437 201"])
+        try picture(window, "przyciski-kursor.png")
+        // a tap with a second finger is the right button, once
+        touch.down(1, CGPoint(x: 600, y: 300))
+        touch.down(2, CGPoint(x: 700, y: 300))
+        touch.up(2, click: true)
+        touch.up(1, click: true)
+        XCTAssertEqual(Array(game.take().dropFirst()), ["mouse 3 down", "mouse 3 up"])
+        // two fingers scroll
+        touch.down(1, CGPoint(x: 600, y: 200))
+        touch.down(2, CGPoint(x: 700, y: 200))
+        touch.move(1, CGPoint(x: 600, y: 246))
+        touch.up(1, click: true)
+        touch.up(2, click: true)
+        XCTAssertEqual(game.take(), ["wheel 2"])
+        // holding drags
+        touch.down(1, CGPoint(x: 600, y: 200))
+        wait(0.5)
+        XCTAssertEqual(game.take().last, "mouse 1 down")
+        touch.up(1, click: true)
+        XCTAssertEqual(game.take(), ["mouse 1 up"])
+        // the button on the right edge goes back to tapping
+        touch.down(1, CGPoint(x: 848, y: 115))
+        touch.up(1, click: true)
+        touch.down(1, CGPoint(x: 400, y: 100))
+        touch.up(1, click: true)
+        XCTAssertEqual(game.take(), ["at 400 100", "at 400 100", "mouse 1 down", "mouse 1 up"])
+    }
+
     /// The real SDL and its window, without the game: what the buttons ask and send must reach it.
     func testButtonsReachSDL() throws {
         let sdl = try XCTUnwrap(dlopen(Bundle.main.bundleURL.appending(path: "natives/libSDL3.dylib").path, RTLD_NOW | RTLD_GLOBAL), String(cString: dlerror()))
@@ -171,6 +216,13 @@ final class AppTests: XCTestCase {
         XCTAssertTrue(field.isFirstResponder)
         input_keyboard(false)
         XCTAssertFalse(field.isFirstResponder)
+        // while the player is out of the app, the game waits where it asks for events
+        try function("SDL_SetiOSEventPump", (@convention(c) (Bool) -> Void).self)(true)
+        let pump = try function("SDL_PumpEvents", (@convention(c) () -> Void).self), left = Date()
+        input_away(true)
+        Timer.scheduledTimer(withTimeInterval: 0.4, repeats: false) { _ in input_away(false) }
+        pump()
+        XCTAssertGreaterThan(Date().timeIntervalSince(left), 0.35)
         try function("SDL_DestroyWindow", (@convention(c) (OpaquePointer) -> Void).self)(window)
         try function("SDL_Quit", (@convention(c) () -> Void).self)()
     }

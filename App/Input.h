@@ -11,3 +11,5 @@ void input_move(float x, float y, bool relative);
 void input_button(int button, bool down);
 void input_wheel(float y);
 void input_keyboard(bool show);
+/// The game stands still while the player is out of the app.
+void input_away(bool away);

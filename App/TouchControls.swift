@@ -120,15 +120,19 @@ private final class ButtonView: UILabel {
 /// Turns fingers into the game's mouse and keys, like the launcher for Android.
 /// In a world: the left side walks, the right side looks around, a short tap there uses or places, holding breaks.
 /// In menus: a tap clicks, a swipe scrolls, holding for a moment and then moving drags, a second finger is the right button.
-/// shortcut: the buttons cannot be moved or restyled and there is no touchpad for menus yet; both are in the launcher for Android.
+/// In menus with the cursor on: a swipe moves the arrow and a tap anywhere clicks where the arrow is, holding drags,
+/// two fingers scroll, and a tap with a second finger is the right button.
+/// shortcut: the buttons cannot be moved or restyled yet; in the launcher for Android they can.
 final class TouchControls: UIView {
-    private enum Role { case walk, look, button, menu, none }
+    private enum Role { case walk, look, button, menu, second, none }
 
     private final class Finger {
         var role = Role.none
         var at: CGPoint
         var from: CGPoint
         var moved = false, holding = false, scrolling = false
+        /// With the cursor: another finger is down next to this one.
+        var two = false
         var button: GameButton?
         var hold: Timer?
         init(_ point: CGPoint) { at = point; from = point }
@@ -145,13 +149,15 @@ final class TouchControls: UIView {
     private var chatMayOpen = Date.distantPast
     private var walking = [false, false, false, false]
     private var held = Set<GameButton>(), toggled = Set<GameButton>(), mouse = Set<Int>()
-    private var hotbar = CGRect.zero
+    private var hotbar = CGRect.zero, laidOut = CGSize.zero
     private var scrolled: CGFloat = 0
+    private var touchpad = UserDefaults.standard.bool(forKey: "touchpad")
+    private var arrow = CGPoint.zero, lastMove = 0.0
     private let haptic = UIImpactFeedbackGenerator(style: .light)
 
     private let buttons = GameButton.shown.map { ($0, ButtonView($0.label, size: $0.size)) }
-    private let menuKeys = ["Esc", ButtonView.keyboard, t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑"].map { ButtonView($0, size: 38) }
-    private let panel = UIView()
+    private let menuKeys = ["Esc", ButtonView.keyboard, t("Prawy\nklik", "Right\nclick"), "Shift", "Tab", "↑", t("Kursor", "Cursor")].map { ButtonView($0, size: 38) }
+    private let panel = UIView(), arrowView = UIView()
     private let cells = GameButton.rest.map { ($0, ButtonView($0.label, size: 44)) }
     private let stick = ButtonView("", size: 110), knob = ButtonView("", size: 44)
 
@@ -167,7 +173,17 @@ final class TouchControls: UIView {
             view.layer.cornerRadius = 10
             panel.addSubview(view)
         }
-        for view in buttons.map(\.1) + menuKeys + [stick, knob, panel] { addSubview(view) }
+        let shape = CAShapeLayer(), path = UIBezierPath()
+        // the tip is at 0, 0: exactly where the click lands
+        path.move(to: .zero)
+        for (x, y) in [(0, 17), (4, 13.2), (6.6, 19), (9.2, 17.9), (6.7, 12.2), (12, 12)] { path.addLine(to: CGPoint(x: x, y: y)) }
+        path.close()
+        shape.path = path.cgPath
+        shape.fillColor = UIColor.white.cgColor
+        shape.strokeColor = UIColor.black.cgColor
+        shape.setAffineTransform(CGAffineTransform(scaleX: 1.2, y: 1.2))
+        arrowView.layer.addSublayer(shape)
+        for view in buttons.map(\.1) + menuKeys + [stick, knob, panel, arrowView] { addSubview(view) }
         show()
     }
 
@@ -181,7 +197,12 @@ final class TouchControls: UIView {
             let line = (try? String(contentsOf: install.options, encoding: .utf8))?.split(whereSeparator: \.isNewline).first { $0.hasPrefix("guiScale:") }
             return line.flatMap { Int($0.dropFirst(9)) } ?? 0
         }
-        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { controls.letGo() } }
+        NotificationCenter.default.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in MainActor.assumeIsolated { controls.leave() } }
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in input_away(true) }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            print("back in the app")
+            input_away(false)
+        }
         every(0.05) {
             let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
             guard let window = windows.first(where: { $0.rootViewController.map { NSStringFromClass(type(of: $0)) } == "SDL_uikitviewcontroller" }) else { return }
@@ -189,6 +210,14 @@ final class TouchControls: UIView {
             if controls.frame != window.bounds { controls.frame = window.bounds }
             controls.watch()
         }
+    }
+
+    /// The game opens its pause menu, which also saves the world, and has a moment to draw it before it must stand still.
+    private func leave() {
+        print("the player leaves the app")
+        letGo()
+        if world { tap(Key.escape) }
+        after(0.25) { if UIApplication.shared.applicationState != .active { input_away(true) } }
     }
 
     /// Timers run also while a finger is down, and inside the game's own loop.
@@ -208,7 +237,10 @@ final class TouchControls: UIView {
         if now != world {
             letGo()
             world = now
-            if now { measureHotbar() } else { chatMayOpen = Date(timeIntervalSinceNow: 1.5) }
+            if now { measureHotbar() } else {
+                chatMayOpen = Date(timeIntervalSinceNow: 1.5)
+                centreArrow()
+            }
             show()
         }
         guard !now, let field = game.field else {
@@ -240,13 +272,23 @@ final class TouchControls: UIView {
 
     // ---- where everything is
 
+    /// Where the game itself puts the mouse when a menu opens.
+    private func centreArrow() { arrow = CGPoint(x: bounds.midX, y: bounds.midY) }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        if laidOut != bounds.size {
+            laidOut = bounds.size
+            centreArrow()
+            arrowView.center = arrow
+        }
         // the sides, where the camera is, stay free
         let area = bounds.inset(by: UIEdgeInsets(top: 0, left: safeAreaInsets.left, bottom: 0, right: safeAreaInsets.right))
         for (b, view) in buttons { view.center = CGPoint(x: area.minX + b.x * area.width, y: b.y * bounds.height) }
         // three above and three below the camera, so the game's menus keep the rest of the screen
         for (i, view) in menuKeys.enumerated() { view.center = CGPoint(x: 26, y: bounds.midY + CGFloat(i < 3 ? i * 40 - 166 : i * 40 - 34)) }
+        // the edge has room for six: the cursor's is across from "Right click"
+        menuKeys[6].center = CGPoint(x: bounds.width - 26, y: menuKeys[2].center.y)
         panel.frame = bounds
         let columns = 5, width = min(150, (area.width - 20) / CGFloat(columns)), rows = (cells.count + columns - 1) / columns
         for (i, cell) in cells.enumerated() {
@@ -277,9 +319,11 @@ final class TouchControls: UIView {
         }
         for (i, view) in menuKeys.enumerated() {
             view.isHidden = world
-            view.on = i == 2 && rightClick || i == 3 && shiftClick
+            view.on = i == 2 && rightClick || i == 3 && shiftClick || i == 6 && touchpad
         }
         panel.isHidden = !world || !more
+        arrowView.isHidden = world || !touchpad
+        arrowView.center = arrow
         for (b, view) in cells { view.on = toggled.contains(b) }
         let walk = fingers.values.first { $0.role == .walk }
         stick.isHidden = walk == nil
@@ -335,8 +379,8 @@ final class TouchControls: UIView {
         case .look: turn(dx, dy)
         // the finger on "attack" or "use" can aim at the same time
         case .button: if f.button!.code < 0, f.moved { turn(dx, dy) }
-        case .menu: menuMove(f, dy)
-        case .none: break
+        case .menu: if touchpad { padMove(f, dx, dy) } else { menuMove(f, dy) }
+        case .second, .none: break
         }
     }
 
@@ -352,7 +396,8 @@ final class TouchControls: UIView {
                 // long enough for the game to see it as a press
                 after(Self.press) { [weak self] in self?.press(mouse: 3, false) }
             }
-        case .menu: menuUp(f, click)
+        case .menu: if touchpad { padUp(f, click) } else { menuUp(f, click) }
+        case .second: if let first = fingers.values.first(where: { $0.two }) { padSecondUp(first, click) }
         case .none: break
         }
         show()
@@ -366,6 +411,10 @@ final class TouchControls: UIView {
         } else if f.role == .menu, !f.scrolling {
             f.holding = true
             haptic.impactOccurred()
+            if touchpad {
+                game.at(inGame(arrow))
+                return press(mouse: menuButton, true)
+            }
             game.at(inGame(f.from))
             press(mouse: menuButton, true)
             game.at(inGame(f.at))
@@ -443,11 +492,22 @@ final class TouchControls: UIView {
                 game.key(Key.shift, shiftClick)
             // finishes a command, and brings back what was written before
             case 4: tap(Key.tab)
-            default: tap(Key.up)
+            case 5: tap(Key.up)
+            default:
+                // a finger that is already down goes on as it started, not half in the other way
+                for other in fingers.values where other !== f {
+                    other.hold?.invalidate()
+                    other.role = .none
+                }
+                for number in mouse { press(mouse: number, false) }
+                touchpad.toggle()
+                UserDefaults.standard.set(touchpad, forKey: "touchpad")
+                if touchpad { game.at(inGame(arrow)) }
             }
             return
         }
         if let first = fingers.values.first(where: { $0 !== f && $0.role == .menu }) {
+            if touchpad { return padSecondDown(first, f) }
             // a second finger is the right mouse button, where it touches
             if first.holding { press(mouse: menuButton, false) }
             first.hold?.invalidate()
@@ -457,7 +517,7 @@ final class TouchControls: UIView {
             return
         }
         f.role = .menu
-        game.at(inGame(f.at))
+        if !touchpad { game.at(inGame(f.at)) }
         f.hold = after(Self.hold) { [weak self, weak f] in if let f { self?.startHold(f) } }
     }
 
@@ -470,6 +530,10 @@ final class TouchControls: UIView {
             f.hold?.invalidate()
         }
         // the wheel stays over the list the finger started on
+        wheel(dy)
+    }
+
+    private func wheel(_ dy: CGFloat) {
         scrolled += dy / 22
         let steps = Int(scrolled)
         if steps != 0 {
@@ -487,6 +551,52 @@ final class TouchControls: UIView {
             click(menuButton)
             keyboardAfterTap(inGame(f.at).y)
         }
+    }
+
+    // ---- in menus with the cursor
+
+    private func padMove(_ f: Finger, _ dx: CGFloat, _ dy: CGFloat) {
+        let now = CACurrentMediaTime(), milliseconds = min(50, max(4, (now - lastMove) * 1000))
+        lastMove = now
+        // a finger never lies quite still: until it really moves, the arrow must not slip off a small button
+        guard f.moved || f.holding else { return }
+        f.hold?.invalidate()
+        if f.two { return wheel(dy) }
+        // a slow finger aims, a quick one crosses the screen
+        let gain = min(2.4, 0.6 + hypot(dx, dy) / milliseconds * 1.2)
+        arrow = CGPoint(x: min(bounds.width - 1, max(0, arrow.x + dx * gain)), y: min(bounds.height - 1, max(0, arrow.y + dy * gain)))
+        game.at(inGame(arrow))
+        show()
+    }
+
+    private func padUp(_ f: Finger, _ isClick: Bool) {
+        if f.holding { press(mouse: menuButton, false) } else if isClick, !f.moved {
+            clickAtArrow(f.two ? 3 : menuButton)
+            keyboardAfterTap(inGame(arrow).y)
+        }
+    }
+
+    private func padSecondDown(_ first: Finger, _ second: Finger) {
+        // while something is dragged, a second finger changes nothing
+        guard !first.holding, !first.two else { return }
+        first.hold?.invalidate()
+        second.role = .second
+        first.two = true
+        first.moved = false
+        first.from = first.at
+        scrolled = 0
+    }
+
+    private func padSecondUp(_ first: Finger, _ isClick: Bool) {
+        if isClick, !first.moved { clickAtArrow(3) }
+        // the finger that stays moves the arrow again, and does not click when it goes
+        first.two = false
+        first.moved = true
+    }
+
+    private func clickAtArrow(_ number: Int) {
+        game.at(inGame(arrow))
+        click(number)
     }
 
     // ---- what the game gets
