@@ -257,6 +257,20 @@ index e1d18ae..a5e00c3 100644
  };
  
  struct kopper_displaytarget
+diff --git a/src/gallium/drivers/zink/zink_program_state.hpp b/src/gallium/drivers/zink/zink_program_state.hpp
+index 17770d0..cba270e 100644
+--- a/src/gallium/drivers/zink/zink_program_state.hpp
++++ b/src/gallium/drivers/zink/zink_program_state.hpp
+@@ -88,7 +88,8 @@ check_vertex_strides(struct zink_context *ctx)
+    for (unsigned i = 0; i < ves->hw_state.num_bindings; i++) {
+       const struct pipe_vertex_buffer *vb = ctx->vertex_buffers + ves->hw_state.binding_map[i];
+       unsigned stride = vb->buffer.resource ? ves->hw_state.b.strides[i] : 0;
+-      if (stride && stride < ves->min_stride[i])
++      /* 0 too, one value for the whole draw (glColor): Metal hangs on it, and MoltenVK only helps when it knows the stride beforehand */
++      if (stride < ves->min_stride[i])
+          return false;
+    }
+    return true;
 diff --git a/src/gallium/drivers/zink/zink_resource.c b/src/gallium/drivers/zink/zink_resource.c
 index 01ead5c..d17d6cc 100644
 --- a/src/gallium/drivers/zink/zink_resource.c

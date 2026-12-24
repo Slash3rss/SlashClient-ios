@@ -142,6 +142,7 @@ int main(int argc, char** argv) {
     window.bounds = CGRectMake(0, 0, 640, 360);
     other.bounds = CGRectMake(0, 0, 320, 200);
 
+    if (pictures == 0) { old(window); printf(bad ? "%d FAILED\n" : "ALL GOOD\n", bad); return bad != 0; }
     CHECK(!slashgl_create(window, 9, 9, 1, NULL), "OpenGL 9.9 is refused: %s", slashgl_error());
     void* c = slashgl_create(window, 3, 2, 1, NULL);
     if (!c) return printf("FAIL no context: %s\n", slashgl_error()), 1;
