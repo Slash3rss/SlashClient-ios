@@ -130,7 +130,7 @@ final class NewsTests: XCTestCase {
         let one = try XCTUnwrap(plan.files.first { (1_000_000...3_000_000).contains($0.size ?? 0) }), size = Double(one.size ?? 0)
         let began = Date.now, file = try await Install.fetch(one.url, one.sha1)
         try FileManager.default.removeItem(at: file)
-        XCTAssertGreaterThan(-began.timeIntervalSinceNow, size / 524_288 - 1.5)
+        XCTAssertGreaterThan(-began.timeIntervalSinceNow, size / 524_288 - 0.5)
         let task = Task { try await Install.fetch(one.url, one.sha1) }
         try await Task.sleep(for: .milliseconds(500))
         task.cancel()
@@ -168,8 +168,9 @@ final class NewsTests: XCTestCase {
     /// The screens the pictures of the pages do not reach, drawn in a window as on a phone and kept with the other pictures.
     func testNewScreensAreDrawn() async throws {
         let app = Launcher.shared, scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        func shot(_ name: String, _ view: some View, wait: Double) async throws {
+        func shot(_ name: String, _ view: some View, wait: Double, upright: Bool = false) async throws {
             let window = UIWindow(windowScene: scene)
+            if upright { window.frame = CGRect(x: 0, y: 0, width: 402, height: 874) }
             window.rootViewController = UIHostingController(rootView: view.environment(app))
             window.makeKeyAndVisible()
             defer { window.isHidden = true }
@@ -179,10 +180,15 @@ final class NewsTests: XCTestCase {
         }
         let notch = try await Skins.current("069a79f4-44e9-4726-a5be-fca90e38aaf5"), p = app.profile
         try await shot("edytor", SkinEditor(from: notch, name: "Notch") { _, _ in }, wait: 2)
+        try await shot("edytor-pion", SkinEditor(from: notch, name: "Notch") { _, _ in }, wait: 2, upright: true)
         let found: [Found] = try await Core.shared.call("search", "faithful 32x", Kind.packs.rawValue, "26.3", "0")
         let pack = try XCTUnwrap(found.first)
         XCTAssertFalse(pack.author.isEmpty)
         try await shot("opis", Details(found: pack, kind: .packs, profile: p, added: false, add: {}, versions: {}), wait: 8)
+        // the game is here from the tests before
+        let textures = try await Textures.preview(pack.project, "26.3")
+        XCTAssertEqual(textures.all.count, 24)
+        XCTAssertEqual(textures.all.first?.name, "block/grass_block_side")
         try await shot("pomijane", LeaveOut(profile: p) {}, wait: 2)
         try await shot("platnosci", Payments(), wait: 2)
     }

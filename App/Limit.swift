@@ -51,6 +51,9 @@ final class SlowDownloads: NSObject, URLSessionDataDelegate, @unchecked Sendable
                     task.resume()
                 }
             } onCancel: { task.cancel() }
+            // a small file comes in one piece, and thousands of those would go past the limit if they did not wait too
+            let wait = lock.withLock { meter.wait(0, at: ProcessInfo.processInfo.systemUptime, rate: Limit.rate) }
+            try await Task.sleep(for: .seconds(wait))
             return (file, answer)
         } catch {
             try? FileManager.default.removeItem(at: file)
