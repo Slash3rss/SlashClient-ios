@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct SlashClientApp: App {
+    init() { Notices.shared.listen() }
+
     var body: some Scene {
         WindowGroup { Main().modifier(TextSize()).environment(Launcher.shared).modifier(Dressed()) }
     }

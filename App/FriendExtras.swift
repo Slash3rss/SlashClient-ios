@@ -118,7 +118,9 @@ struct Suggestions: View {
 // ---- the account: who sees what
 
 struct Privacy: View {
+    @AppStorage(Notices.Kind.friends.rawValue) private var tell = true
     var body: some View {
+        Card { Switch(title: t("Powiadamiaj, gdy znajomi zaczynają grać", "Tell me when friends start playing"), on: $tell) }
         ShareWith(path: "/v1/me/position-sharing", title: t("Pozycja na minimapie", "Position on the minimap"), note: t("Kto ze znajomych na tym samym serwerze widzi Cię na swojej minimapie.", "Which friends on the same server see you on their minimap."))
         ShareWith(path: "/v1/me/popular-sharing", title: t("Czego używam", "What I use"), note: t("Komu pokazać, jakich modów używasz i na jakich serwerach grasz (lista „Popularne wśród znajomych”).", "Who sees which mods you use and which servers you play on (the list “Popular among friends”)."))
         ProfilePrivacy()

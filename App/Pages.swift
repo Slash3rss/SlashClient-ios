@@ -102,6 +102,7 @@ struct SettingsPage: View {
     @AppStorage("heat") private var heat = true
     @AppStorage("resolution") private var resolution = 1.0
     @AppStorage(Limit.key) private var downloads = 0.0
+    @AppStorage(Notices.Kind.chat.rawValue) private var notes = true
     @State private var fps = 60
 
     var body: some View {
@@ -150,6 +151,10 @@ struct SettingsPage: View {
                 Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("pl", "Polski"), ("en", "English")], chosen: app.language) { app.language = $0 }
             }
             TextSizeChoice()
+            Card {
+                Switch(title: t("Powiadomienia o wiadomościach i zaproszeniach", "Notifications about messages and invitations"), on: $notes)
+                Note(t("Przychodzą, gdy launcher albo gra jest włączona: iPhone usypia aplikację w tle.", "They come while the launcher or the game is open: the iPhone puts an app in the background to sleep."))
+            }
             if Social.shared.bugs == "site" { Item(sign: Sign.bug, title: t("Zgłoś błąd", "Report a bug"), note: t("Opisz, co nie działa, i zobacz odpowiedzi", "Say what does not work and see the answers")) { app.screen = .bugs } } else { BugReport() }
             Card {
                 Heading(sign: Sign.download, title: t("Limit prędkości pobierania", "Download speed limit"))

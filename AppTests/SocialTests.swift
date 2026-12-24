@@ -85,6 +85,25 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(Bridge.parse(Data("POST /x HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc".utf8))?.body, Data("abc".utf8))
     }
 
+    @MainActor func testNews() {
+        let off: Json = ["status": "offline"], on: Json = ["status": "online"], plays: Json = ["status": "online", "activity": ["kind": "server", "server": "skyup.pl"] as Json]
+        var w = PlayingWatch()
+        // who is there when the list loads is no news, and neither is a short break in the connection
+        w.know("a", on, 1000)
+        XCTAssertNil(w.update("a", off, 1010))
+        XCTAssertNil(w.update("a", on, 1100))
+        XCTAssertNil(w.update("a", off, 1110))
+        XCTAssertEqual(w.update("a", on, 1300), .online)
+        XCTAssertEqual(w.update("a", plays, 1310), .playing)
+        // not again and again
+        XCTAssertNil(w.update("a", on, 1320))
+        XCTAssertNil(w.update("a", plays, 1600))
+        XCTAssertNil(w.update("b", plays, 1000))
+        XCTAssertNil(Notices.reward(["type": "achievement", "quiet": true, "achievement": ["name": "x"] as Json]))
+        XCTAssertNil(Notices.reward(["type": "wallet", "sparks": 5]))
+        XCTAssertEqual(Notices.reward(["type": "challenges-bonus", "period": "daily", "sparks": 5])?.text, "+" + sparks(5))
+    }
+
     func testLinksInMessages() {
         let server = "http://localhost:8811"
         XCTAssertEqual(communityCode("Wpadaj http://localhost:8811/c/AbCdEf12!", server), "abcdef12")
@@ -249,6 +268,7 @@ final class SocialTests: XCTestCase {
         try await ala.openChat(o, false)
         try await ala.send(o, false, "Zażółć gęślą jaźń 🎮")
         try await until("the unread one") { ola.friends[0].unread == 1 && ola.unread == 1 }
+        try await until("the notification") { Notices.shared.last == .init(tag: a, title: "Ala", text: "Zażółć gęślą jaźń 🎮", place: "chat", to: [a]) }
         try await ola.openChat(a, false)
         XCTAssertEqual(ola.chat?.messages.last?.text, "Zażółć gęślą jaźń 🎮")
         XCTAssertEqual(ola.chat?.messages.last?.sealed, true)

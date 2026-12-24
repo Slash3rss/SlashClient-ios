@@ -77,7 +77,7 @@ struct StoragePage: View {
         Page(title: t("Miejsce w telefonie", "Space on the phone"), back: { app.screen = .settings }) {
             if let s {
                 Card {
-                    Line(what: t("Gra z Fabricem i Quiltem", "The game with Fabric and Quilt"), value: text(s.game))
+                    Line(what: t("Gra i loadery", "The game and loaders"), value: text(s.game))
                     Line(what: t("Światy", "Worlds"), value: text(s.worlds))
                     Line(what: t("Kopie światów", "Copies of worlds"), value: text(s.copies))
                     Line(what: t("Mody i paczki", "Mods and packs"), value: text(s.mods))

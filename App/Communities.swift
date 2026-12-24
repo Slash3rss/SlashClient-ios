@@ -243,6 +243,10 @@ struct Room {
                 if let c = channels.firstIndex(where: { $0.text("id") == post.channel }) { channels[c][what] = channels[c].int(what) + 1 }
             }
             list[i].j["channels"] = channels
+            let c = list[i]
+            if c.notify == "all" || c.notify == "mentions" && toMe {
+                Notices.shared.say(.init(tag: post.channel, title: "\(c.name) · \(post.name)", text: (post.poll != nil ? t("Ankieta: ", "Poll: ") : "") + post.short, place: "community", to: [post.community, post.channel]))
+            }
         case "community-message-edit", "community-message-delete": if let post { change(post.channel, post.id) { $0 = post.after($0) } }
         case "community-reaction":
             let mine: Bool? = e.text("user") == social.me?.id ? e.yes("on") : nil
@@ -259,7 +263,15 @@ struct Room {
             change(post.channel, post.id) { $0.j["pinned"] = on }
             if had != on { change(post.channel) { $0.pins = max(0, $0.pins + (on ? 1 : -1)) } }
         case "community-channel-delete": change(channel) { $0.posts = []; $0.more = false }
-        case "communities", "community": try await load()
+        case "communities", "community":
+            func say(_ title: String, _ text: String) { Notices.shared.say(.init(title: title, text: text, place: "community")) }
+            if let i = e.object("invite") {
+                let by = i.object("by")?.text("name") ?? ""
+                say(i.text("name"), t("\(by) zaprasza Cię do społeczności", "\(by) invites you to the community"))
+            }
+            if let a = e.object("accepted") { say(a.text("name"), t("Przyjęto Cię do społeczności", "You were let into the community")) }
+            if let r = e.object("request") { say(r.text("community"), t("\(r.text("name")) prosi o dołączenie", "\(r.text("name")) asks to join")) }
+            try await load()
         default: break
         }
     }

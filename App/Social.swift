@@ -508,16 +508,27 @@ final class Social {
             me = Me(e.object("me") ?? [:])
             tellState()
             lan.say()
+            Notices.shared.ask()
             // each on its own, so one that fails does not take the rest with it
             let jobs: [() async throws -> Void] = [loadFriends, loadGroups, loadFeatures, publishKey, keys.refresh, communities.load, { if let c = self.chat { try await self.load(c.id, c.group) } }]
             for job in jobs { do { try await job() } catch { print("SlashClient social: \(error)") } }
-        case "presence": friend(e.text("id")) { $0.presence = e.object("presence") ?? [:] }
-        case "stream": friend(e.text("id")) { $0.stream = e.object("stream") }
+        case "presence":
+            let id = e.text("id"), p = e.object("presence") ?? [:]
+            friend(id) { $0.presence = p }
+            Notices.shared.presence(id, p, friends.first { $0.id == id })
+        case "stream":
+            friend(e.text("id")) { $0.stream = e.object("stream") }
+            if e.yes("notify"), let f = friends.first(where: { $0.id == e.text("id") }), !f.muted, let s = f.stream {
+                Notices.shared.say(.init(tag: "live" + f.id, title: f.name, text: t("nadaje na żywo: ", "is live: ") + (s.text("title").isEmpty ? s.text("category") : s.text("title")), place: "chat", to: [f.id]))
+            }
         case "message", "message-edit", "message-delete": if let message { await onMessage(message, false, e) }
         case "group-message", "group-message-edit", "group-message-delete": if let message { await onMessage(message, true, e) }
         case "read":
             let by = e.text("by")
-            if by == me?.id { friend(e.text("with")) { $0.unread = 0 } } else {
+            if by == me?.id {
+                friend(e.text("with")) { $0.unread = 0 }
+                Notices.shared.read(e.text("with"))
+            } else {
                 change(by) { c in for i in c.messages.indices where c.messages[i].from != by && !c.messages[i].read { c.messages[i].raw["readAt"] = e["at"] } }
             }
         case "typing":
@@ -529,7 +540,11 @@ final class Social {
                 try? await Task.sleep(for: .seconds(5))
                 if typed[from] == n { typing.remove(from) }
             }
-        case "friends": try await loadFriends()
+        case "friends":
+            for (what, text) in [("request", t("zaprasza Cię do znajomych", "invites you to be friends")), ("accepted", t("przyjmuje Twoje zaproszenie", "accepted your invite"))] {
+                if let who = e.object(what).map(Person.init) { Notices.shared.say(.init(tag: what + who.id, title: who.name, text: text)) }
+            }
+            try await loadFriends()
         case "keys":
             users[e.text("user")] = nil
             groupKeys = [:]
@@ -541,7 +556,14 @@ final class Social {
             try await loadGroups()
         case "features": try await loadFeatures()
         case let type where type.hasPrefix("communit"): try await communities.onEvent(type, e)
-        case "clan": clanNews += 1
+        case "achievement", "challenge", "challenges-bonus", "achievements-summary", "referral": if let n = Notices.reward(e) { Notices.shared.say(n) }
+        case "bug-reply": Notices.shared.say(.init(tag: "bug\(e.int("id"))", title: t("Zgłoszenie #\(e.int("id"))", "Report #\(e.int("id"))"), text: t("Masz nową odpowiedź: ", "You have a new answer: ") + e.text("title"), place: "bug", to: ["\(e.int("id"))"]))
+        case "clan":
+            if let i = e.object("invite") {
+                let by = i.object("by")?.text("name") ?? ""
+                Notices.shared.say(.init(tag: "clan", title: i.text("name").isEmpty ? t("Klan", "Clan") : i.text("name"), text: t("\(by) zaprasza Cię do klanu", "\(by) invites you to the clan").trimmingCharacters(in: .whitespaces)))
+            }
+            clanNews += 1
         case "party": partyNews += 1
         default: break
         }
@@ -564,7 +586,15 @@ final class Social {
             friend(id) { $0.unread += more; $0.lastAt = raw.int("at") }
             typing.remove(from)
         }
-        if seen, from != me { try? await markRead(id, group) }
+        guard from != me, m.event == nil else { return }
+        if seen {
+            try? await markRead(id, group)
+        } else if group {
+            guard let g = groups.first(where: { $0.id == id }), let who = g.members.first(where: { $0.id == from }) else { return }
+            Notices.shared.say(.init(tag: id, title: g.name, text: who.name + ": " + Notices.short(m), place: "group", to: [id]))
+        } else if let f = friends.first(where: { $0.id == id }), !f.muted {
+            Notices.shared.say(.init(tag: id, title: f.name, text: Notices.short(m), place: "chat", to: [id]))
+        }
     }
 
     private func friend(_ id: String, _ how: (inout Friend) -> Void) { if let i = friends.firstIndex(where: { $0.id == id }) { how(&friends[i]) } }
@@ -575,6 +605,7 @@ final class Social {
     private func take(_ res: Json) {
         guard res.has("friends") else { return }
         friends = res.list("friends").map(Friend.init)
+        Notices.shared.know(friends)
         incoming = res.list("incoming").map(Person.init)
         outgoing = res.list("outgoing").map(Person.init)
         blocked = res.has("blocked") ? res.list("blocked").map(Person.init) : nil
