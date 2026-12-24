@@ -89,6 +89,7 @@ test('move: which mods get a file for another version', async () => {
 });
 
 test('modcheck: versions with something after a dash', async () => {
+  const run = load(() => ({}));
   const works = async (have, range) => !(await run('modcheck', JSON.stringify([
     { file: 'a.jar', own: JSON.stringify({ id: 'a', version: '1', depends: { b: range } }), inside: [] },
     { file: 'b.jar', own: JSON.stringify({ id: 'b', version: have }), inside: [] }]), '26.3')).length;
