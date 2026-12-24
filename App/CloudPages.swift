@@ -25,7 +25,7 @@ struct CloudLink: Codable, Equatable {
 }
 
 /// Profiles on the SlashClient account. Everything goes out only when tapped.
-struct Kept: View {
+struct CloudCard: View {
     @Environment(Launcher.self) private var app
     let all: Json, changed: () -> Void
     @State private var busy = false

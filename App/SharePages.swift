@@ -76,7 +76,7 @@ struct SharePage: View {
             if codes { typing }
             if !Social.shared.signedIn { SignInCard() } else if codes {
                 Asked(path: "/v1/profile-shares", key: round) { Codes(all: $0) { round += 1 } }
-            } else { Asked(path: "/v1/cloud-profiles", key: round) { Kept(all: $0) { round += 1 } } }
+            } else { Asked(path: "/v1/cloud-profiles", key: round) { CloudCard(all: $0) { round += 1 } } }
         }
     }
 
