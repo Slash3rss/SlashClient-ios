@@ -98,7 +98,7 @@ struct Wizard: View {
             Card {
                 Heading(sign: Sign.palette, title: t("Wygląd", "Look"))
                 Note(t("Wielkość napisów w launcherze", "Size of the launcher's text"))
-                TextSize()
+                TextSizeChoice()
                 Switch(title: t("Ogranicz animacje (dla słabszych telefonów)", "Fewer animations (for slower phones)"), on: $app.calm)
             }
         default:
