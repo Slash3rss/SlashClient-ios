@@ -71,6 +71,9 @@ test('weak: a mode for slower phones, and the player\'s own settings back after 
   const lighter = await run('weak', changed, light.state, 'lighter');
   assert.match(lighter.text, /^renderDistance:6$/m);
   assert.equal((await run('weak', lighter.text, lighter.state, '')).text, mine);
+  const lent = await run('weak', mine, '', 'benchmark');
+  assert.match(lent.text, /^maxFps:260$/m);
+  assert.equal((await run('weak', lent.text, lent.state, '')).text, mine);
 });
 
 test('move: which mods get a file for another version', async () => {

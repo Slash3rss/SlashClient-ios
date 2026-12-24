@@ -128,6 +128,31 @@ final class AppTests: XCTestCase {
         XCTAssertEqual([Weak.memory(p, 4096), Weak.memory(Profile(dir: dir, version: "26.3", name: "", weak: "lighter"), 4096)], [4096, 2048])
     }
 
+    func testOfflineAccount() throws {
+        // what Java's UUID.nameUUIDFromBytes gives, so worlds and servers know the player from a PC
+        XCTAssertEqual(try Account.offline("Notch").uuid, "b50ad385-829d-3141-a216-7e7d7539ba7f")
+        XCTAssertThrowsError(try Account.offline("Zażółć"))
+        XCTAssertThrowsError(try Account.offline("ab"))
+    }
+
+    func testBenchmarkResults() throws {
+        let kept = Profiles.root
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { Profiles.root = kept }
+        let p = try Profiles.create("Test", "26.3"), folder = p.dir.appending(path: "config")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func one(_ at: Int, _ fps: Double) -> Json {
+            ["at": at, "version": "26.3", "world": "Moj sekret", "scene": "v1", "frames": 6000, "stutters": 3, "cpu": 0.42, "gpu": 95.4, "fps": ["avg": fps, "low1": 48.2, "low01": 40.0] as Json,
+             "scenes": [["id": "forest", "avg": 60.4, "low1": 50.0] as Json], "settings": ["width": 2622, "height": 1206, "renderDistance": 8, "mods": 5] as Json, "hardware": ["gpu": "Apple A19 GPU", "java": "25.0.5.1-internal (x)"] as Json]
+        }
+        try JSONSerialization.data(withJSONObject: [one(1000, 40), one(2000, 60)]).write(to: folder.appending(path: "slashclient-benchmarks.json"))
+        let all = Benchmark.all(), new = try XCTUnwrap(all.first)
+        XCTAssertEqual([all.count, new.average, new.low, new.cpu, new.gpu], [2, 60, 48, 42, 95])
+        XCTAssertEqual(new.change(all), " (+50%)")
+        XCTAssertEqual(new.payload.object("device")?.text("java"), "25.0.5.1 (x)")
+        XCTAssertFalse(String(decoding: new.payload.data, as: UTF8.self).contains("sekret"))
+    }
+
     func testProfiles() throws {
         let kept = Profiles.root, chosen = UserDefaults.standard.string(forKey: "profile")
         Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)

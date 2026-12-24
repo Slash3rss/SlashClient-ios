@@ -25,13 +25,14 @@ struct Wizard: View {
                     Card {
                         HStack(spacing: 12) {
                             Head(account: account, size: 40)
-                            Text(account.name).font(.outfit(16, bold: true))
+                            Text(account.label).font(.outfit(16, bold: true))
                             Spacer(minLength: 0)
                             Icon(sign: Sign.done, color: .good)
                         }
                     }
                 }
                 SignIn()
+                OfflineAccount()
             case 2:
                 Note(t("iPhone pozwala na szybką Javę tylko z pomocą pliku parowania i aplikacji VPN. Bez tego gra się nie włączy.", "An iPhone allows fast Java only with a pairing file and a VPN app. Without them the game does not start."))
                 PairingCard()

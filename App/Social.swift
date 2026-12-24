@@ -292,6 +292,15 @@ final class Social {
         return to
     }
 
+    /// Puts a result on the website and gives its address; without an account too.
+    func shareBenchmark(_ result: Json) async throws -> URL {
+        do {
+            let path = try await call("POST", "/v1/benchmarks", result, auth: false).text("url")
+            if path.hasPrefix("/"), let url = URL(string: server + path) { return url }
+        } catch let e as SocialError where [404, 503].contains(e.status) { throw Problem(t("Strony z wynikami są teraz wyłączone. Wyślij wynik jako tekst.", "Pages with results are switched off now. Send the result as text.")) }
+        throw SocialError("bad_answer")
+    }
+
     /// A log for a bug report; without an account too. Gives its id.
     func sendLog(_ log: String) async throws -> String { Json.of(try await http("POST", "/v1/logs", Data(log.utf8), type: "text/plain; charset=utf-8", auth: signedIn)).text("id") }
 

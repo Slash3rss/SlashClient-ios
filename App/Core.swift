@@ -1,7 +1,23 @@
 import Foundation
+import CryptoKit
 import JavaScriptCore
 
-let polish = Locale.preferredLanguages.first?.hasPrefix("pl") ?? false
+/// The language of the texts. The player's choice is kept where iOS keeps its own for one app, so the whole app follows it.
+enum Language {
+    private static let key = "AppleLanguages"
+    /// "pl", "en", or empty for the phone's.
+    static var chosen: String {
+        get { UserDefaults.standard.string(forKey: "language") ?? "" }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "language")
+            if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: key) } else { UserDefaults.standard.set([newValue], forKey: key) }
+            polish = isPolish
+        }
+    }
+    static var isPolish: Bool { (UserDefaults.standard.stringArray(forKey: key) ?? Locale.preferredLanguages).first?.hasPrefix("pl") ?? false }
+}
+
+nonisolated(unsafe) var polish = Language.isPolish
 
 /// Every text in the app: Polish for phones in Polish, English for the rest.
 func t(_ pl: String, _ en: String) -> String { polish ? pl : en }
@@ -12,7 +28,24 @@ struct Problem: LocalizedError {
     init(_ text: String) { errorDescription = text }
 }
 
-struct Account: Codable, Sendable, Equatable { let name, uuid, token, refresh: String; let expiresAt: Double }
+struct Account: Codable, Sendable, Equatable {
+    let name, uuid, token, refresh: String; let expiresAt: Double
+    /// Only a nick, for own worlds and servers that do not ask Mojang.
+    var offline: Bool { refresh.isEmpty }
+    var label: String { offline ? "\(name) (offline)" : name }
+
+    /// With the same UUID that Minecraft itself and the launcher for a PC give this nick.
+    static func offline(_ name: String) throws -> Account {
+        guard name.range(of: "^[A-Za-z0-9_]{3,16}$", options: .regularExpression) != nil else {
+            throw Problem(t("Nick musi mieć 3–16 znaków: litery bez polskich znaków, cyfry lub podkreślnik.", "A nick has 3–16 characters: letters a–z, digits or an underscore."))
+        }
+        var b = Array(Insecure.MD5.hash(data: Data("OfflinePlayer:\(name)".utf8)))
+        b[6] = b[6] & 0x0F | 0x30
+        b[8] = b[8] & 0x3F | 0x80
+        let id = b.withUnsafeBytes { NSUUID(uuidBytes: $0.bindMemory(to: UInt8.self).baseAddress!) }.uuidString.lowercased()
+        return Account(name: name, uuid: id, token: "0", refresh: "", expiresAt: 0)
+    }
+}
 /// Everyone signed in on this phone, and who plays.
 struct Accounts: Codable, Equatable {
     var all: [Account] = []
@@ -54,8 +87,11 @@ final class Core {
         let source = Bundle.main.url(forResource: "core", withExtension: "js")!
         js.evaluateScript(try! String(contentsOf: source, encoding: .utf8), withSourceURL: source)
         core = js.objectForKeyedSubscript("core")
-        core.invokeMethod("setPolish", withArguments: [polish])
+        speak()
     }
+
+    /// In the language of the app.
+    func speak() { core.invokeMethod("setPolish", withArguments: [polish]) }
 
     func call<T: Decodable>(_ name: String, _ args: String...) async throws -> T {
         let json: String = try await withCheckedThrowingContinuation { waiting in

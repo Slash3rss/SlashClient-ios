@@ -133,7 +133,7 @@ private struct SkinOf: View {
             note = t("To konto ma domyślny skin.", "This account has the default skin.")
         } catch { note = t("Nie udało się wczytać skina. Sprawdź internet.", "Your skin could not be loaded. Check your connection.") }
         // without them the page still works, so a failure here only leaves the capes out
-        if let account = try? await app.fresh(who), let all = try? await Skins.capes(account) { capes = all }
+        if let account = try? await app.signed(who), let all = try? await Skins.capes(account) { capes = all }
     }
 
     private func wear(_ skin: Skin) {
@@ -150,7 +150,7 @@ private struct SkinOf: View {
         busy = true
         Task {
             do {
-                try await work(app.fresh(who))
+                try await work(app.signed(who))
                 said = done
             } catch { said = error.localizedDescription }
             busy = false

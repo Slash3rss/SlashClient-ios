@@ -128,10 +128,11 @@ enum Weak {
     static func memory(_ p: Profile, _ asked: Int) -> Int { p.weak == "lighter" ? min(asked, 2048) : asked }
 
     /// Before a start: only a mode just picked or switched off changes anything, so what the player sets in the game after that stays.
-    static func apply(_ install: Install) async throws {
-        let file = install.dir.appending(path: ".slashclient/perf-preset.json"), state = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-        guard !install.profile.weak.isEmpty || !state.isEmpty else { return }
-        let text = (try? String(contentsOf: install.options, encoding: .utf8)) ?? "", new: Answer = try await Core.shared.call("weak", text, state, install.profile.weak)
+    /// A benchmark borrows some settings the same way, with a note of its own.
+    static func apply(_ install: Install, _ mode: String? = nil, _ note: String = ".slashclient/perf-preset.json") async throws {
+        let mode = mode ?? install.profile.weak, file = install.dir.appending(path: note), state = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        guard !mode.isEmpty || !state.isEmpty else { return }
+        let text = (try? String(contentsOf: install.options, encoding: .utf8)) ?? "", new: Answer = try await Core.shared.call("weak", text, state, mode)
         guard new.state != state else { return }
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         // first the note of what was there: cut short after the settings, it would take them for the player's own
@@ -159,9 +160,9 @@ struct ProfileOptions: View {
             Card {
                 let own = app.accounts.all.first { $0.uuid == p.account }, chosen = t("Wybrane w launcherze", "The one chosen in the launcher")
                 Heading(sign: Sign.user, title: t("Konto w tym profilu", "Account in this profile"))
-                Pick(label: t("Konto", "Account"), value: own?.name ?? chosen) {} options: {
+                Pick(label: t("Konto", "Account"), value: own?.label ?? chosen) {} options: {
                     Button(chosen) { set { $0.account = "" } }
-                    ForEach(app.accounts.all, id: \.uuid) { a in Button(a.name) { set { $0.account = a.uuid } } }
+                    ForEach(app.accounts.all, id: \.uuid) { a in Button(a.label) { set { $0.account = a.uuid } } }
                 }
             }
             Card {

@@ -165,7 +165,7 @@ final class Bridge {
                 if !self.social.connected { linked = .distantPast } else if let a = self.account, -linked.timeIntervalSinceNow > 240 {
                     linked = .now
                     // an account that is not this player's: again in a while
-                    _ = try? await self.social.call("POST", "/v1/mc/link", ["uuid": a.uuid])
+                    _ = try? await self.social.call("POST", "/v1/mc/link", a.offline ? ["uuid": a.uuid, "name": a.name, "offline": true] : ["uuid": a.uuid])
                 }
             }
         }
@@ -235,6 +235,7 @@ final class Bridge {
     private func session(_ r: Request) async throws -> Answer {
         func plain(_ s: String) -> String { s.replacingOccurrences(of: "-", with: "").lowercased() }
         guard var a = account, r.headers["x-slashclient-account"].map({ plain($0) == plain(a.uuid) }) ?? true else { return Self.no(404, "no_game_account") }
+        if a.offline { return Self.ok(["type": "offline", "name": a.name, "uuid": a.uuid]) }
         // a server that refuses again and again does not make the phone ask Microsoft each time
         if r.url.hasSuffix("force=1"), -forced.timeIntervalSinceNow > 300 {
             forced = .now

@@ -4,7 +4,7 @@ import SwiftUI
 @MainActor @Observable
 final class Launcher {
     static let shared = Launcher()
-    enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard }
+    enum Screen: String { case home, profiles, profile, stats, mods, worlds, gallery, servers, friends, chat, social, skin, accounts, settings, phone, console, licences, storage, cosmetics, rewards, clan, codes, communities, community, news, wizard, benchmark }
 
     var screen = Screen.home
     private(set) var accounts = Keychain.load()
@@ -39,6 +39,8 @@ final class Launcher {
     var asksDownload = false
     private var again: (() async -> Void)?
     private var quick: [String] = []
+    /// More for Java in this game only.
+    private var java: [String] = []
     private var signingIn: Task<Void, Never>?
 
     var seasonal = UserDefaults.standard.object(forKey: "seasonal") == nil || UserDefaults.standard.bool(forKey: "seasonal") { didSet { UserDefaults.standard.set(seasonal, forKey: "seasonal") } }
@@ -67,10 +69,14 @@ final class Launcher {
         ended = await Game.lastEnd()
         await attempt { versions = try await Core.shared.call("versions") }
         if accounts.all.isEmpty, !UserDefaults.standard.bool(forKey: "wizardDone") { screen = .wizard }
+        if UserDefaults.standard.bool(forKey: "benchmarked") {
+            UserDefaults.standard.set(false, forKey: "benchmarked")
+            screen = .benchmark
+        }
         #if targetEnvironment(simulator)
         // the build on GitHub has no fingers and no account: `simctl launch … -play YES -screen mods -nick Notch`
         let trial = UserDefaults.standard
-        if let nick = trial.string(forKey: "nick") { accounts = Accounts([Account(name: nick, uuid: "069a79f444e94726a5befca90e38aaf5", token: "0", refresh: "", expiresAt: 4e12)]) }
+        if let nick = trial.string(forKey: "nick") { accounts = Accounts([Account(name: nick, uuid: "069a79f444e94726a5befca90e38aaf5", token: "0", refresh: "0", expiresAt: 4e12)]) }
         if let friend = trial.string(forKey: "chat") {
             for _ in 0..<50 where Social.shared.friends.isEmpty { try? await Task.sleep(for: .milliseconds(100)) }
             if let f = Social.shared.friends.first(where: { $0.name == friend }) { openChat(f.id, false) }
@@ -134,6 +140,12 @@ final class Launcher {
         do { profile = try Profiles.save(new) } catch { message = error.localizedDescription }
     }
 
+    /// Someone who plays with only a nick.
+    func addOffline(_ nick: String) throws {
+        let a = try Account.offline(nick.trimmingCharacters(in: .whitespaces))
+        try change { $0.put(a); $0.uuid = a.uuid }
+    }
+
     func signOut(_ a: Account) { do { try change { $0.all.removeAll { $0.uuid == a.uuid } } } catch { message = error.localizedDescription } }
 
     private func change(_ how: (inout Accounts) -> Void) throws {
@@ -176,18 +188,34 @@ final class Launcher {
 
     /// The same account with a session that still works.
     func fresh(_ a: Account) async throws -> Account {
+        if a.offline { return a }
         let new: Account = try await Core.shared.call("refresh", String(decoding: JSONEncoder().encode(a), as: UTF8.self))
         // not one the player removed in the meantime
         if new != a, accounts.all.contains(where: { $0.uuid == new.uuid }) { try change { $0.put(new) } }
         return new
     }
 
+    /// The same, for what only a Microsoft account can do.
+    func signed(_ a: Account) async throws -> Account {
+        guard !a.offline else { throw Problem(t("Do tego potrzebne jest konto Microsoft. Wybierz je albo dodaj w „Konta”.", "This needs a Microsoft account. Choose or add one under “Accounts”.")) }
+        return try await fresh(a)
+    }
+
+    /// "pl", "en", or empty for the phone's.
+    var language = Language.chosen {
+        didSet {
+            Language.chosen = language
+            Core.shared.speak()
+        }
+    }
+
     // ---- the game
 
     /// `quick`: the game's own arguments that lead straight to a server or a world.
-    func play(_ quick: [String] = []) {
+    func play(_ quick: [String] = [], java: [String] = []) {
         guard !starting, progress == nil else { return }
         self.quick = quick
+        self.java = java
         if account == nil { signIn() } else if !ready { asksDownload = true } else { Task { await start() } }
     }
 
@@ -223,13 +251,19 @@ final class Launcher {
         progress = nil
     }
 
+    /// The mod's test: its own scene, or a turn in one of the player's worlds. The game closes after it, and then the results wait here.
+    func benchmark(_ world: String?) {
+        screen = .home // it shows the download and the start
+        play(world.map { ["--quickPlaySingleplayer", $0] } ?? [], java: Benchmark.java(scene: world == nil))
+    }
+
     private func start() async {
         starting = true
         again = { await self.start() }
         await attempt {
             var who = player
             if let saved = who { who = try await fresh(saved) }
-            try await Game.play(Install(profile: profile), who, quick)
+            try await Game.play(Install(profile: profile), who, quick, java)
         }
         starting = false
     }

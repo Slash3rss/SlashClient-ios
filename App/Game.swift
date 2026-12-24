@@ -4,10 +4,15 @@ import UIKit
 /// Starts Minecraft inside this app. What it prints is in java.log, next to the player's worlds.
 enum Game {
     /// `account` nil: the game opens as a player who is not signed in, only for trials in the simulator.
-    @MainActor static func play(_ install: Install, _ account: Account?, _ quick: [String] = []) async throws {
+    @MainActor static func play(_ install: Install, _ account: Account?, _ quick: [String] = [], _ java: [String] = []) async throws {
         guard let launch = install.launch else { throw Problem(t("Najpierw pobierz grę.", "Download the game first.")) }
         try install.putHud()
+        // what the last benchmark borrowed goes back first
+        let lent = ".slashclient/lent-options.json"
+        try await Weak.apply(install, "", lent)
         try await Weak.apply(install)
+        if !java.isEmpty { try await Weak.apply(install, "benchmark", lent) }
+        UserDefaults.standard.set(!java.isEmpty, forKey: "benchmarked")
         try prepareOptions(install, await Core.shared.call("options", (try? String(contentsOf: install.options, encoding: .utf8)) ?? ""))
         let screen = UIScreen.main.bounds.size
         try await prepareHud(install, screen)
@@ -18,7 +23,7 @@ enum Game {
         try await Phone.readyForJava()
         #endif
         UIApplication.shared.isIdleTimerDisabled = true
-        let java = options(install, launch) + (await Bridge.start(install, account)), game = arguments(install, launch, account, screen) + quick
+        let java = options(install, launch) + java + (await Bridge.start(install, account)), game = arguments(install, launch, account, screen) + quick
         Launcher.shared.playing = true
         // A timer and not a task: the game stays inside this call until it ends, and iOS would keep everything else that waits
         // for the main thread waiting with it if this were one of those things.

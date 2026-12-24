@@ -145,11 +145,11 @@ struct SignInCard: View {
         Card {
             Heading(sign: Sign.friends, title: t("Znajomi w SlashClient", "Friends in SlashClient"))
             Text(t("Zaloguj się, żeby dodawać znajomych, widzieć, w co grają, i pisać do nich prosto z launchera. To osobne konto SlashClient: nie zmienia kont Minecraft, którymi grasz.", "Sign in to add friends, see what they are playing and message them right from the launcher. This is a separate SlashClient account: it does not change the Minecraft accounts you play with."))
-            if let account = app.account {
+            if let account = app.account, !account.offline {
                 Primary(busy ? t("Logowanie…", "Signing in…") : t("Zaloguj kontem Minecraft", "Sign in with Minecraft")) {
                     busy = true
                     Task {
-                        do { try await Social.shared.signIn(app.fresh(account)) } catch { app.message = error.localizedDescription }
+                        do { try await Social.shared.signIn(app.signed(account)) } catch { app.message = error.localizedDescription }
                         busy = false
                     }
                 }
@@ -654,7 +654,7 @@ struct SocialPage: View {
         Card {
             Heading(sign: Sign.user, title: t("Konta Minecraft", "Minecraft accounts"))
             Note(me.minecraft.isEmpty ? t("Żadne nie jest podpięte.", "None is linked.") : me.minecraft.map(\.name).joined(separator: ", "))
-            if let a = app.account, !me.minecraft.contains(where: { $0.uuid == a.uuid.replacingOccurrences(of: "-", with: "") }) { Small(t("Podepnij \(a.name)", "Link \(a.name)")) { app.talk { try await social.signIn(app.fresh(a)) } } }
+            if let a = app.account, !a.offline, !me.minecraft.contains(where: { $0.uuid == a.uuid.replacingOccurrences(of: "-", with: "") }) { Small(t("Podepnij \(a.name)", "Link \(a.name)")) { app.talk { try await social.signIn(app.fresh(a)) } } }
         }
     }
 }

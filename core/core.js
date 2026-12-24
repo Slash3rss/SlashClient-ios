@@ -184,7 +184,7 @@ var core = (() => {
   };
 
   /**
-   * options.txt with the settings of a mode for slower phones ('light', 'lighter' or '' for none). `state` remembers the mode and
+   * options.txt with the settings of a mode for slower phones ('light', 'lighter' or '' for none) or for a 'benchmark'. `state` remembers the mode and
    * the player's own settings under it, which come back when it goes. The same mode again changes nothing.
    */
   function weak(text, state, mode) {
@@ -194,7 +194,7 @@ var core = (() => {
     const now = new Map(text.split(/\r?\n/).filter(Boolean).map((l) => [l.split(':')[0], l.slice(l.indexOf(':') + 1)]));
     for (const [k, v] of Object.entries(was.before ?? {})) if (v === null) now.delete(k); else now.set(k, v);
     // the game's own set of graphics settings would write over ours at every start
-    const values = mode ? { ...(mode === 'lighter' ? LIGHTER : LIGHT), graphicsPreset: '"custom"' } : {};
+    const values = { '': {}, light: { ...LIGHT, graphicsPreset: '"custom"' }, lighter: { ...LIGHTER, graphicsPreset: '"custom"' }, benchmark: { maxFps: '260', enableVsync: 'false', pauseOnLostFocus: 'false' } }[mode];
     const before = Object.fromEntries(Object.keys(values).map((k) => [k, now.get(k) ?? null]));
     for (const [k, v] of Object.entries(values)) now.set(k, v);
     return { text: [...now].map(([k, v]) => `${k}:${v}\n`).join(''), state: JSON.stringify({ preset: mode, before }) };

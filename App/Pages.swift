@@ -13,7 +13,7 @@ struct AccountsPage: View {
                     HStack(spacing: 12) {
                         Head(account: account, size: 40)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(account.name).font(.outfit(16, bold: true))
+                            Text(account.label).font(.outfit(16, bold: true))
                             Text(account.uuid).font(.outfit(11)).foregroundStyle(Color.muted).lineLimit(1).truncationMode(.middle)
                         }
                         Spacer(minLength: 0)
@@ -26,11 +26,31 @@ struct AccountsPage: View {
                 }
             }
             SignIn()
+            OfflineAccount()
         }
         .alert(t("Usunąć konto z telefonu?", "Remove the account from the phone?"), isPresented: Binding($leaving), presenting: leaving) { a in
             Button(t("Usuń z telefonu", "Remove"), role: .destructive) { app.signOut(a) }
             Button(t("Anuluj", "Cancel"), role: .cancel) {}
-        } message: { _ in Text(t("Światy i ustawienia zostają. Żeby znów grać na tym koncie, trzeba się będzie zalogować.", "Worlds and settings stay. To play on this account again you will have to sign in.")) }
+        } message: { a in Text(a.offline ? t("Światy i ustawienia zostają. To konto dodasz znów, wpisując ten sam nick.", "Worlds and settings stay. Type the same nick to add this account again.") : t("Światy i ustawienia zostają. Żeby znów grać na tym koncie, trzeba się będzie zalogować.", "Worlds and settings stay. To play on this account again you will have to sign in.")) }
+    }
+}
+
+/// Someone who plays with only a nick.
+struct OfflineAccount: View {
+    @Environment(Launcher.self) private var app
+    @State private var nick = ""
+    var body: some View {
+        Card {
+            Heading(sign: Sign.user, title: t("Konto offline", "Offline account"))
+            Note(t("Tylko nick. Działa w trybie jednego gracza i na serwerach offline.", "Only a nick. Works in singleplayer and on offline servers."))
+            Field(name: "Nick", text: $nick)
+            Primary(t("Dodaj", "Add")) {
+                app.talk(t("Dodano konto offline.", "The offline account was added.")) {
+                    try app.addOffline(nick)
+                    nick = ""
+                }
+            }
+        }
     }
 }
 
@@ -90,6 +110,10 @@ struct SettingsPage: View {
                 Heading(sign: Sign.palette, title: t("Wygląd", "Look"))
                 Switch(title: t("Wygląd sezonowy, np. na święta", "Seasonal look, like at Christmas"), on: $app.seasonal)
                 Switch(title: t("Ogranicz animacje", "Fewer animations"), on: $app.calm)
+            }
+            Card {
+                Heading(sign: "\u{f0ac}", title: t("Język", "Language"))
+                Chips(options: [("", t("Jak w telefonie", "As on the phone")), ("pl", "Polski"), ("en", "English")], chosen: app.language) { app.language = $0 }
             }
             Item(sign: Sign.storage, title: t("Pamięć telefonu", "Phone storage"), note: t("Ile miejsca zajmuje gra i co można usunąć", "How much space the game takes and what can go")) { app.screen = .storage }
             BugReport()
@@ -214,7 +238,7 @@ enum Bugs {
     }
 
     /// Like "iPhone18,3".
-    private static var model: String {
+    static var model: String {
         var about = utsname()
         uname(&about)
         return withUnsafeBytes(of: about.machine) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }

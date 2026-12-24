@@ -39,6 +39,8 @@ struct Main: View {
                 } else { page(wide) }
                 if app.look.snow { Lights() }
             }
+            // every text again after a change of the language
+            .id(app.language)
         }
         // from the left edge, like everywhere in iOS
         .simultaneousGesture(DragGesture(minimumDistance: 20, coordinateSpace: .global).onEnded { drag in
@@ -79,6 +81,7 @@ struct Main: View {
         case .codes: SharePage()
         case .news: NewsPage()
         case .wizard: Wizard()
+        case .benchmark: BenchmarkPage()
         case .communities: CommunitiesPage()
         case .community: CommunityPage()
         case .chat: ChatPage().id(app.chat?.id)
@@ -114,6 +117,7 @@ struct Tiles: View {
             Tile(sign: Sign.controls, title: t("Sterowanie", "Controls"), on: false) { ButtonEditor.open() }
             tile(.settings, Sign.settings, t("Ustawienia", "Settings"))
             tile(.phone, Sign.phone, t("Telefon i JIT", "Phone and JIT"))
+            tile(.benchmark, Sign.fps, "Benchmark")
             tile(.console, Sign.console, t("Konsola", "Console"))
         }
     }
@@ -171,8 +175,8 @@ struct Home: View {
                     }
                     Button(t("Nowy profil…", "New profile…")) { app.screen = .profiles }
                 }
-                Pick(label: t("Konto", "Account"), value: app.player?.name ?? t("Brak konta", "No account")) { Head(account: app.player, size: 24) } options: {
-                    ForEach(app.accounts.all, id: \.uuid) { a in Button(a.name) { app.play(as: a) } }
+                Pick(label: t("Konto", "Account"), value: app.player?.label ?? t("Brak konta", "No account")) { Head(account: app.player, size: 24) } options: {
+                    ForEach(app.accounts.all, id: \.uuid) { a in Button(a.label) { app.play(as: a) } }
                     Button(t("Dodaj konto…", "Add an account…")) { app.screen = .accounts }
                 }
             }
