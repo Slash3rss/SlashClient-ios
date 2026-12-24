@@ -336,7 +336,7 @@ final class SocialTests: XCTestCase {
         let link = try XCTUnwrap(CloudLink.of(profile))
         XCTAssertEqual(link.revision, 1)
         try await CloudLink.keep(profile, [link.id], 0, on: ala)
-        XCTAssertEqual(CloudLink.of(profile), CloudLink(id: link.id, revision: 2))
+        XCTAssertEqual([CloudLink.of(profile)?.id, CloudLink.of(profile).map { "\($0.revision)" }], [link.id, "2"])
         try link.save(profile)
         do {
             try await CloudLink.keep(profile, [link.id], 0, on: ala)
@@ -347,6 +347,44 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(account.map { $0.text("name") }, ["Mój"])
         let back = try await ala.fromAccount(link.id)
         XCTAssertNotNil(Zip(back)?.read("modrinth.index.json"))
+
+        // one that keeps itself up to date
+        let usual = Profiles.root
+        Profiles.root = .temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: Profiles.root); Profiles.root = usual }
+        let own = try Profiles.create("Sam", "26.3")
+        try await CloudLink.keep(own, [], 0, on: ala)
+        var mine = try XCTUnwrap(CloudLink.of(own))
+        (mine.auto, mine.sent) = (true, .now.addingTimeInterval(-60))
+        try mine.save(own)
+        let quiet = await CloudAuto.run(ala)
+        XCTAssertNil(quiet)
+        let after = try XCTUnwrap(CloudLink.of(own))
+        XCTAssertEqual(after.revision, 2)
+        XCTAssertTrue(after.auto)
+        // changed on another device: the copy there stays, and the player is told
+        try mine.save(own)
+        let told = await CloudAuto.run(ala)
+        XCTAssertEqual(told?.contains("Sam"), true)
+        XCTAssertEqual([CloudLink.of(own)?.clash, CloudLink.of(own)?.auto], [true, true])
+        let again = await CloudAuto.run(ala)
+        XCTAssertNil(again)
+        // deleted from the account: it does not come back by itself
+        _ = try await ala.call("DELETE", "/v1/cloud-profiles/\(mine.id)")
+        try mine.save(own)
+        let gone = await CloudAuto.run(ala)
+        XCTAssertNil(gone)
+        XCTAssertEqual(CloudLink.of(own)?.auto, false)
+
+        // the skin of an offline account
+        let drawn = try SkinPaint(nil).skin()
+        _ = try await ala.call("PUT", "/v1/me/offline-skins/Ala_offline", ["png": drawn.png.base64EncodedString(), "slim": true])
+        let skins = OfflineSkins.read(try await ala.call("GET", "/v1/me/offline-skins"))
+        XCTAssertEqual(skins.map(\.name), ["Ala_offline"])
+        XCTAssertEqual(skins.first?.slim, true)
+        let png = try await ola.download("/v1/skin/\(XCTUnwrap(skins.first).hash).png", auth: false)
+        XCTAssertEqual(SkinPaint(try Skin(png)).pixels, SkinPaint(nil).pixels)
+        _ = try await ala.call("DELETE", "/v1/me/offline-skins/Ala_offline")
 
         // the clan and its news
         _ = try await ala.call("POST", "/v1/clans", ["tag": "TST", "name": "Klan testowy"])

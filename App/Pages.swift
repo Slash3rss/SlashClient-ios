@@ -101,6 +101,7 @@ struct SettingsPage: View {
     @AppStorage("vibration") private var vibration = true
     @AppStorage("heat") private var heat = true
     @AppStorage("resolution") private var resolution = 1.0
+    @AppStorage(Limit.key) private var downloads = 0.0
     @State private var fps = 60
 
     var body: some View {
@@ -150,6 +151,11 @@ struct SettingsPage: View {
             }
             TextSizeChoice()
             if Social.shared.bugs == "site" { Item(sign: Sign.bug, title: t("Zgłoś błąd", "Report a bug"), note: t("Opisz, co nie działa, i zobacz odpowiedzi", "Say what does not work and see the answers")) { app.screen = .bugs } } else { BugReport() }
+            Card {
+                Heading(sign: Sign.download, title: t("Limit prędkości pobierania", "Download speed limit"))
+                Note(t("Żeby pobieranie gry i modów nie zajmowało całego internetu w domu. Działa od następnego pliku.", "So that downloading the game and mods does not take all the internet at home. Works from the next file."))
+                Chips(options: Limit.options.map { ($0, $0 == 0 ? t("Bez limitu", "No limit") : $0.formatted() + " MB/s") }, chosen: downloads) { downloads = $0 }
+            }
             Item(sign: Sign.storage, title: t("Miejsce w telefonie", "Space on the phone"), note: t("Ile zajmują gra, światy i mody", "What the game, worlds and mods take")) { app.screen = .storage }
             Item(sign: Sign.guide, title: t("Kreator", "Guide"), note: t("Język, konto, profil i wygoda krok po kroku", "Language, account, profile and comfort step by step")) { app.screen = .wizard }
             Item(sign: Sign.licences, title: t("Licencje", "Licences"), note: t("Otwarte oprogramowanie, z którego korzystamy", "Open source software we use")) { app.screen = .licences }

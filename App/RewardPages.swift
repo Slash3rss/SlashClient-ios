@@ -161,15 +161,18 @@ struct CosmeticsPage: View {
     @State private var character = ""
     @State private var open: Cosmetic?
     @State private var shown = 24
+    @State private var paid = false
 
     var body: some View {
         Page(title: t("Kosmetyki", "Cosmetics")) {
             if Social.shared.signedIn {
                 Asked(path: "/v1/cosmetics", key: round) { all in Asked(path: "/v1/me", key: round) { me in shelves(all, me) } }
             } else { SignInCard() }
-            if Social.shared.support { Item(sign: Signs.of("heart"), title: t("Wesprzyj projekt", "Support the project"), note: t("Ranga i peleryna wspierającego", "A supporter's rank and cape")) { if let url = URL(string: Social.address + t("/wsparcie", "/support")) { UIApplication.shared.open(url) } } }
+            if Social.shared.support { Item(sign: Signs.of("heart"), title: t("Wesprzyj projekt", "Support the project"), note: t("Otwiera stronę SlashClient w przeglądarce", "Opens the SlashClient website in the browser")) { if let url = URL(string: Social.address + t("/wsparcie", "/support")) { UIApplication.shared.open(url) } } }
+            if Social.shared.support, Social.shared.signedIn { Item(sign: Sign.receipt, title: t("Historia płatności", "Payment history"), note: t("Twoje wpłaty na projekt, potwierdzenia i zwroty", "What you paid for the project, receipts and refunds")) { paid = true } }
         }
         .onAppear { app.shelf = nil }
+        .sheet(isPresented: $paid) { Payments() }
     }
 
     private func history(_ list: [Json]) -> some View {

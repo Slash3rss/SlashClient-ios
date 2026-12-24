@@ -200,6 +200,8 @@ final class Social {
     /// Sparks can be spent.
     private(set) var shop = true
     private(set) var newGroups = true
+    /// Offline accounts can have skins of their own.
+    private(set) var offlineSkins = true
     var status: String { kept.status }
     var unread: Int { friends.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) } + groups.reduce(0) { $0 + $1.unread } + incoming.count + communities.news }
     @ObservationIgnored private(set) var keys: ChatKeys!
@@ -288,7 +290,7 @@ final class Social {
     /// A request to the server with the session; what went wrong comes as a SocialError.
     func call(_ method: String, _ path: String, _ body: Json? = nil, auth: Bool = true, who: String? = nil) async throws -> Json { Json.of(try await http(method, path, body?.data, auth: auth, who: who)) }
     func upload(_ path: String, _ data: Data, _ type: String) async throws -> Json { Json.of(try await http("POST", path, data, type: type)) }
-    func download(_ path: String) async throws -> Data { try await http("GET", path, nil) }
+    func download(_ path: String, auth: Bool = true) async throws -> Data { try await http("GET", path, nil, auth: auth) }
 
     /// What the server writes down about a packed profile.
     private func about(_ name: String, _ version: String, _ loader: String, _ more: [URLQueryItem] = []) -> String {
@@ -634,6 +636,7 @@ final class Social {
         support = !f.has("support") || f.yes("support")
         Launcher.shared.seasons = (!f.has("seasonal") || f.yes("seasonal"), !f.has("seasonalPick") || f.yes("seasonalPick"))
         profiles = !f.has("profiles") || f.yes("profiles")
+        offlineSkins = !f.has("offlineSkins") || f.yes("offlineSkins")
         newGroups = !f.has("groups") || f.yes("groups")
         let g = try? await call("GET", "/v1/gifs", auth: false)
         gifProxy = g?.yes("proxy") ?? false

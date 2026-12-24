@@ -62,6 +62,14 @@ enum Skins {
     nonisolated(unsafe) static var folder = URL.applicationSupportDirectory.appending(path: "skins")
 
     /// The skin others see now, or nil when the account has only a default one.
+    static func current(_ account: Account) async throws -> Skin? {
+        guard account.offline else { return try await current(account.uuid) }
+        if let own = try await OfflineSkins.skin(account.name) { return own }
+        // without its own skin an offline one looks like the bought account of the same nick, as on a PC
+        let id = Json.of(try await ask("https://api.mojang.com/users/profiles/minecraft/" + account.name).1).text("id")
+        return id.isEmpty ? nil : try await current(id)
+    }
+
     static func current(_ uuid: String) async throws -> Skin? {
         struct About: Decodable { struct Property: Decodable { let name, value: String }; let properties: [Property] }
         struct Worn: Decodable { struct All: Decodable { let SKIN: One? }; struct One: Decodable { struct Kind: Decodable { let model: String? }; let url: String; let metadata: Kind? }; let textures: All }
@@ -164,9 +172,9 @@ enum Skins {
     /// As last seen; nil before the first time.
     static func savedHead(_ uuid: String) -> UIImage? { UIImage(contentsOfFile: headFile(uuid).path) }
 
-    static func head(_ uuid: String) async throws -> UIImage? {
-        guard let head = try await current(uuid)?.head else { return nil }
-        let file = headFile(uuid)
+    static func head(_ account: Account) async throws -> UIImage? {
+        guard let head = try await current(account)?.head else { return nil }
+        let file = headFile(account.uuid)
         try files.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try head.pngData()?.write(to: file, options: .atomic)
         return head

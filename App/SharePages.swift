@@ -35,7 +35,7 @@ enum Shares {
     /// Files that should not go to someone else unasked: with what looks like a secret in them, or (no names) too big to search.
     static func risky(_ p: Profile, options: Bool) -> [String: [String]] {
         var names = options ? ["options.txt"] : []
-        for folder in ["config", "defaultconfigs"] {
+        for folder in Modpacks.config {
             guard let all = FileManager.default.enumerator(atPath: p.dir.appending(path: folder).path) else { continue }
             for case let name as String in all where name.firstMatch(of: #/\.(json5?|jsonc|toml|properties|cfg|conf|ini|ya?ml|txt|js|snbt)$/#.ignoresCase()) != nil { names.append(folder + "/" + name) }
         }

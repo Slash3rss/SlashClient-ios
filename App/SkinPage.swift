@@ -22,6 +22,11 @@ private struct SkinOf: View {
     @State private var name = ""
     @State private var forgotten: Kept?
     @State private var said: String?
+    @State private var drawing = false
+    /// The offline account has a skin of its own, not the one of the premium player with this nick.
+    @State private var ownOffline = false
+    /// The skin of an offline account is kept by the SlashClient account.
+    private var signed: Bool { Social.shared.signedIn && Social.shared.offlineSkins }
 
     private var bare: Cape { Cape(id: "", name: t("Bez peleryny", "No cape"), worn: !capes.contains(where: \.worn), picture: nil) }
 
@@ -31,7 +36,7 @@ private struct SkinOf: View {
                 if let who { Text(who.name).font(.outfit(17, bold: true)) }
                 if let shown = picked ?? worn {
                     SkinView(skin: shown, cape: (tried ?? capes.first(where: \.worn))?.picture, back: tried != nil).frame(height: 320).id(tried != nil)
-                    Note(picked != nil || tried != nil ? t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") : who?.offline == true ? t("Konto offline: to skin gracza premium o tym samym nicku. Na serwerach offline inni zobaczą domyślny skin.", "An offline account: this is the skin of the premium player with the same nick. On offline servers others will see the default skin.") : t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."))
+                    Note(picked != nil || tried != nil ? t("Podgląd. Obróć palcem.", "Preview. Turn it with a finger.") : ownOffline ? t("Skin tego konta offline. Na tym samym serwerze widzą go gracze z modem SlashClient.", "The skin of this offline account. On the same server players with the SlashClient mod see it.") : who?.offline == true ? t("Konto offline: to skin gracza premium o tym samym nicku. Na serwerach offline inni zobaczą domyślny skin.", "An offline account: this is the skin of the premium player with the same nick. On offline servers others will see the default skin.") : t("Twój skin. Obróć palcem.", "Your skin. Turn it with a finger."))
                 } else { Note(note) }
             }
             if let picked {
@@ -42,12 +47,24 @@ private struct SkinOf: View {
                 }
                 Primary(busy ? t("Zapisuję…", "Saving…") : t("Ustaw ten skin", "Wear this skin")) { wear(picked) }
             }
+            if ownOffline, let who {
+                Item(sign: Sign.delete, title: t("Usuń skin tego konta", "Remove this account's skin"), note: t("Wróci skin gracza premium o tym samym nicku", "The skin of the premium player with the same nick comes back")) { remove(who) }
+            }
+            Item(sign: Sign.edit, title: t("Edytor skina", "Skin editor"), note: picked ?? worn == nil ? t("Narysuj własny skin", "Draw a skin of your own") : t("Przerób ten skin po swojemu", "Change this skin your way")) { drawing = true }
             Item(sign: Sign.take, title: t("Wybierz plik ze skinem", "Pick a skin file"), note: t("PNG 64×64 albo 64×32", "PNG of 64×64 or 64×32")) { picking = true }
             if !capes.isEmpty { cloaks }
             if !kept.isEmpty { own }
         }
         .disabled(busy)
-        .task { await load() }
+        .task(id: signed) { await load() }
+        .fullScreenCover(isPresented: $drawing) {
+            SkinEditor(from: picked ?? worn, name: pickedName ?? who?.name ?? "") { skin, name in
+                change { try Skins.keep(skin, name) }
+                picked = skin
+                pickedName = name
+                if said == nil { said = t("Skin jest w „Twoje skiny”. Dotknij „Ustaw ten skin”, żeby go nosić.", "The skin is in “Your skins”. Tap “Wear this skin” to put it on.") }
+            }
+        }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.png]) { result in
             do {
                 let file = try result.get(), open = file.startAccessingSecurityScopedResource()
@@ -129,14 +146,27 @@ private struct SkinOf: View {
     private func load() async {
         guard let who else { note = t("Zaloguj się, żeby zobaczyć swój skin.", "Sign in to see your skin."); return }
         do {
-            worn = try await Skins.current(who.uuid)
+            worn = try await Skins.current(who)
+            ownOffline = who.offline && signed && OfflineSkins.of(OfflineSkins.known(), who.name) != nil
             note = t("To konto ma domyślny skin.", "This account has the default skin.")
         } catch { note = t("Nie udało się wczytać skina. Sprawdź internet.", "Your skin could not be loaded. Check your connection.") }
         // without them the page still works, so a failure here only leaves the capes out
-        if let account = try? await app.signed(who), let all = try? await Skins.capes(account) { capes = all }
+        if !who.offline, let account = try? await app.signed(who), let all = try? await Skins.capes(account) { capes = all }
     }
 
     private func wear(_ skin: Skin) {
+        if let who, who.offline {
+            guard signed else { return said = t("Skin konta offline zapisuje się na koncie SlashClient. Najpierw zaloguj się w zakładce „Znajomi”.", "The skin of an offline account is kept on your SlashClient account. First sign in under “Friends”.") }
+            return work(t("Skin ustawiony. Zobaczysz go od następnego uruchomienia gry, a z Tobą gracze z modem SlashClient.", "Skin set. You will see it from the next start of the game, and so will players with the SlashClient mod.")) {
+                // the one worn so far may be from a PC: it stays on the phone, to go back to
+                if ownOffline, let worn { try Skins.keep(worn, nil) }
+                try await OfflineSkins.set(who.name, skin, pickedName)
+                worn = skin
+                picked = nil
+                ownOffline = true
+                app.skinChanges += 1
+            }
+        }
         save(t("Skin ustawiony. W grze zobaczysz go po ponownym wejściu.", "Skin set. You will see it in the game when you join again.")) { account in
             try await Skins.upload(account, skin, pickedName)
             worn = skin
@@ -147,10 +177,26 @@ private struct SkinOf: View {
 
     private func save(_ done: String, _ work: @escaping (Account) async throws -> Void) {
         guard let who else { return app.signIn() }
+        self.work(done) { try await work(app.signed(who)) }
+    }
+
+    /// The file of the skin goes to the player's own first, for the server forgets it.
+    private func remove(_ who: Account) {
+        work(t("Skin usunięty z konta. Plik zostaje w „Twoje skiny”.", "The skin is removed from the account. The file stays in “Your skins”.")) {
+            guard let mine = try await OfflineSkins.skin(who.name) else { return ownOffline = false }
+            try Skins.keep(mine, nil)
+            try await OfflineSkins.remove(who.name)
+            ownOffline = false
+            app.skinChanges += 1
+            worn = try await Skins.current(who)
+        }
+    }
+
+    private func work(_ done: String, _ what: @escaping () async throws -> Void) {
         busy = true
         Task {
             do {
-                try await work(app.signed(who))
+                try await what()
                 said = done
             } catch { said = error.localizedDescription }
             busy = false
