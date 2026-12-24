@@ -307,7 +307,7 @@ struct ProfileOptions: View {
         Card {
             Switch(title: t("Kopia i plik razem ze światami", "Copy and file with the worlds") + (weight > 0 ? " (\(weight >> 20) MB)" : ""), on: $withWorlds)
         }
-        Item(sign: Sign.copy, title: t("Zrób kopię profilu", "Make a copy of the profile"), note: t("Nowy profil z tymi samymi modami i ustawieniami", "A new profile with the same mods and settings")) {
+        Item(sign: "\u{f24d}", title: t("Zrób kopię profilu", "Make a copy of the profile"), note: t("Nowy profil z tymi samymi modami i ustawieniami", "A new profile with the same mods and settings")) {
             work {
                 _ = try Profiles.duplicate(p, worlds: withWorlds)
                 app.message = t("Kopia profilu gotowa.", "The copy is ready.")

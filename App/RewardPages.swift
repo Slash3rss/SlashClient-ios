@@ -367,7 +367,7 @@ struct RewardsPage: View {
         }
         if let by = r.object("redeemed") { Card { Text(t("Zaprosił(a) Cię: ", "You were invited by ") + by.text("name")) } } else if r.yes("canRedeem") {
             Card {
-                Heading(sign: Signs.of("gift"), title: t("Masz kod od znajomego?", "Got a code from a friend?"))
+                Heading(sign: "\u{f145}", title: t("Masz kod od znajomego?", "Got a code from a friend?"))
                 if let by = r.object("suggested") { Note(t("Zaprasza Cię \(by.text("name")).", "\(by.text("name")) invites you.")) }
                 Field(name: t("Kod znajomego", "Friend's code"), text: $code).textInputAutocapitalization(.characters)
                 let clean = Self.inviteCode(code)
