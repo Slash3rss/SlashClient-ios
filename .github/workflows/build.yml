@@ -53,7 +53,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [testy, ipa]
+        part: [testy, strony, ipa]
     runs-on: xcode-27
     timeout-minutes: 45
     env:
@@ -94,7 +94,7 @@ jobs:
           "$JAVA_HOME_25_arm64/bin/jar" --create --file build/natives/boot.jar -C build/boot .
       # Java and the libraries exist only for phones; the simulator runs the same code once it is marked as its own
       - name: Java and libraries for the simulator
-        if: matrix.part == 'testy'
+        if: matrix.part != 'ipa'
         run: |
           cp build/natives-simulator/* build/natives/
           find build/java build/natives -name '*.dylib' | while read -r lib; do
@@ -103,7 +103,7 @@ jobs:
           done
       - run: brew install xcodegen && xcodegen
       - name: Pick a simulator
-        if: matrix.part == 'testy'
+        if: matrix.part != 'ipa'
         run: |
           SIM=$(xcrun simctl list devices available -j | jq -r '.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"][] | select(.name == "iPhone 17") | .udid')
           test -n "$SIM"
@@ -112,22 +112,25 @@ jobs:
           xcrun simctl boot "$SIM"
       # friends and the chat are tested against the real server's code, which runs only here
       - uses: actions/checkout@v7
-        if: matrix.part == 'testy'
+        if: matrix.part != 'ipa'
         with:
           repository: Slash3rss/SlashClient
           path: build/slashclient
           sparse-checkout: server
       - uses: actions/setup-node@v7
-        if: matrix.part == 'testy'
+        if: matrix.part != 'ipa'
         with:
           node-version: 24
       - name: A friends server for the tests
-        if: matrix.part == 'testy'
+        if: matrix.part != 'ipa'
         working-directory: build/slashclient/server
         run: |
           npm ci --omit=dev --no-audit --no-fund
-          PORT=8811 DB_FILE="$RUNNER_TEMP/social/social.db" ALLOW_DEV_LOGIN=1 nohup node src/index.ts > "$RUNNER_TEMP/server.log" 2>&1 &
+          nohup node "$GITHUB_WORKSPACE/tools/social.mjs" . "$RUNNER_TEMP/social" > "$RUNNER_TEMP/server.log" 2>&1 &
           curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://localhost:8811/v1/health || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+      - name: The app for the pictures
+        if: matrix.part == 'strony'
+        run: xcodebuild build -project SlashClient.xcodeproj -scheme SlashClient -destination "id=$SIM" -derivedDataPath build/dd CODE_SIGNING_ALLOWED=NO
       - name: Tests in the simulator
         if: matrix.part == 'testy'
         timeout-minutes: 20
@@ -144,8 +147,8 @@ jobs:
           find ~/Library/Developer/CoreSimulator/Devices/"$SIM"/data/Containers/Data/Application -name java.log -exec cat {} +
       # the simulator sometimes stops answering, so each command has a time limit and a missing picture stops nothing
       - name: Screenshots
-        if: ${{ !cancelled() && matrix.part == 'testy' }}
-        timeout-minutes: 15
+        if: ${{ !cancelled() && matrix.part == 'strony' }}
+        timeout-minutes: 25
         run: |
           limited() { perl -e 'alarm shift; exec @ARGV' "$@" || echo "::warning::Too slow or failed: ${*:2}"; }
           picture() {
@@ -189,9 +192,9 @@ jobs:
           head -150 "$app"/java-crash.log "$app"/*/crash-reports/* 2>/dev/null || true
           tail -5 "$app"/*/logs/latest.log
       - uses: actions/upload-artifact@v7
-        if: always() && matrix.part == 'testy'
+        if: always() && matrix.part != 'ipa'
         with:
-          name: symulator
+          name: ${{ matrix.part }}
           path: |
             build/*.png
             build/*.log

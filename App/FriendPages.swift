@@ -165,6 +165,7 @@ struct SignInCard: View {
                     app.signIn()
                 }
             }
+            LoginButtons()
             Text(.init(t("Logując się, akceptujesz [Regulamin](\(site)/regulamin) i [Politykę prywatności](\(privacy())).", "By signing in you accept the [Terms](\(site)/terms) and the [Privacy policy](\(privacy()))."))).font(.outfit(13)).foregroundStyle(Color.muted)
         }
     }
@@ -466,12 +467,15 @@ private struct Bubble: View {
         let m = message
         VStack(alignment: .leading, spacing: 4) {
             if let author, !mine { Text(author).font(.outfit(12, bold: true)).foregroundStyle(app.look.light) }
-            if m.deleted { Text(t("Wiadomość usunięta", "Message deleted")).foregroundStyle(Color.faint) } else if let invite = m.invite { invitation(invite) } else if let id = m.picture {
+            if m.deleted { Text(t("Wiadomość usunięta", "Message deleted")).foregroundStyle(Color.faint) } else if let point = m.raw.object("waypoint") { WaypointCard(w: Waypoint(point), mine: mine) } else if let invite = m.invite { invitation(invite) } else if let id = m.picture {
                 ChatPicture(id: id, shape: m.w > 0 && m.h > 0 ? Double(m.w) / Double(m.h) : 1) { try await Social.shared.picture(id) }
             } else if let gif = m.gif {
                 GifPicture(gif: gif)
-            } else { Text(linked(m.text)).foregroundStyle(m.unreadable ? Color.muted : Color.ink) }
-            Text([m.at.formatted(date: .omitted, time: .shortened), m.edited && !m.deleted ? t("edytowano", "edited") : "", !m.sealed && !m.deleted && m.invite == nil ? t("bez szyfrowania", "not encrypted") : "", mine && !group && m.read ? t("przeczytano", "read") : ""].filter { !$0.isEmpty }.joined(separator: " · "))
+            } else {
+                Text(linked(m.text)).foregroundStyle(m.unreadable ? Color.muted : Color.ink)
+                if !m.unreadable { CommunityLink(text: m.text) }
+            }
+            Text([m.at.formatted(date: .omitted, time: .shortened), m.edited && !m.deleted ? t("edytowano", "edited") : "", !m.sealed && !m.deleted && m.invite == nil && !m.raw.has("waypoint") ? t("bez szyfrowania", "not encrypted") : "", mine && !group && m.read ? t("przeczytano", "read") : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(.outfit(11)).foregroundStyle(Color.faint)
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
@@ -626,7 +630,10 @@ struct SocialPage: View {
         let social = Social.shared
         Page(title: t("Konto i czat", "Account and chat"), back: { app.screen = .friends }) {
             if social.signedIn {
-                if let me = social.me { account(social, me) }
+                if let me = social.me {
+                    LoginCard(me: me)
+                    account(social, me)
+                }
                 if social.keys.revoked { Revoked() }
                 if social.keys.supported { Encryption() }
                 Item(sign: Sign.signOut, title: t("Wyloguj się ze znajomych", "Sign out of friends"), note: t("Klucz czatu zostaje na telefonie", "The chat key stays on the phone")) {

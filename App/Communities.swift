@@ -123,7 +123,16 @@ struct Room {
 
     var news: Int { list.reduce(invites.count) { $0 + $1.news } }
     func community(_ id: String) -> Community? { list.first { $0.id == id } }
-    func reset() { list = []; invites = []; requests = []; there = false; room = nil }
+    @ObservationIgnored private var links: [String: (at: Date, c: Community)] = [:]
+    /// What an invite link leads to; kept for a minute, as scrolling a chat asks again and again.
+    func link(_ code: String) async throws -> Community {
+        if let old = links[code], old.at.timeIntervalSinceNow > -60 { return old.c }
+        let c = Community(try await social.call("GET", "/v1/communities/links/\(code)").object("community") ?? [:])
+        links[code] = (.now, c)
+        return c
+    }
+
+    func reset() { links = [:]; list = []; invites = []; requests = []; there = false; room = nil }
 
     func load() async throws {
         do {

@@ -26,7 +26,7 @@ private struct Asking: ViewModifier {
     }
 }
 
-private struct CommunityLine<Tools: View>: View {
+struct CommunityLine<Tools: View>: View {
     @Environment(Launcher.self) private var app
     let c: Community
     var line: String?
@@ -465,7 +465,10 @@ private struct PostView<Options: View>: View {
         if p.deleted { Text(t("Wiadomość usunięta", "Message deleted")).foregroundStyle(Color.faint) } else if let poll = p.poll { votes(poll) } else if let id = p.picture {
             let w = p.image?.int("w") ?? 0, h = p.image?.int("h") ?? 0
             ChatPicture(id: id, shape: w > 0 && h > 0 ? Double(w) / Double(h) : 1) { try await Social.shared.picture(id, "/v1/communities/\(p.community)/images/") }
-        } else if p.image != nil { Text(t("Zdjęcia już nie ma", "The picture is gone")).foregroundStyle(Color.faint) } else if let gif = p.gif { GifPicture(gif: gif) } else { Text(linked(p.text)) }
+        } else if p.image != nil { Text(t("Zdjęcia już nie ma", "The picture is gone")).foregroundStyle(Color.faint) } else if let gif = p.gif { GifPicture(gif: gif) } else {
+            Text(linked(p.text))
+            CommunityLink(text: p.text)
+        }
     }
 
     private var reactions: some View {
@@ -476,6 +479,11 @@ private struct PostView<Options: View>: View {
                     Text("\(e) \(r.int("count"))").font(.outfit(13)).foregroundStyle(Color.ink).padding(.horizontal, 10).frame(minHeight: 34).glass(14, fill: me ? app.look.accent.opacity(0.3) : .glass)
                 }
                 .buttonStyle(Pressed())
+                .contextMenu {
+                    Button(t("Kto zareagował?", "Who reacted?")) {
+                        app.talk { app.message = e + " " + reactors(try await Social.shared.call("GET", "/v1/communities/\(p.community)/channels/\(p.channel)/messages/\(p.id)/reactions"), e) }
+                    }
+                }
             }
         }
     }

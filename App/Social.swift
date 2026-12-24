@@ -25,11 +25,14 @@ struct Me: @unchecked Sendable {
     let person: Person, showServer: Bool, minecraft: [(uuid: String, name: String)]
     /// When the nick can be changed again; nil when players cannot change it here.
     let nickAt: Date?
+    /// What signs in to the account: discord, google, github, microsoft, minecraft.
+    let providers: [String]
     var id: String { person.id }
     init(_ j: Json) {
         raw = j
         person = Person(j)
         showServer = j.yes("showServer")
+        providers = j["providers"] as? [String] ?? []
         minecraft = j.list("minecraft").map { ($0.text("uuid"), $0.text("name")) }
         nickAt = j.has("handleChangeAt") ? Date(timeIntervalSince1970: Double(j.int("handleChangeAt")) / 1000) : nil
     }
@@ -159,7 +162,7 @@ struct SocialKept: Codable, Equatable {
 final class Social {
     static let shared = Social(vault: .phone("social"))
     static let longest = 2000
-    private static let biggest = 4 << 20 - 64, page = 40
+    static let biggest = 4 << 20 - 64, page = 40
 
     // ---- what the pages show
     private(set) var signedIn = false
@@ -177,6 +180,8 @@ final class Social {
     private(set) var partyNews = 0
     private(set) var chat: Chat?
     private(set) var pictures = true
+    /// Whether screenshots and clips can be shared by link.
+    private(set) var mediaLinks = true
     private(set) var newGroups = true
     var status: String { kept.status }
     var unread: Int { friends.reduce(0) { $0 + ($1.muted ? 0 : $1.unread) } + groups.reduce(0) { $0 + $1.unread } + incoming.count + communities.news }
@@ -185,6 +190,7 @@ final class Social {
     var communities: Communities { theirs }
 
     let server: String
+    @ObservationIgnored private(set) lazy var logins = Logins(self)
     @ObservationIgnored private let vault: Vault
     /// Set when the phone would not open what is saved: the chat key is in there, so nothing may be written over it.
     @ObservationIgnored private var locked = false
@@ -332,7 +338,11 @@ final class Social {
     func signInTest(_ name: String) async throws { begin(try await call("POST", "/v1/auth/dev", ["name": name], auth: false)) }
     #endif
 
-    private func begin(_ res: Json) {
+    /// The account after a change that another screen made.
+    func became(_ res: Json) { if let user = res.object("user"), user.has("id") { me = Me(user) } }
+    func health() async throws -> Json { try await call("GET", "/v1/health", auth: false) }
+
+    func begin(_ res: Json) {
         forget()
         kept.token = res.text("token")
         signedIn = true
@@ -586,6 +596,7 @@ final class Social {
         let j = try await call("GET", "/v1/features", auth: false), f = j.object("features") ?? [:]
         if let p = j.object("pictures") { look = (min(3840, max(640, p.int("maxSide"))), min(100, max(50, p.int("quality")))) }
         pictures = !f.has("chatImages") || f.yes("chatImages")
+        mediaLinks = !f.has("media") || f.yes("media")
         newGroups = !f.has("groups") || f.yes("groups")
         let g = try? await call("GET", "/v1/gifs", auth: false)
         gifProxy = g?.yes("proxy") ?? false
@@ -853,12 +864,18 @@ final class Social {
 
     /// Made anew, so where and when it was taken stays on the phone.
     @discardableResult func sendPicture(_ id: String, _ group: Bool, _ data: Data) async throws -> Json {
-        let (image, jpeg) = try self.jpeg(data, Self.biggest)
+        let (image, jpeg) = try self.jpeg(data, await most(id, group))
         let seal = try await sealer(id, group), (blob, key) = try ChatCrypto.sealImage(jpeg, Int(image.size.width), Int(image.size.height))
         let up = Json.of(try await http("POST", group ? "/v1/groups/\(id)/images" : "/v1/images/\(id)", blob, type: "application/octet-stream")).text("id")
         images.setObject(jpeg as NSData, forKey: up as NSString, cost: jpeg.count)
         // the text is what an older launcher shows instead
         return try await post(id, group, ["text": seal(t("[Zrzut ekranu]", "[Screenshot]")), "image": ["id": up, "key": seal(ChatCrypto.keyText(key))] as Json])
+    }
+
+    /// A group's founder and the server's admin can allow only smaller pictures there; less what encryption adds.
+    func most(_ id: String, _ group: Bool) async -> Int {
+        guard group, let most = try? await call("GET", "/v1/groups/\(id)/media?limit=1").object("limits")?.int("maxBytes"), most > 64 else { return Self.biggest }
+        return min(Self.biggest, most - 64)
     }
 
     /// A photo as big as the server lets it be, and of at most this many bytes.
@@ -1002,6 +1019,20 @@ private func socialText(_ code: String, _ wait: Int) -> String {
     case "bad_server": t("To nie wygląda na adres serwera.", "This does not look like a server's address.")
     case "private": t("Ten profil jest prywatny.", "This profile is private.")
     case "rate_limited", "slow_down": wait > 0 ? t("Za szybko. Odczekaj \(wait) s.", "Too fast. Wait \(wait) s.") : t("Za szybko. Odczekaj chwilę.", "Too fast. Wait a moment.")
+    case "provider_disabled": t("Ten sposób logowania jest wyłączony na serwerze.", "This way to sign in is turned off on the server.")
+    case "provider_denied": t("Logowanie zostało anulowane.", "The sign-in was cancelled.")
+    case "provider_failed": t("Nie udało się potwierdzić logowania. Spróbuj ponownie.", "The sign-in could not be confirmed. Try again.")
+    case "already_linked": t("To konto jest już połączone z innym kontem SlashClient.", "This account is linked to another SlashClient account.")
+    case "last_provider": t("To jedyny sposób logowania. Najpierw połącz inny.", "This is the only way to sign in. Link another one first.")
+    case "not_linked": t("To konto nie jest podpięte do żadnego konta SlashClient. Zaloguj się kontem Minecraft i podepnij je w „Konto i czat”.", "This account is not linked to any SlashClient account. Sign in with Minecraft and link it in “Account and chat”.")
+    case "banned": t("To konto SlashClient jest zablokowane.", "This SlashClient account is banned.")
+    case "move_has_files": t("Tamto konto ma zrzuty, klipy, zdjęcia w czacie albo profile w chmurze. Zaloguj się na nie i najpierw je usuń albo podepnij tam inny sposób logowania.", "That account has screenshots, clips, chat pictures or cloud profiles. Sign in to it and delete them first, or link another way to sign in there.")
+    case "move_has_support": t("Tamto konto ma aktywne wsparcie miesięczne. Zaloguj się na nie i najpierw anuluj subskrypcję albo podepnij tam inny sposób logowania.", "That account has active monthly support. Sign in to it and cancel the subscription first, or link another way to sign in there.")
+    case "move_banned": t("Tamto konto jest zablokowane, więc tego logowania nie da się przenieść.", "That account is banned, so this login cannot be moved.")
+    case "config_admin": t("Tamto konto jest adminem z konfiguracji serwera, więc tego logowania nie da się przenieść.", "That account is an admin by the server's configuration, so this login cannot be moved.")
+    case "media_limit": t("Masz już za dużo udostępnionych zrzutów i klipów. Usuń któryś link i spróbuj ponownie.", "You have too many shared screenshots and clips already. Delete a link and try again.")
+    case "media_quota": t("Twoje udostępnione zrzuty i klipy zajmują już całe miejsce. Usuń któryś link i spróbuj ponownie.", "Your shared screenshots and clips take up all the space. Delete a link and try again.")
+    case "bad_media": t("Serwer nie przyjął tego pliku.", "The server did not accept this file.")
     default: t("Błąd serwera znajomych (\(code)).", "Friends server error (\(code)).")
     }
 }

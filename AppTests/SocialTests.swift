@@ -84,6 +84,94 @@ final class SocialTests: XCTestCase {
         XCTAssertEqual(Bridge.parse(Data("POST /x HTTP/1.1\r\nContent-Length: 3\r\n\r\nabc".utf8))?.body, Data("abc".utf8))
     }
 
+    func testLinksInMessages() {
+        let server = "http://localhost:8811"
+        XCTAssertEqual(communityCode("Wpadaj http://localhost:8811/c/AbCdEf12!", server), "abcdef12")
+        XCTAssertEqual(communityCode("slashclient.pl/c/abcdef", server), "abcdef")
+        for text in ["https://example.com/c/abcdef", "https://slashclient.pl/c/abc", "https://x.pl/slashclient.pl/c/abcdef"] { XCTAssertNil(communityCode(text, server), text) }
+        let res: Json = ["reactions": [["emoji": "🔥", "count": 5, "users": [["name": "Ola"], ["name": "Kuba"]] as [Json]] as Json] as [Json]]
+        XCTAssertTrue(["Ola, Kuba i 3 innych", "Ola, Kuba and 3 more"].contains(reactors(res, "🔥")))
+        XCTAssertEqual(Waypoint(["name": "Baza", "x": 1, "y": 64, "z": -3, "dimension": "minecraft:the_nether", "world": "server:skyup.pl", "mode": "Wyspy"]).place, "1 64 -3 · Nether · skyup.pl · Wyspy")
+    }
+
+    /// Signing in through the browser and links on a server whose Google, GitHub and Microsoft are made up (tools/social.mjs).
+    @MainActor func testLoginsAndLinks() async throws {
+        guard let server = ProcessInfo.processInfo.environment["SERVER"] else { throw XCTSkip("no test server") }
+        func phone() -> Social { Social(vault: Vault { nil } save: { _ in }, server: server) }
+        func page(_ path: String) async throws -> (Int, String) {
+            let (data, answer) = try await URLSession.shared.data(from: XCTUnwrap(URL(string: server + path)))
+            return ((answer as? HTTPURLResponse)?.statusCode ?? 0, String(decoding: data, as: UTF8.self))
+        }
+        func end(_ logins: Logins, _ what: (Login) -> Bool) async throws -> Login {
+            for _ in 0..<200 {
+                if let l = logins.state, what(l) { return l }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            throw Problem("not in time: \(String(describing: logins.state))")
+        }
+        /// What the player does in the browser as `who`.
+        func browser(_ logins: Logins, _ who: String, yes: Bool = true) async throws {
+            let l = try await end(logins) { $0.url != nil }, url = try XCTUnwrap(l.url)
+            let state = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "state" }?.value ?? ""
+            let (status, html) = try await page("/v1/auth/\(l.provider)/callback?state=\(state)&code=\(who)")
+            XCTAssertEqual(status, 200)
+            XCTAssertTrue(l.confirm.count == 4 && html.contains(l.confirm), "the same code on the page")
+            let answer = try XCTUnwrap(html.range(of: "/v1/auth/\(yes ? "confirm" : "cancel")\\?[^\"]+", options: .regularExpression))
+            _ = try await page(html[answer].replacingOccurrences(of: "&amp;", with: "&"))
+        }
+        let ala = phone()
+        try await ala.signInTest("LogAla")
+        let health = try await ala.health()
+        XCTAssertEqual(Logins.offered(health).sorted(), ["discord", "github", "google", "microsoft"])
+        let logins = Logins(ala, pause: .milliseconds(50))
+        logins.start("github", link: true)
+        try await browser(logins, "ala1")
+        let linkedNow = try await end(logins) { $0.said != nil }
+        XCTAssertTrue(linkedNow.done && ala.me?.providers.contains("github") == true)
+        try await logins.unlink("github")
+        XCTAssertFalse(ala.me?.providers.contains("github") == true)
+        logins.start("github", link: true)
+        try await browser(logins, "ala1", yes: false)
+        let refused = try await end(logins) { $0.said != nil }
+        XCTAssertFalse(refused.done)
+        logins.start("microsoft", link: true)
+        let asks = try await end(logins) { $0.url != nil }
+        XCTAssertTrue(asks.code.hasPrefix("CODE") && asks.confirm.isEmpty)
+        _ = try await end(logins) { $0.said != nil }
+        XCTAssertTrue(ala.me?.providers.contains("microsoft") == true)
+
+        // a new account picks its nick, and then its only login moves to another account
+        let iza = phone(), second = Logins(iza, pause: .milliseconds(50))
+        second.start("google", link: false)
+        try await browser(second, "iza")
+        let new = try await end(second) { $0.signup != nil }
+        XCTAssertEqual(new.nick, "iza")
+        do { try await second.signUp("zła nazwa"); XCTFail("a wrong nick") } catch { XCTAssertEqual((error as? SocialError)?.code, "bad_handle") }
+        try await second.signUp("@IzaLog")
+        XCTAssertEqual(iza.me?.person.handle, "IzaLog")
+        do { try await second.unlink("google"); XCTFail("the only login") } catch { XCTAssertEqual((error as? SocialError)?.code, "last_provider") }
+        logins.start("google", link: true)
+        try await browser(logins, "iza")
+        let there = try await end(logins) { $0.move != nil }
+        XCTAssertEqual(there.move?.handle, "IzaLog")
+        XCTAssertEqual(there.move?.removes, true)
+        try await logins.move()
+        XCTAssertTrue(ala.me?.providers.contains("google") == true && logins.state?.done == true)
+
+        // a screenshot by link
+        let shot = URL.temporaryDirectory.appending(path: UUID().uuidString + ".png")
+        try XCTUnwrap(UIGraphicsImageRenderer(size: CGSize(width: 40, height: 30)).image { _ in }.pngData()).write(to: shot)
+        let link = try await MediaLinks.send(ala, shot, "Mój & dom")
+        let listed = try await MediaLinks.list(ala)
+        XCTAssertEqual(listed.map(\.title), ["Mój & dom"])
+        XCTAssertTrue(link.until > .now && !link.clip)
+        try await MediaLinks.remove(ala, link)
+        try await MediaLinks.remove(ala, link)
+        let left = try await MediaLinks.list(ala)
+        XCTAssertTrue(left.isEmpty)
+        for one in [ala, iza] { await one.signOut() }
+    }
+
     /// Two players, and one of them on three devices, on a friends server that runs only for this test.
     @MainActor func testFriendsAndChat() async throws {
         guard let server = ProcessInfo.processInfo.environment["SERVER"] else { throw XCTSkip("no test server") }
