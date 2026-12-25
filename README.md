@@ -17,22 +17,6 @@ Testy na każdym systemie: `node --test` (z `LIVE=1` także z prawdziwymi serwer
 
 Java powstaje na GitHubie (`.github/workflows/java.yml`) ze źródeł [OpenJDK](https://github.com/openjdk/jdk25u) i poprawek [AngelAuraMC](https://github.com/AngelAuraMC/angelauramc-openjdk-build); dokładne wersje są w `java/build.sh`. Licencja Javy: GPLv2 z wyjątkiem Classpath, jej teksty są w aplikacji w `java/legal`.
 
-Biblioteki gry (teksty licencji są w aplikacji w `natives/licenses`):
-
-| Część | Licencja |
-|---|---|
-| SDL3 | zlib |
-| LWJGL 3.4.3 | BSD-3-Clause |
-| MoltenVK, SPIRV-Cross, shaderc | Apache-2.0 |
-| [OpenAL Soft](https://github.com/kcat/openal-soft) | LGPL-2.0 (osobna biblioteka, da się podmienić) |
-| FreeType | FTL |
-| JNA | Apache-2.0 / LGPL-2.1 |
-| libffi | MIT |
-| [StikJIT](https://github.com/StikDebug/StikJIT) 2.0.1, bez zmian | MPL-2.0 |
-| [Outfit](https://github.com/Outfitio/Outfit-Fonts) (napisy) | OFL-1.1 |
-| [Font Awesome Free](https://fontawesome.com) (ikony) | OFL-1.1, CC BY 4.0 |
-| [idevice](https://github.com/jkcoxson/idevice) (w StikJIT) | MIT |
-
 Na macOS: jary moda (`slashclient-hud-26.3.jar`, `slashclient-hud-26.4.1.jar`) do `mods/`, Java do `build/java`, `bash native/build.sh`, `bash jit/build.sh` i `boot.jar` jak w `build.yml`, potem `xcodegen` i Xcode.
 Bez Maca robi to `.github/workflows/build.yml` (Xcode 27): testy, zrzut z symulatora z iOS 27 i niepodpisany `.ipa`.
 
@@ -40,3 +24,7 @@ Pliku `.ipa` nie da się zainstalować bez podpisu: AltStore lub SideStore podpi
 W App Store takiej aplikacji nie będzie, bo Apple zabrania pobierania i uruchamiania kodu, a gra i mody to pobrany kod.
 
 Projekt nie jest powiązany z Mojang, Microsoftem ani Apple. Plików Minecrafta tu nie ma, launcher pobiera je od Mojanga.
+
+## Licencja
+
+[LICENSE.md](LICENSE.md): kod na GPL-3.0, nazwa, logo i grafiki SlashClient zastrzeżone. Cudze części: [THIRD-PARTY.md](THIRD-PARTY.md).
